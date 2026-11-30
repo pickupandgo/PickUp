@@ -1,4 +1,6 @@
 import UIKit
+import FirebaseCore
+import FirebaseAuth
 import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
@@ -15,6 +17,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    FirebaseApp.configure()
     let apiKey = Bundle.main.object(forInfoDictionaryKey: "GoogleMapsApiKey") as? String ?? ""
     if !apiKey.isEmpty && apiKey != "$(GOOGLE_MAPS_API_KEY)" {
       GMSServices.provideAPIKey(apiKey)
@@ -36,6 +39,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     )
 
     return true
+  }
+
+  func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    return Auth.auth().canHandle(url)
   }
 }
 

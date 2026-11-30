@@ -8,9 +8,9 @@ import { borderRadius, colors, spacing, typography } from '../../theme';
 import type { AccountScreenProps } from '../../types/navigation';
 
 const permissions = [
-  { title: 'Location', icon: 'location_on', text: 'Location supports nearby trips, navigation and trip tracking. Review the access granted to this app in Android settings.' },
-  { title: 'Camera and document uploads', icon: 'photo_camera', text: 'Taking or selecting a document image uses the existing document upload and verification flow. Camera and photo permissions appear in Android settings when applicable.' },
-  { title: 'Notifications and device data', icon: 'notifications', text: 'Notifications support trip and account updates. Push registration uses a device notification token. Notification access can be managed in Android settings.' },
+  { title: 'Location', icon: 'location_on', text: 'Location supports nearby trips, navigation and trip tracking. Review the access granted to this app in device settings.' },
+  { title: 'Camera and document uploads', icon: 'photo_camera', text: 'Taking or selecting a document image uses the existing document upload and verification flow. Manage camera and photo access in device settings.' },
+  { title: 'Notifications and device data', icon: 'notifications', text: 'Notifications support trip and account updates. Push registration uses a device notification token. Manage notification access in device settings.' },
 ];
 export function DataPermissionsScreen({ navigation }: AccountScreenProps<'DataPermissions'>) {
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function DataPermissionsScreen({ navigation }: AccountScreenProps<'DataPe
         <Text style={styles.title}>{item.title}</Text><Text style={styles.body}>{item.text}</Text>
       </View>)}
       <Text style={styles.body}>These are app permission controls. See the Privacy Policy for the published rules on data use, retention and rights.</Text>
-      <PrimaryButton label="Open Android app settings" onPress={() => {
+      <PrimaryButton label="Open app settings" onPress={() => {
         setError(null); Linking.openSettings().catch(() => setError('Could not open app settings. Open Settings on your device and select MultipleRide Partner.'));
       }} />
       {error ? <Text accessibilityRole="alert" style={styles.body}>{error}</Text> : null}

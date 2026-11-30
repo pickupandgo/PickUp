@@ -1,6 +1,6 @@
 import { NativeModules } from 'react-native';
 import { DriverOnboardingService, OnboardingRequestError, type DriverOnboardingSummary } from '../src/services/onboarding/DriverOnboardingService';
-import { clearDocumentPreviews, documentReviewInfo, getDocumentPreview, invalidateDocumentPreview, observePreviewPrivacy, savedDocuments, statusLabel } from '../src/services/documents/DocumentPreviewService';
+import { clearDocumentPreviews, documentReviewInfo, getDocumentPreview, invalidateDocumentPreview, observePreviewPrivacy, renderDocumentPage, savedDocuments, statusLabel } from '../src/services/documents/DocumentPreviewService';
 
 let mockUser: { uid: string } | null = { uid: 'owner' };
 let mockAuthListener: (user: typeof mockUser) => void;
@@ -93,6 +93,18 @@ test('logout invalidates in-flight grants and clears native private files', asyn
   expect(changed).toHaveBeenCalled(); expect(NativeModules.PrivateDocuments.clear).toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled(); stop();
 });
+test('does not expose the bytes from a render completed after private previews were cleared', async () => {
+  const preview = await getDocumentPreview(ref);
+  let finish!: (uri: string) => void;
+  NativeModules.PrivateDocuments.render.mockImplementationOnce(
+    () => new Promise<string>(resolve => { finish = resolve; }),
+  );
+  const render = renderDocumentPage(preview, 0, 240);
+  clearDocumentPreviews();
+  finish('data:image/png;base64,temporary');
+  await expect(render).rejects.toMatchObject({ code: 'EXPIRED' });
+});
+
 test('latest versions are listed by actual type, without hardcoded missing records', () => {
   const records = savedDocuments({ ...summary, kyc: { documents: [kyc, { ...kyc, id: 'new-photo', version: 2, status: 'REJECTED' }] } } as unknown as DriverOnboardingSummary, 'KYC');
   expect(records).toHaveLength(1); expect(records[0].record.id).toBe('new-photo');

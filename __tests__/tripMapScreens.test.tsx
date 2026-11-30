@@ -92,6 +92,7 @@ test.each([
     expect(map.props.cameraScopeKey).toBe(mockTrip.id);
     expect(map.props.showControls).toBe(true);
     expect(map.props.heading).toBe(30);
+    expect(Boolean(map.props.startFollowing)).toBe(Screen === NavigationScreen);
     expect(
       view.root
         .findAllByType(Text)

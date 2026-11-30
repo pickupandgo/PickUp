@@ -1,93 +1,98 @@
-import React, { useCallback, useRef, useEffect } from 'react';
-import { View, StyleSheet, Alert } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { launchCamera } from 'react-native-image-picker';
-import { env } from '../../config/env';
-import { getCurrentDriverId } from '../../services/engine/dispatch';
+import { PrimaryButton } from '../../components/atoms/PrimaryButton';
+import { SecondaryButton } from '../../components/atoms/SecondaryButton';
+import { AppHeader } from '../../components/molecules/AppHeader';
+import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
 import { deliveryProofLabels } from '../../data/mockData';
+import { useLiveTrip } from '../../hooks/useActiveTrip';
 import { useI18n } from '../../i18n';
-import { CameraOverlay } from '../../components/organisms/CameraOverlay';
+import { getCurrentDriverId } from '../../services/engine/dispatch';
+import { canTakeDropProof } from '../../services/trip/tripLifecycle';
+import { colors, spacing, typography } from '../../theme';
 import type { HomeScreenProps } from '../../types/navigation';
 
-/**
- * DeliveryProofCameraScreen
- * Camera UI for capturing delivery proof photo.
- * Captures a local photo for preview. Upload and server verification happen before delivery.
- */
 export interface DeliveryProofCameraScreenProps {
   readonly navigation: HomeScreenProps<'DeliveryProofCamera'>['navigation'];
   readonly route: HomeScreenProps<'DeliveryProofCamera'>['route'];
   readonly testID?: string;
 }
 
-export const DeliveryProofCameraScreen: React.FC<
-  DeliveryProofCameraScreenProps
-> = ({ navigation, route, testID }) => {
+export function DeliveryProofCameraScreen({ navigation, route, testID }: DeliveryProofCameraScreenProps) {
   const { tripId, stopId } = route.params;
   const { t } = useI18n();
+  const trip = useLiveTrip(tripId);
+  const eligible = canTakeDropProof(trip, stopId);
+  const stopScope = `${tripId}:${stopId}`;
+  const currentStop = useRef({ eligible, stopScope });
+  currentStop.current = { eligible, stopScope };
   const capturing = useRef(false);
   const mounted = useRef(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const handleCapture = useCallback(async () => {
-    if (capturing.current) return;
-    capturing.current = true;
+  const capture = async () => {
     const uid = getCurrentDriverId();
-    try {
-    // Mock mode only (no trip engine): a placeholder photo for the local demo trip.
-    const placeholder = env.IS_MOCK_MODE
-      ? 'mock://delivery-proof-photo.jpg'
-      : null;
-    let uri: string | null = null;
-    let photoType: string | undefined;
+    if (!uid || !eligible || capturing.current) return;
+    const isCurrent = () => mounted.current && navigation.isFocused?.() !== false &&
+      getCurrentDriverId() === uid && currentStop.current.eligible && currentStop.current.stopScope === stopScope;
+    capturing.current = true;
+    setBusy(true);
+    setError(null);
+    setPermissionDenied(false);
     try {
       const result = await launchCamera({
-        mediaType: 'photo',
-        quality: 0.7,
-        saveToPhotos: false,
-        cameraType: 'back',
-        maxWidth: 1920,
-        maxHeight: 1920,
+        mediaType: 'photo', cameraType: 'back', quality: 0.7,
+        maxWidth: 1920, maxHeight: 1920, saveToPhotos: false,
+        includeExtra: false, assetRepresentationMode: 'compatible',
       });
-
-      if (result.didCancel) {
-        return; // Driver backed out of the camera; stay on this screen.
+      if (!isCurrent() || result.didCancel) return;
+      if (result.errorCode === 'permission') {
+        setPermissionDenied(Platform.OS === 'ios');
+        setError(t('trip.cameraPermissionDenied'));
+        return;
       }
-      uri = result.assets?.[0]?.uri ?? placeholder;
-      photoType = result.assets?.[0]?.type;
+      const photo = result.assets?.[0];
+      if (result.errorCode || !photo?.uri || !/^(file|content):\/\//.test(photo.uri)) {
+        setError(t('trip.cameraFailed'));
+        return;
+      }
+      navigation.navigate('DeliveryProofPreview', {
+        tripId, stopId, photoUri: photo.uri, photoType: photo.type,
+      });
     } catch {
-      uri = placeholder;
+      if (isCurrent()) setError(t('trip.cameraFailed'));
+    } finally {
+      capturing.current = false;
+      if (mounted.current) setBusy(false);
     }
-    if (!mounted.current || navigation.isFocused?.() === false || (!env.IS_MOCK_MODE && (!uid || getCurrentDriverId() !== uid))) return;
-    if (!uri) {
-      // A delivery is never confirmed without a real photo.
-      Alert.alert(deliveryProofLabels.cameraTitle, t('trip.cameraFailed'));
-      return;
-    }
-    navigation.navigate('DeliveryProofPreview', {
-      tripId,
-      stopId,
-      photoUri: uri,
-      photoType,
-    });
-    } finally { capturing.current = false; }
-  }, [navigation, tripId, stopId, t]);
+  };
 
   return (
-    <View style={styles.container} testID={testID}>
-      <CameraOverlay
-        title={deliveryProofLabels.cameraTitle}
-        instructions={deliveryProofLabels.cameraInstructions}
-        onCapture={handleCapture}
-      />
-    </View>
+    <SafeAreaView style={styles.root} testID={testID}>
+      <AppHeader title={deliveryProofLabels.cameraTitle} onBackPress={() => navigation.goBack()} />
+      <View style={styles.content}>
+        <Text style={styles.instructions}>
+          {eligible ? deliveryProofLabels.cameraInstructions : t('trip.photoNeedsVerifiedStop')}
+        </Text>
+        {error && <InlineErrorBanner message={error} />}
+        {eligible && <PrimaryButton label={t('trip.openCamera')} onPress={capture} loading={busy} />}
+        {permissionDenied && <SecondaryButton label={t('trip.openCameraSettings')} onPress={() => {
+          Linking.openSettings().catch(() => setError(t('trip.cameraPermissionDenied')));
+        }} />}
+      </View>
+    </SafeAreaView>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
+  root: { flex: 1, backgroundColor: colors.surface },
+  content: { flex: 1, justifyContent: 'center', padding: spacing.containerPadding, gap: spacing.gutter },
+  instructions: { ...typography.bodyMd, color: colors.onSurfaceVariant },
 });
 
 export default DeliveryProofCameraScreen;

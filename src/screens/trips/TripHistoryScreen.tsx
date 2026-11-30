@@ -73,7 +73,7 @@ export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation
     const finalDrop = drops[drops.length - 1];
     return <View>
       {item.showDate && <Text style={styles.dateHeading} accessibilityRole="header">{dateLabel(trip.date)}</Text>}
-      <Pressable onPress={() => handleTripPress(trip.id)} accessibilityRole="button" accessibilityLabel={`Open trip ${trip.id}`}
+      <Pressable onPress={() => handleTripPress(trip.id)} accessibilityRole="button" accessibilityLabel="View trip details"
         style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
         <View style={styles.vehicleRow}>
           <View style={styles.vehiclePicture}>
@@ -154,8 +154,10 @@ export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation
       ListEmptyComponent={isLoading ? <View style={styles.empty}><ActivityIndicator color={colors.homeGreen} /><Text style={styles.emptySubtitle}>Loading trips...</Text></View> : error ? undefined :
         <View style={styles.empty}>
           <Icon name="history" size={32} color={colors.onSurfaceMuted} />
-          <Text style={styles.emptyTitle}>{query.trim() ? 'No matching trips' : t('tripHistory.emptyTitle')}</Text>
-          <Text style={styles.emptySubtitle}>{query.trim() ? 'Search applies to loaded trips. Load more or change your search.' : t('tripHistory.emptySubtitle')}</Text>
+          <Text style={styles.emptyTitle}>{query.trim() || nextCursor ? 'No matching trips' : t('tripHistory.emptyTitle')}</Text>
+          <Text style={styles.emptySubtitle}>{nextCursor
+            ? 'Load more to look through older trips.'
+            : query.trim() ? 'Try a different search.' : t('tripHistory.emptySubtitle')}</Text>
         </View>}
     />
   </SafeAreaView>;

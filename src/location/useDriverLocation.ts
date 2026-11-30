@@ -37,7 +37,10 @@ export function useDriverLocation() {
   useEffect(() => {
     checkStatus();
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') checkStatus();
+      if (state === 'active') {
+        setCurrentLocation(current => isFreshFix(current) ? current : null);
+        checkStatus();
+      }
     });
     return () => subscription.remove();
   }, [checkStatus]);
@@ -85,6 +88,11 @@ export function useDriverLocation() {
   }, [permissionState, currentLocation]);
 
   const requestPermission = useCallback(async () => {
+    if (Platform.OS === 'ios') {
+      const granted = await LocationService.requestLocationPermission();
+      await checkStatus();
+      return granted;
+    }
     if (Platform.OS === 'android') {
       try {
         const grants = await PermissionsAndroid.requestMultiple([

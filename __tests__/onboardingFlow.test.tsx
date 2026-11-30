@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer from 'react-test-renderer';
-import { Alert, Text } from 'react-native';
+import { Alert, NativeModules, Platform, Text } from 'react-native';
+import * as firebaseAuth from '@react-native-firebase/auth';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { DriverOnboardingScreen } from '../src/screens/onboarding/DriverOnboardingFlow';
 import {
@@ -147,6 +148,55 @@ describe('Professional onboarding navigation and security states', () => {
       expect.objectContaining({ saveToPhotos: false, includeExtra: false }),
     );
     expect(upload).not.toHaveBeenCalled();
+  });
+  it('removes the staged iOS photo when the existing KYC upload fails', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    jest
+      .spyOn(firebaseAuth, 'getAuth')
+      .mockReturnValue({ currentUser: { uid: 'driver' } } as ReturnType<
+        typeof firebaseAuth.getAuth
+      >);
+    const alert = jest.spyOn(Alert, 'alert');
+    const raw = 'file:///tmp/chosen.jpg';
+    const staged = 'file:///tmp/driver-kyc-uploads/chosen.jpg';
+    const original = NativeModules.OnboardingFiles;
+    const remove = jest.fn(async () => undefined);
+    NativeModules.OnboardingFiles = {
+      pruneTemporary: jest.fn(async () => undefined),
+      stageTemporary: jest.fn(async () => staged),
+      removeTemporary: remove,
+    };
+    try {
+      jest.mocked(launchImageLibrary).mockResolvedValue({
+        assets: [{ uri: raw, type: 'image/jpg' }],
+      });
+      const upload = jest
+        .spyOn(DriverOnboardingService.getInstance(), 'uploadKycDocument')
+        .mockRejectedValue(new Error('Upload failed'));
+
+      await render();
+      await TestRenderer.act(() =>
+        button(rendered, 'Upload Test Portrait').props.onPress(),
+      );
+      await TestRenderer.act(async () => {
+        alert.mock.calls[0][2]?.[1].onPress?.();
+      });
+
+      expect(NativeModules.OnboardingFiles.stageTemporary).toHaveBeenCalledWith(
+        raw,
+      );
+      expect(upload).toHaveBeenCalledWith(
+        'kyc',
+        'TEST_PORTRAIT',
+        { uri: staged, type: 'image/jpg' },
+        expect.any(Function),
+        expect.any(Object),
+      );
+      expect(remove).toHaveBeenCalledWith(staged);
+      expect(content(rendered)).toContain('Upload failed');
+    } finally {
+      NativeModules.OnboardingFiles = original;
+    }
   });
   it('allows a restricted dashboard with dispatch unavailable', async () => {
     await render();

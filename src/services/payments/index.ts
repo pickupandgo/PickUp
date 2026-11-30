@@ -10,14 +10,29 @@ export function getPaymentsApi(): PaymentsApi | null {
   if (!env.PAYMENTS_API_BASE_URL) {
     return null;
   }
-  if (!api) {
-    api = createPaymentsApi(
-      createPaymentsClient({
-        baseUrl: env.PAYMENTS_API_BASE_URL,
-        getToken: getFirebaseIdToken,
-        timeoutMs: env.REQUEST_TIMEOUT_MS,
-      }),
-    );
-  }
+  api ??= createApi(env.PAYMENTS_API_BASE_URL, getFirebaseIdToken);
   return api;
+}
+
+export function getPaymentsApiForUser(
+  uid: string | undefined,
+): PaymentsApi | null {
+  const baseUrl = env.PAYMENTS_API_BASE_URL;
+  if (!uid || !baseUrl) return null;
+  return createApi(baseUrl, forceRefresh =>
+    getFirebaseIdToken(forceRefresh, uid),
+  );
+}
+
+function createApi(
+  baseUrl: string,
+  getToken: (forceRefresh: boolean) => Promise<string>,
+) {
+  return createPaymentsApi(
+    createPaymentsClient({
+      baseUrl,
+      getToken,
+      timeoutMs: env.REQUEST_TIMEOUT_MS,
+    }),
+  );
 }

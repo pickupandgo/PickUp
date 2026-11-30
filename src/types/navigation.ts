@@ -63,6 +63,7 @@ export type WalletStackParamList = {
   RechargeProcessing: { readonly amountPaise: number; readonly idempotencyKey: string };
   RechargeResult: {
     readonly outcome: RechargeOutcomeKind;
+    readonly checkOnOpen?: boolean;
     readonly amountPaise: number;
     readonly paymentId?: string;
     /** New wallet balance, when the server returned it. */

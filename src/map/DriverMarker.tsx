@@ -1,28 +1,32 @@
 import React from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Marker } from 'react-native-maps';
 import { colors } from '../theme';
+import { categoryArtwork, VehicleAvatar } from '../components/atoms/VehicleAvatar';
 import type { Coordinate } from './types';
 
 export interface DriverMarkerProps {
   coordinate: Coordinate;
   heading?: number;
+  vehicleCategory?: string;
 }
 
-export const DriverMarker: React.FC<DriverMarkerProps> = ({ coordinate, heading = 0 }) => {
+export const DriverMarker: React.FC<DriverMarkerProps> = ({ coordinate, heading = 0, vehicleCategory }) => {
+  const vehicle = vehicleCategory && Object.prototype.hasOwnProperty.call(categoryArtwork, vehicleCategory)
+    ? vehicleCategory as keyof typeof categoryArtwork
+    : null;
   return (
     <Marker
       coordinate={coordinate}
       anchor={{ x: 0.5, y: 0.5 }}
       flat
-      rotation={Platform.OS === 'android' ? heading : undefined}
-      // Provide heading logic for iOS or custom styling if required
-      style={Platform.OS === 'ios' ? { transform: [{ rotate: `${heading}deg` }] } : undefined}
+      rotation={heading}
     >
-      <View style={styles.container}>
-        <View style={styles.driverDot} />
-        {/* We can place an actual car asset here instead of a simple dot */}
-      </View>
+      {vehicle ? <VehicleAvatar vehicle={vehicle} size={38} /> : (
+        <View style={styles.container}>
+          <View style={styles.driverDot} />
+        </View>
+      )}
     </Marker>
   );
 };

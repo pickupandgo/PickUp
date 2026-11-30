@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Image, Linking, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
+import { Platform, Image, Linking, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
 import { PartnerAppHeader } from '../src/components/molecules/PartnerAppHeader';
 import { PrimaryButton } from '../src/components/atoms/PrimaryButton';
 import { AppHeader } from '../src/components/molecules/AppHeader';
@@ -49,6 +49,7 @@ test('Profile displays server name/photo and routes both clear edit entry points
   await act(() => view.root.findByType(SettingsRow).props.onPress()); expect(navigation.navigate).toHaveBeenLastCalledWith('Settings');
 }, 15000); // Allow the first Profile render to cold-load React Native Image on Windows.
 test('Settings retains preferences and privacy once; documents and logout remain on Account', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   await render(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
   expect(rows.map(row => row.props.label)).toEqual(['Language', 'Floating window', 'Notifications', 'Help & support', 'Privacy & permissions']);
@@ -92,8 +93,8 @@ test('Data and Permissions opens actual app settings and handles missing setting
   const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
   await render(<DataPermissionsScreen navigation={navigation as never} route={{} as never} />);
   expect(text()).toContain('Location'); expect(text()).toContain('Camera and document uploads');
-  await press('Open Android app settings'); expect(open).toHaveBeenCalledTimes(1);
-  open.mockRejectedValue(new Error('Unavailable')); await press('Open Android app settings'); expect(text()).toContain('Could not open app settings');
+  await press('Open app settings'); expect(open).toHaveBeenCalledTimes(1);
+  open.mockRejectedValue(new Error('Unavailable')); await press('Open app settings'); expect(text()).toContain('Could not open app settings');
 });
 test('editor loads actual values, preserves phone/identity fields, and saves only after confirmation', async () => {
   await render(<EditProfileScreen navigation={navigation as never} route={{} as never} />);

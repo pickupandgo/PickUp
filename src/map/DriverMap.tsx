@@ -18,9 +18,11 @@ import {
 export interface DriverMapProps {
   currentLocation?: Coordinate;
   heading?: number;
+  vehicleCategory?: string;
   routeData?: RouteData;
-  /** Allow the explicit Follow driver control; route overview remains the initial mode. */
+  /** Enables continuous following when the driver uses the Follow control. */
   followDriver?: boolean;
+  startFollowing?: boolean;
   showControls?: boolean;
   cameraScopeKey?: string;
   viewportPadding?: Partial<MapInsets>;
@@ -33,8 +35,10 @@ type CameraMode = 'overview' | 'follow' | 'center' | 'free';
 export const DriverMap: React.FC<DriverMapProps> = ({
   currentLocation,
   heading,
+  vehicleCategory,
   routeData,
   followDriver = false,
+  startFollowing = false,
   showControls = true,
   cameraScopeKey,
   viewportPadding,
@@ -46,9 +50,11 @@ export const DriverMap: React.FC<DriverMapProps> = ({
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const [layout, setLayout] = useState({ width: 0, height: 0 });
-  const [mode, setMode] = useState<CameraMode>('overview');
+  const firstMode = startFollowing && followDriver ? 'follow' : 'overview';
+  const [mode, setMode] = useState<CameraMode>(firstMode);
   const [intent, setIntent] = useState(0);
   const driver = validCoordinate(currentLocation) ? currentLocation : undefined;
+  const direction = typeof heading === 'number' && heading >= 0 && heading < 360 ? heading : undefined;
   const points = useMemo(() => routeCameraPoints(routeData), [routeData]);
   const geometry = geometryKey(points);
   const padding = useMemo(
@@ -66,12 +72,14 @@ export const DriverMap: React.FC<DriverMapProps> = ({
   }).current;
   const last = useRef('');
   const scope = useRef(cameraScopeKey);
+  const zoomIntent = useRef(0);
   useEffect(() => {
     if (scope.current !== cameraScopeKey) {
       scope.current = cameraScopeKey;
       last.current = '';
-      if (mode !== 'overview') {
-        setMode('overview');
+      zoomIntent.current++;
+      if (mode !== firstMode) {
+        setMode(firstMode);
         return;
       }
     }
@@ -83,22 +91,24 @@ export const DriverMap: React.FC<DriverMapProps> = ({
       mode === 'free'
     )
       return;
-    const following = mode === 'follow' && followDriver;
+    const following = mode === 'follow' && followDriver && !!driver;
+    const overview = mode === 'overview' || (mode === 'follow' && !following);
+    const followHeading = startFollowing ? direction : undefined;
     const key = JSON.stringify([
       cameraScopeKey,
       mode,
       intent,
-      geometry,
+      overview ? geometry : null,
       padding,
       layout,
       !!driver,
-      following ? [driver?.latitude, driver?.longitude] : null,
+      following ? [driver?.latitude, driver?.longitude, followHeading] : null,
     ]);
     if (last.current === key) return;
     last.current = key;
     // Exactly one camera owner. Native mapPadding already reserves measured overlays;
     // fit's edgePadding adds only a small margin (Android combines the two).
-    if (mode === 'overview') {
+    if (overview) {
       const visible = [
         ...new Map(
           [...points, ...(driver ? [driver] : [])].map(point => [
@@ -119,7 +129,8 @@ export const DriverMap: React.FC<DriverMapProps> = ({
         );
     } else if (driver) {
       mapRef.current.animateCamera(
-        { center: driver, heading: 0, pitch: 0, zoom: 16 },
+        { center: driver, ...(following && startFollowing ? { heading: followHeading } : { heading: 0 }),
+          pitch: 0, zoom: startFollowing ? 17 : 16 },
         { duration: 400 },
       );
     }
@@ -135,9 +146,27 @@ export const DriverMap: React.FC<DriverMapProps> = ({
     driver?.latitude,
     driver?.longitude,
     followDriver,
+    firstMode,
+    startFollowing,
+    direction,
     points,
   ]);
-  const pause = () => setMode('free');
+  const pause = () => {
+    zoomIntent.current++;
+    setMode('free');
+  };
+  const zoom = (amount: number) => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const command = ++zoomIntent.current;
+    setMode('free');
+    void map.getCamera().then(camera => {
+      const currentZoom = camera.zoom;
+      if (mapRef.current === map && command === zoomIntent.current && typeof currentZoom === 'number' && Number.isFinite(currentZoom)) {
+        map.animateCamera({ zoom: Math.max(3, Math.min(21, currentZoom + amount)) }, { duration: 250 });
+      }
+    }).catch(() => {});
+  };
   return (
     <View
       style={[styles.container, style]}
@@ -164,7 +193,9 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           onMapReady?.();
         }}
         onPanDrag={pause}
-        onTouchStart={pause}
+        onRegionChangeStart={(_region, details) => {
+          if (details?.isGesture) pause();
+        }}
         onRegionChangeComplete={(region, details) => {
           if (details?.isGesture) pause();
           onRegionChangeComplete?.(region);
@@ -209,13 +240,14 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           })}
 
         {/* Driver location */}
-        {driver && <DriverMarker coordinate={driver} heading={heading} />}
+        {driver && <DriverMarker coordinate={driver} heading={direction} vehicleCategory={vehicleCategory} />}
       </MapView>
       {showControls ? (
         <MapControls
           onOverview={
             points.length
               ? () => {
+                  zoomIntent.current++;
                   last.current = '';
                   setMode('overview');
                   setIntent(value => value + 1);
@@ -225,6 +257,7 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           onRecenter={
             driver
               ? () => {
+                  zoomIntent.current++;
                   last.current = '';
                   setMode(followDriver ? 'follow' : 'center');
                   setIntent(value => value + 1);
@@ -232,6 +265,8 @@ export const DriverMap: React.FC<DriverMapProps> = ({
               : undefined
           }
           recenterLabel={followDriver ? 'Follow driver' : 'Recenter map'}
+          onZoomIn={startFollowing && ready ? () => zoom(1) : undefined}
+          onZoomOut={startFollowing && ready ? () => zoom(-1) : undefined}
           style={{ bottom: padding.bottom + 16 }}
         />
       ) : null}

@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, BackHandler } from 'react-native';
+import { getAuth } from '@react-native-firebase/auth';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from '../../components/atoms/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { SecondaryButton } from '../../components/atoms/SecondaryButton';
-import { getPaymentsApi } from '../../services/payments';
+import { getPaymentsApiForUser } from '../../services/payments';
 import { formatRupees, paiseToRupees } from '../../services/payments/money';
 import {
   describePaymentsError,
@@ -58,6 +59,7 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
 }) => {
   const {
     outcome,
+    checkOnOpen,
     amountPaise,
     paymentId,
     balancePaise,
@@ -65,9 +67,11 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
     requestId,
     paymentAttempted,
   } = route.params;
+  const uid = useRef(getAuth().currentUser?.uid).current;
   const [checking, setChecking] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const mounted = useRef(false);
+  const checkedOnOpen = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -79,9 +83,7 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
   const amount = formatRupees(paiseToRupees(amountPaise));
   const visual = VISUALS[outcome];
   const canCheckStatus =
-    outcome === 'pending' &&
-    paymentId !== undefined &&
-    getPaymentsApi() !== null;
+    outcome === 'pending' && paymentId !== undefined && uid !== undefined;
   const showMoneyNote =
     outcome === 'cancelled' ||
     (outcome === 'failed' && paymentAttempted === true);
@@ -109,18 +111,22 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
   );
 
   const checkStatus = useCallback(async () => {
-    const api = getPaymentsApi();
-    if (!api || !paymentId || checking) {
+    const isCurrent = () =>
+      mounted.current && getAuth().currentUser?.uid === uid;
+    const api = getPaymentsApiForUser(uid);
+    if (!api || !paymentId || checking || !isCurrent()) {
       return;
     }
     setChecking(true);
     setStatusNote(null);
     try {
       const topUp = await api.getTopUp(paymentId);
-      if (!mounted.current) {
+      if (!isCurrent()) {
         return;
       }
-      if (topUp.status === 'PAID') {
+      if (topUp.paymentId !== paymentId || topUp.amountPaise !== amountPaise) {
+        setStatusNote('Could not match this recharge. Please contact support.');
+      } else if (topUp.status === 'PAID') {
         navigation.setParams({ outcome: 'success' });
       } else if (topUp.status === 'FAILED') {
         navigation.setParams({
@@ -140,15 +146,22 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
         );
       }
     } catch (error: unknown) {
-      if (mounted.current) {
+      if (isCurrent()) {
         setStatusNote(describePaymentsError(error));
       }
     } finally {
-      if (mounted.current) {
+      if (isCurrent()) {
         setChecking(false);
       }
     }
-  }, [checking, navigation, paymentId]);
+  }, [amountPaise, checking, navigation, paymentId, uid]);
+
+  useEffect(() => {
+    if (checkOnOpen && canCheckStatus && !checkedOnOpen.current) {
+      checkedOnOpen.current = true;
+      void checkStatus();
+    }
+  }, [canCheckStatus, checkOnOpen, checkStatus]);
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
@@ -158,7 +171,7 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
         </View>
 
         <Text style={styles.title} accessibilityRole="header">
-          {visual.title}
+          {checking ? 'Checking payment status' : visual.title}
         </Text>
         <Text style={styles.amount}>{amount}</Text>
 
@@ -176,8 +189,8 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
         ) : null}
         {outcome === 'pending' ? (
           <Text style={styles.body}>
-            Your bank has not confirmed this payment yet. Your wallet will
-            update automatically once it does, so please don't pay again.
+            Check the status before paying again. Your wallet updates after the
+            payment is confirmed.
           </Text>
         ) : null}
         {outcome === 'cancelled' ? (

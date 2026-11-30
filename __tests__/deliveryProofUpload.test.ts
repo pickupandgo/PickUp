@@ -28,6 +28,24 @@ test('uploads bytes before finalization and returns only a durable proof referen
   expect(mockRequest.mock.calls.map(call => call[0].path)).toEqual([`/trips/${tripId}/stops/${stopId}/proof`, `/trips/${tripId}/stops/${stopId}/proof/${proofId}/complete`]);
   expect(value.onPrepared).toHaveBeenLastCalledWith({ proofId, uploaded: true });
 });
+test('normalizes the iOS camera JPEG type for the existing proof contract', async () => {
+  await expect(uploadDeliveryProof({ ...input(), contentType: 'image/jpg' })).resolves.toBe(`proof:${proofId}`);
+  expect(mockRequest.mock.calls[0][0].body).toEqual({ contentType: 'image/jpeg', sizeBytes: 100 });
+});
+
+test('leaving the preview stops an active PUT and skips proof verification', async () => {
+  const controller = new AbortController();
+  const abort = jest.fn();
+  globalThis.XMLHttpRequest = class {
+    open = jest.fn(); setRequestHeader = headers; abort = abort;
+    send = () => controller.abort();
+  } as any;
+
+  await expect(uploadDeliveryProof({ ...input(), signal: controller.signal })).rejects.toThrow('cancelled');
+  expect(abort).toHaveBeenCalledTimes(1);
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalled();
+});
 test('verification retry reuses the uploaded immutable object without another PUT', async () => {
   mockRequest.mockReset().mockResolvedValue({ proofId, ready: true });
   await expect(uploadDeliveryProof({ ...input(), previous: { proofId, uploaded: true } })).resolves.toBe(`proof:${proofId}`);

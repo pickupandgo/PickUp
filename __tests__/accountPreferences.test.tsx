@@ -1,9 +1,13 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Linking, Alert, Text } from 'react-native';
+import { Linking, Alert, Platform, Text } from 'react-native';
 import { SettingsScreen } from '../src/screens/account/SettingsScreen';
 import { SettingsRow } from '../src/components/molecules/SettingsRow';
 import { SupportContactPanel } from '../src/components/account/SupportContactPanel';
+import { PrimaryButton } from '../src/components/atoms/PrimaryButton';
+import { DataPermissionsScreen } from '../src/screens/account/DataPermissionsScreen';
+import { HelpSupportScreen } from '../src/screens/account/HelpSupportScreen';
+import { DocumentNavigationCard } from '../src/components/documents/DocumentNavigationCard';
 import { PrivacyScreen } from '../src/screens/account/PrivacyScreen';
 import { AccountRestrictedScreen } from '../src/screens/account/AccountRestrictedScreen';
 import { SubscriptionScreen } from '../src/screens/account/SubscriptionScreen';
@@ -46,17 +50,19 @@ const text = (view: Renderer.ReactTestRenderer) =>
 afterEach(() => {
   jest.restoreAllMocks();
 });
-test('Settings has unique working destinations and the actual selected language', async () => {
+test.each(['android', 'ios'] as const)('Settings routes on %s match platform capabilities and selected language', async platform => {
+  jest.replaceProperty(Platform, 'OS', platform);
   const navigation = nav();
   const view = await mount(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
-  expect(rows).toHaveLength(4);
+  expect(rows).toHaveLength(platform === 'android' ? 5 : 4);
   expect(rows[0].props.value).toBe('Hindi');
   await act(async () => {
     for (const row of rows) row.props.onPress();
   });
   expect(navigation.navigate.mock.calls).toEqual([
     ['LanguageSelection'],
+    ...(platform === 'android' ? [['FloatingWindow']] : []),
     ['Notifications'],
     ['Support'],
     ['Privacy'],
@@ -86,17 +92,23 @@ test('support opens the dialer/mail composer only on a tap and exposes a failure
   );
   await act(async () => view.unmount());
 });
-test('Privacy opens OS settings and does not invent a published policy or completed deletion', async () => {
-  const settings = jest
-    .spyOn(Linking, 'openSettings')
-    .mockResolvedValue(undefined);
-  const view = await mount(
-    <PrivacyScreen navigation={nav() as never} route={{} as never} />,
-  );
-  expect(text(view)).toContain('has not been configured');
-  expect(text(view)).toContain('deletion is not connected');
-  await act(async () => view.root.findByType(SettingsRow).props.onPress());
+test('Privacy links to device permissions and gives truthful removal status', async () => {
+  const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  const navigation = nav();
+  const view = await mount(<PrivacyScreen navigation={navigation as never} route={{} as never} />);
+  const cards = view.root.findAllByType(DocumentNavigationCard);
+  await act(() => {
+    cards.find(card => card.props.title === 'Data and Permissions')!.props.onPress();
+    cards.find(card => card.props.title === 'Privacy Support')!.props.onPress();
+  });
+  expect(navigation.navigate.mock.calls).toEqual([['DataPermissions'], ['HelpSupport', { topic: 'privacy' }]]);
+
+  await act(() => view.update(<DataPermissionsScreen navigation={navigation as never} route={{} as never} />));
+  await act(() => view.root.findByType(PrimaryButton).props.onPress());
   expect(settings).toHaveBeenCalledTimes(1);
+
+  await act(() => view.update(<HelpSupportScreen navigation={navigation as never} route={{ params: { topic: 'privacy' } } as never} />));
+  expect(text(view)).toContain('does not currently provide an account-removal request flow');
   await act(async () => view.unmount());
 });
 test('account review uses actual status and connects support/privacy/refresh without a fabricated reason', async () => {

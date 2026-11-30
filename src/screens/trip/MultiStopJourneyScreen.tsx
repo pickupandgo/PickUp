@@ -120,6 +120,7 @@ export const MultiStopJourneyScreen: React.FC<MultiStopJourneyScreenProps> = ({
           cameraScopeKey={trip.id}
           viewportPadding={mapLayout.viewportPadding}
           heading={currentLocation?.bearing}
+          vehicleCategory={trip.vehicleCategory}
           followDriver
           showControls
           style={StyleSheet.absoluteFill}

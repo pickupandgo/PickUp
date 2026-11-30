@@ -13,8 +13,6 @@ export type { EarningsBreakdownProps } from './EarningsBreakdown';
 export { GoLiveSheet } from './GoLiveSheet';
 export type { GoLiveSheetProps } from './GoLiveSheet';
 
-export { CameraOverlay } from './CameraOverlay';
-export type { CameraOverlayProps } from './CameraOverlay';
 
 export { ProfileHeader } from './ProfileHeader';
 export type { ProfileHeaderProps } from './ProfileHeader';

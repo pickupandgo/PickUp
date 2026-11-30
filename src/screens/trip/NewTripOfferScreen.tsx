@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography } from '../../theme';
 import { TripOfferSheet } from '../../components/organisms/TripOfferSheet';
@@ -26,11 +26,11 @@ export function NewTripOfferScreen({ navigation, testID }: NewTripOfferScreenPro
     return () => clearInterval(timer);
   }, []);
   const respond = async (accept: boolean) => {
-    if (submitting.current) return;
+    if (submitting.current || !state.offer) return;
     submitting.current = true;
     try {
-      const trip = await incomingOffers.respond(accept);
-      if (trip) navigation.navigate('ActiveTrip', { tripId: trip.id });
+      const trip = await incomingOffers.respond(accept, state.offer);
+      if (trip && AppState.currentState === 'active') navigation.navigate('ActiveTrip', { tripId: trip.id });
     } finally { submitting.current = false; }
   };
   return <SafeAreaView style={styles.root} testID={testID}>

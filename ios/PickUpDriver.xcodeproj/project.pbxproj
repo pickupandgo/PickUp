@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AE840D9B1C10000000000020 /* PrivateDocuments.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C10000000000023 /* PrivateDocuments.swift */; };
+		AE840D9B1C10000000000021 /* PrivateDocumentsBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C10000000000024 /* PrivateDocumentsBridge.m */; };
+		AE840D9B1C10000000000022 /* OnboardingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C10000000000025 /* OnboardingFiles.swift */; };
+		AE840D9B1C10000000000008 /* DriverLocationModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C1000000000000B /* DriverLocationModule.swift */; };
+		AE840D9B1C10000000000009 /* DriverLocationPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C1000000000000C /* DriverLocationPublisher.swift */; };
+		AE840D9B1C1000000000000A /* DriverLocationBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C1000000000000D /* DriverLocationBridge.m */; };
+		AE840D9B1C10000000000001 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = AE840D9B1C10000000000003 /* GoogleService-Info.plist */; };
+		AE840D9B1C10000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		0C80B921A6F3F58F76C31292 /* libPods-PickUpDriver.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-PickUpDriver.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
@@ -14,6 +22,16 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AE840D9B1C10000000000023 /* PrivateDocuments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrivateDocuments.swift; path = PickUpDriver/PrivateDocuments.swift; sourceTree = "<group>"; };
+		AE840D9B1C10000000000024 /* PrivateDocumentsBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PrivateDocumentsBridge.m; path = PickUpDriver/PrivateDocumentsBridge.m; sourceTree = "<group>"; };
+		AE840D9B1C10000000000025 /* OnboardingFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnboardingFiles.swift; path = PickUpDriver/OnboardingFiles.swift; sourceTree = "<group>"; };
+		AE840D9B1C1000000000000B /* DriverLocationModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DriverLocationModule.swift; path = PickUpDriver/DriverLocationModule.swift; sourceTree = "<group>"; };
+		AE840D9B1C1000000000000C /* DriverLocationPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DriverLocationPublisher.swift; path = PickUpDriver/DriverLocationPublisher.swift; sourceTree = "<group>"; };
+		AE840D9B1C1000000000000D /* DriverLocationBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = DriverLocationBridge.m; path = PickUpDriver/DriverLocationBridge.m; sourceTree = "<group>"; };
+		AE840D9B1C10000000000003 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "PickUpDriver/GoogleService-Info.plist"; sourceTree = "<group>"; };
+		AE840D9B1C10000000000004 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Config/Debug.xcconfig; sourceTree = "<group>"; };
+		AE840D9B1C10000000000005 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Config/Release.xcconfig; sourceTree = "<group>"; };
+		AE840D9B1C10000000000007 /* PickUpDriver.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = PickUpDriver.entitlements; path = PickUpDriver/PickUpDriver.entitlements; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* PickUpDriver.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PickUpDriver.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = PickUpDriver/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = PickUpDriver/Info.plist; sourceTree = "<group>"; };
@@ -43,9 +61,17 @@
 			children = (
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
+				AE840D9B1C1000000000000B /* DriverLocationModule.swift */,
+				AE840D9B1C1000000000000C /* DriverLocationPublisher.swift */,
+				AE840D9B1C1000000000000D /* DriverLocationBridge.m */,
+				AE840D9B1C10000000000023 /* PrivateDocuments.swift */,
+				AE840D9B1C10000000000024 /* PrivateDocumentsBridge.m */,
+				AE840D9B1C10000000000025 /* OnboardingFiles.swift */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
+				AE840D9B1C10000000000003 /* GoogleService-Info.plist */,
+				AE840D9B1C10000000000007 /* PickUpDriver.entitlements */,
 			);
 			name = PickUpDriver;
 			sourceTree = "<group>";
@@ -74,6 +100,8 @@
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
+				AE840D9B1C10000000000004 /* Debug.xcconfig */,
+				AE840D9B1C10000000000005 /* Release.xcconfig */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -105,6 +133,7 @@
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "PickUpDriver" */;
 			buildPhases = (
 				C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */,
+				AE840D9B1C10000000000006 /* Verify Driver Firebase configuration */,
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
@@ -131,6 +160,9 @@
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1120;
+						SystemCapabilities = {
+							com.apple.Push = { enabled = 1; };
+						};
 					};
 				};
 			};
@@ -159,12 +191,26 @@
 			files = (
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
+				AE840D9B1C10000000000001 /* GoogleService-Info.plist in Resources */,
+				AE840D9B1C10000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		AE840D9B1C10000000000006 /* Verify Driver Firebase configuration */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Config/verify-firebase.sh", "$(SRCROOT)/PickUpDriver/GoogleService-Info.plist");
+			name = "Verify Driver Firebase configuration";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/Config/verify-firebase.sh\"\n";
+		};
 		00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -245,6 +291,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
+				AE840D9B1C10000000000008 /* DriverLocationModule.swift in Sources */,
+				AE840D9B1C10000000000009 /* DriverLocationPublisher.swift in Sources */,
+				AE840D9B1C1000000000000A /* DriverLocationBridge.m in Sources */,
+				AE840D9B1C10000000000020 /* PrivateDocuments.swift in Sources */,
+				AE840D9B1C10000000000021 /* PrivateDocumentsBridge.m in Sources */,
+				AE840D9B1C10000000000022 /* OnboardingFiles.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -253,7 +305,7 @@
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 3B4392A12AC88292D35C810B /* Pods-PickUpDriver.debug.xcconfig */;
+			baseConfigurationReference = AE840D9B1C10000000000004 /* Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -273,6 +325,8 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.pickup.driver";
 				PRODUCT_NAME = PickUpDriver;
+				CODE_SIGN_ENTITLEMENTS = PickUpDriver/PickUpDriver.entitlements;
+				DRIVER_APNS_ENVIRONMENT = development;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -283,7 +337,7 @@
 		};
 		13B07F951A680F5B00A75B9A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 5709B34CF0A7D63546082F79 /* Pods-PickUpDriver.release.xcconfig */;
+			baseConfigurationReference = AE840D9B1C10000000000005 /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -302,6 +356,8 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.pickup.driver";
 				PRODUCT_NAME = PickUpDriver;
+				CODE_SIGN_ENTITLEMENTS = PickUpDriver/PickUpDriver.entitlements;
+				DRIVER_APNS_ENVIRONMENT = production;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

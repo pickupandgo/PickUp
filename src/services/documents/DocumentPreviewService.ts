@@ -93,7 +93,6 @@ export async function getDocumentPreview(ref: DocumentReference): Promise<Privat
         .find(doc => doc.ref.documentId === ref.documentId && doc.ref.vehicleId === ref.vehicleId);
       if (!found || (ref.kind === 'VEHICLE' && !ref.vehicleId)) return error('ACCESS_DENIED', 'This document is not available to this account or vehicle.');
       if (found.record.status === 'UPLOADING') return error('NOT_READY', 'The upload is not complete yet. Refresh after it finishes.');
-      // Existing client contract. The inspected backend lacks this driver route; 404 stays explicit.
       const grant = await DriverOnboardingService.getInstance().previewDocument(ref.kind, ref.documentId); check();
       if (!['image/jpeg', 'image/png', 'application/pdf'].includes(grant.contentType)) return error('UNSUPPORTED', 'This file format cannot be previewed.');
       if (!/^https:\/\/[^\s/@]+(?:\/[^\s]*)?$/.test(grant.url) || !Number.isFinite(grant.expiresInSeconds) || grant.expiresInSeconds <= 0) return error('UNAVAILABLE', 'A secure preview could not be obtained.');
@@ -104,7 +103,10 @@ export async function getDocumentPreview(ref: DocumentReference): Promise<Privat
       if (Date.now() >= expiresAt) return error('EXPIRED', 'The preview link expired. Tap Retry for a fresh preview.');
       return { ...result, name: documentName(found.record.documentType), status: found.record.status, contentType: grant.contentType, expiresAt } as PrivatePreview;
     } catch (cause) {
-      cache.delete(key); metadata = null;
+      if (version === generation) {
+        cache.delete(key);
+        metadata = null;
+      }
       if (cause instanceof PreviewError) throw cause;
       if (cause instanceof OnboardingRequestError) {
         if (cause.status === 401) return error('UNAUTHENTICATED', 'Please sign in again to view documents.');
@@ -125,6 +127,14 @@ export async function getDocumentPreview(ref: DocumentReference): Promise<Privat
 
 export async function renderDocumentPage(preview: PrivatePreview, page: number, width: number): Promise<string> {
   if (Date.now() >= preview.expiresAt) return error('EXPIRED', 'The preview expired. Tap Retry to reopen it.');
-  try { return await native().render(preview.handle, page, Math.min(1800, Math.max(100, Math.round(width)))); }
+  const version = generation;
+  const uid = getAuth().currentUser?.uid;
+  if (!uid) return error('UNAUTHENTICATED', 'Please sign in again to view documents.');
+  let image: string;
+  try { image = await native().render(preview.handle, page, Math.min(1800, Math.max(100, Math.round(width)))); }
   catch { return error('UNAVAILABLE', 'This page could not be displayed. Tap Retry.'); }
+  if (version !== generation || getAuth().currentUser?.uid !== uid || Date.now() >= preview.expiresAt) {
+    return error('EXPIRED', 'The preview closed. Tap Retry to reopen it.');
+  }
+  return image;
 }

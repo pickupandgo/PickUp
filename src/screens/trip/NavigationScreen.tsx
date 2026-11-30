@@ -92,7 +92,7 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
     return Math.max(0, Math.ceil(diffMs / 60000));
   }, [routingData?.eta]);
 
-  const displayDistance = routingData?.totalDistanceMeters
+  const displayDistance = routingData?.totalDistanceMeters != null
     ? (routingData.totalDistanceMeters / 1000).toFixed(1)
     : undefined;
 
@@ -101,6 +101,7 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
 
   // ── Derived UI states ──────────────────────────────────────────────
   const showPermissionModal = !granted;
+  const needsLocationSettings = Platform.OS === 'ios' && permissionState !== 'not_determined' && !granted;
   const gpsLost = granted && (!providerEnabled || !!locationError);
   const reconnecting = granted && providerEnabled && !currentLocation;
   const networkLost = !!routeError && !routingData;
@@ -145,14 +146,18 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
   }, [navigation, trip, currentStop, isPickup]);
 
   const handleGrantPermission = useCallback(async () => {
-    await requestPermission();
     try {
+      if (needsLocationSettings) {
+        await Linking.openSettings();
+        return;
+      }
+      await requestPermission();
       await TrackingService.getInstance().recover();
       await getCurrentLocation();
     } catch {
       /* handled via state */
     }
-  }, [requestPermission, getCurrentLocation]);
+  }, [needsLocationSettings, requestPermission, getCurrentLocation]);
 
   const handleRetryNetwork = useCallback(() => {
     if (routeError?.code === 'GPS_UNAVAILABLE')
@@ -179,8 +184,10 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
           cameraScopeKey={trip.id}
           viewportPadding={mapLayout.viewportPadding}
           heading={currentLocation?.bearing}
+          vehicleCategory={trip.vehicleCategory}
           showControls
           followDriver
+          startFollowing
           style={StyleSheet.absoluteFill}
         />
       </View>
@@ -298,7 +305,7 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
             accessibilityRole="button"
           >
             <Icon name="navigation" size={18} color={colors.primary} />
-            <Text style={styles.mapsBtnText}>OPEN IN GOOGLE MAPS</Text>
+            <Text style={styles.mapsBtnText}>{Platform.OS === 'ios' ? 'OPEN IN APPLE MAPS' : 'OPEN IN GOOGLE MAPS'}</Text>
           </Pressable>
         </View>
       </TripMapSheet>
@@ -314,8 +321,7 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
             <Text style={styles.modalBody}>
               MultipleRide Partner collects and shares your precise location
               with the trip service and your assigned customer during delivery,
-              including while minimized or with the screen locked. Android runs
-              a location foreground service. Sharing stops when you go offline
+              including while minimized or with the screen locked. Sharing stops when you go offline
               without an active trip or sign out.
             </Text>
             <Pressable
@@ -323,7 +329,7 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
               onPress={handleGrantPermission}
               accessibilityRole="button"
             >
-              <Text style={styles.modalBtnText}>GRANT PERMISSION</Text>
+              <Text style={styles.modalBtnText}>{needsLocationSettings ? 'OPEN LOCATION SETTINGS' : 'GRANT PERMISSION'}</Text>
             </Pressable>
           </View>
         </View>

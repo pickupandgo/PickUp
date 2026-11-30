@@ -18,7 +18,10 @@ import { ArrivedAtPickupScreen } from '../src/screens/trip/ArrivedAtPickupScreen
 import { PickupOTPScreen } from '../src/screens/trip/PickupOTPScreen';
 import { DropOTPScreen } from '../src/screens/trip/DropOTPScreen';
 import { DeliveryProofPreviewScreen } from '../src/screens/trip/DeliveryProofPreviewScreen';
+import { DeliveryProofCameraScreen } from '../src/screens/trip/DeliveryProofCameraScreen';
+import { launchCamera } from 'react-native-image-picker';
 jest.mock('../src/hooks/useTripEarning', () => ({ useTripEarning: () => ({ earning: null, loading: false, error: null, reload: jest.fn() }) }));
+jest.mock('../src/hooks/useTripHistory', () => ({ useTripHistory: () => ({ items: [] }) }));
 import { uploadDeliveryProof } from '../src/services/trip/DeliveryProofService';
 jest.mock('../src/services/trip/DeliveryProofService', () => ({ uploadDeliveryProof: jest.fn(async () => 'proof:33333333-3333-4333-8333-333333333331') }));
 
@@ -457,6 +460,29 @@ describe('drop screen (review G table)', () => {
     expect(button(r, VERIFY)?.disabled).toBe(false);
   });
 
+  it('shows the photo step after a verified OTP without automatically opening the camera', async () => {
+    const nav = navigation();
+    const initial = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop()], 1);
+    const verified = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop({ otpVerified: true })], 1);
+    mockState.trip = initial;
+    mockState.gate = dropGate({ paymentState: 'PAYMENT_CONFIRMED', handoverAllowed: true });
+    const verify = jest.spyOn(TripController.prototype, 'verifyDropOTP').mockImplementation(async () => {
+      mockState.trip = verified;
+      return { trip: verified, changed: true };
+    });
+    const r = await render(<DropOTPScreen navigation={nav} route={route} />);
+    await ReactTestRenderer.act(async () => r.root.findByType(OTPInput).props.onChange('5678'));
+    await ReactTestRenderer.act(async () => {
+      const action = button(r, VERIFY)!;
+      action.onPress();
+      action.onPress();
+    });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(nav.navigate).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => button(r, 'trip.takePhoto')!.onPress());
+    expect(nav.navigate).toHaveBeenCalledWith('DeliveryProofCamera', { tripId: TRIP_ID, stopId: STOP_ID });
+  });
+
   it('acts only on the current drop', async () => {
     const second = drop({
       id: '33333333-3333-4333-8333-333333333332',
@@ -555,6 +581,24 @@ describe('delivery proof', () => {
     params: { tripId: TRIP_ID, stopId: STOP_ID, photoUri: 'file:///proof.jpg' },
   } as any;
 
+  it('opens the system camera only after a verified stop and keeps the photo outside Photos', async () => {
+    const nav = navigation();
+    const cameraRoute = { params: { tripId: TRIP_ID, stopId: STOP_ID } } as any;
+    const capture = jest.mocked(launchCamera);
+    capture.mockClear().mockResolvedValue({ assets: [{ uri: 'file:///delivery.jpg', type: 'image/jpg' }] });
+    mockState.trip = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop()], 1);
+    const r = await render(<DeliveryProofCameraScreen navigation={nav} route={cameraRoute} />);
+    expect(button(r, 'trip.openCamera')).toBeUndefined();
+    expect(capture).not.toHaveBeenCalled();
+    mockState.trip = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop({ otpVerified: true })], 1);
+    await ReactTestRenderer.act(async () => r.update(<DeliveryProofCameraScreen navigation={nav} route={cameraRoute} />));
+    await ReactTestRenderer.act(async () => button(r, 'trip.openCamera')!.onPress());
+    expect(capture).toHaveBeenCalledWith(expect.objectContaining({ mediaType: 'photo', saveToPhotos: false }));
+    expect(nav.navigate).toHaveBeenCalledWith('DeliveryProofPreview', {
+      tripId: TRIP_ID, stopId: STOP_ID, photoUri: 'file:///delivery.jpg', photoType: 'image/jpg',
+    });
+  });
+
   it('stays on the drop when the delivery is refused, and never shows success', async () => {
     mockState.trip = trip(
       'DROP_PROGRESS',
@@ -605,5 +649,25 @@ describe('delivery proof', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(texts(r)).toContain('Upload failed. Retry.');
     expect(texts(r)).not.toContain('trip.delivered');
+  });
+
+  it('moves to the next drop only after Engine confirms the current delivery', async () => {
+    const second = drop({ id: 'second-stop', sequence: 2, engineStatus: 'IN_TRANSIT', status: 'current' });
+    const start = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop({ otpVerified: true }), second], 1);
+    const delivered = trip('IN_TRANSIT', [{ ...pickup, status: 'completed' }, drop({ engineStatus: 'DELIVERED', status: 'completed' }), second], 2);
+    mockState.trip = start;
+    const confirm = jest.spyOn(TripController.prototype, 'confirmDropDelivery').mockImplementation(async () => {
+      mockState.trip = delivered;
+      return { trip: delivered, changed: true };
+    });
+    const nav = navigation();
+    const r = await render(<DeliveryProofPreviewScreen navigation={nav} route={route} />);
+    expect(button(r, 'trip.nextDrop')).toBeUndefined();
+    await ReactTestRenderer.act(async () => buttons(r)[0].onPress());
+    expect(confirm).toHaveBeenCalledWith(TRIP_ID, STOP_ID, `proof:${STOP_ID}`);
+    await ReactTestRenderer.act(async () => r.update(<DeliveryProofPreviewScreen navigation={nav} route={route} />));
+    expect(button(r, 'trip.completeTrip')).toBeUndefined();
+    await ReactTestRenderer.act(async () => button(r, 'trip.nextDrop')!.onPress());
+    expect(nav.navigate).toHaveBeenCalledWith('ActiveTrip', { tripId: TRIP_ID });
   });
 });

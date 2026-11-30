@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPaymentsApi } from '../services/payments';
 import type {
@@ -114,7 +115,15 @@ export function useDriverEarnings(): UseDriverEarningsResult {
 
   useFocusEffect(
     useCallback(() => {
-      load(false).catch(() => undefined);
+      const reload = () => {
+        load(false).catch(() => undefined);
+      };
+      reload();
+      if (Platform.OS !== 'ios') return;
+      const subscription = AppState.addEventListener('change', state => {
+        if (state === 'active') reload();
+      });
+      return () => subscription.remove();
     }, [load]),
   );
 

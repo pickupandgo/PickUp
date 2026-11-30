@@ -52,8 +52,12 @@ export interface TopUpFlowDeps {
   readonly api: Pick<PaymentsApi, 'startTopUp' | 'getTopUp' | 'verifyTopUp'>;
   /** Opens Razorpay Checkout for the server-created order. Rejects with CheckoutError. */
   readonly openCheckout: (checkout: CheckoutDto) => Promise<CheckoutSuccess>;
+  readonly rememberCheckout?: (
+    paymentId: string,
+    amountPaise: number,
+  ) => Promise<void>;
   readonly onPhase?: (phase: TopUpPhase, paymentId?: string) => void;
-  /** Return true to stop (e.g. the screen was closed). Checked before Checkout and while waiting. */
+  /** Stop using this checkout when its screen or sign-in session is gone. */
   readonly isAbandoned?: () => boolean;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollIntervalMs?: number;
@@ -67,14 +71,6 @@ const DEFAULT_POLL_INTERVAL_MS = 3_000;
 const DEFAULT_POLL_ATTEMPTS = 20;
 const DEFAULT_INTERRUPTED_POLL_ATTEMPTS = 3;
 
-/** Server answers to verification that are final: waiting longer will not change them. */
-const VERIFY_REJECTIONS: ReadonlySet<string> = new Set([
-  'INVALID_PAYMENT_SIGNATURE',
-  'PAYMENT_ORDER_MISMATCH',
-  'PAYMENT_VERIFICATION_FAILED',
-  'PAYMENT_NOT_FOUND',
-]);
-
 const defaultSleep = (ms: number) =>
   new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -86,8 +82,8 @@ const defaultSleep = (ms: number) =>
  *   4. if the result is still open, the server is polled (its webhook finishes the job).
  *
  * The app never decides that money arrived: only the server's PAID status counts. Every step is
- * idempotent, so retries can never charge or credit twice. Once Checkout has been used, a
- * failure to reach the server is reported as "pending", never as "failed".
+ * tied to the same server order within the attempt. After Checkout, only a terminal server
+ * status allows the app to declare the payment settled.
  */
 export async function runTopUp(
   amountPaise: number,
@@ -142,10 +138,18 @@ export async function runTopUp(
 
   /** The server's final answer for this top-up, or null while it is still open. */
   const settledOutcome = async (): Promise<TopUpOutcome | null> => {
+    if (abandoned()) return null;
     let current: TopUpDto;
     try {
       current = await deps.api.getTopUp(paymentId);
     } catch {
+      return null;
+    }
+    if (
+      abandoned() ||
+      current.paymentId !== paymentId ||
+      current.amountPaise !== amountPaise
+    ) {
       return null;
     }
     if (current.status === 'PAID') {
@@ -174,12 +178,21 @@ export async function runTopUp(
   };
   const pending: TopUpOutcome = { kind: 'pending', amountPaise, paymentId };
 
+  // Persist the server reference before opening another app or payment window.
+  try {
+    await deps.rememberCheckout?.(paymentId, amountPaise);
+  } catch (error) {
+    return failed(error, false, paymentId);
+  }
+  if (abandoned()) return { kind: 'cancelled', amountPaise, paymentId };
+
   // 2. Payment.
   deps.onPhase?.('AWAITING_PAYMENT', paymentId);
   let checkoutResult: CheckoutSuccess;
   try {
     checkoutResult = await deps.openCheckout(topUp.checkout);
   } catch (error) {
+    if (abandoned()) return pending;
     const kind = error instanceof CheckoutError ? error.kind : 'failed';
     if (kind === 'unavailable') {
       return failed(clientError('CHECKOUT_UNAVAILABLE'), false, paymentId);
@@ -187,20 +200,14 @@ export async function runTopUp(
     if (kind === 'network') {
       // The connection dropped mid-payment: the bank may still approve it.
       const settled = await waitForServer(interruptedPollAttempts);
-      return (
-        settled ?? failed(clientError('PAYMENT_INTERRUPTED'), true, paymentId)
-      );
+      return settled ?? pending;
     }
     // Checkout can report a cancel or failure although money moved (e.g. UPI approved in
     // another app, then the driver closed Checkout). Ask the server before deciding.
-    const settled = await settledOutcome();
-    if (settled) {
-      return settled;
-    }
-    return kind === 'cancelled'
-      ? { kind: 'cancelled', amountPaise, paymentId }
-      : failed(clientError('PAYMENT_NOT_COMPLETED'), true, paymentId);
+    return (await settledOutcome()) ?? pending;
   }
+
+  if (abandoned()) return pending;
 
   // 3. Server-side verification.
   deps.onPhase?.('CONFIRMING', paymentId);
@@ -208,7 +215,11 @@ export async function runTopUp(
   if (body) {
     try {
       const result = await deps.api.verifyTopUp(paymentId, body);
-      if (result.payment.status === 'PAID') {
+      if (abandoned()) return pending;
+      const matches =
+        result.payment.paymentId === paymentId &&
+        result.payment.amountPaise === amountPaise;
+      if (matches && result.payment.status === 'PAID') {
         return {
           kind: 'success',
           amountPaise,
@@ -216,19 +227,12 @@ export async function runTopUp(
           balancePaise: result.wallet?.balancePaise ?? null,
         };
       }
-      if (result.payment.status === 'FAILED') {
+      if (matches && result.payment.status === 'FAILED') {
         return failed(clientError('PAYMENT_NOT_COMPLETED'), true, paymentId);
       }
       // Still pending (e.g. authorized, not yet captured): wait for the server below.
-    } catch (error) {
-      if (
-        error instanceof PaymentsApiError &&
-        VERIFY_REJECTIONS.has(error.code)
-      ) {
-        return failed(error, true, paymentId);
-      }
-      // Could not reach a verdict (network, sign-in, server error). The payment may have gone
-      // through, so wait for the server rather than reporting a failure.
+    } catch {
+      // A rejected verification does not settle the provider order. Read the server status.
     }
   }
 

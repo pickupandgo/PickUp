@@ -1,9 +1,11 @@
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, Platform, ActivityIndicator, KeyboardAvoidingView, FlatList } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius } from '../../theme';
 import { chatLabels } from '../../data/mockData';
 import { AppHeader } from '../../components/molecules/AppHeader';
+import { Icon } from '../../components/atoms/Icon';
 import { ChatBubble } from '../../components/molecules/ChatBubble';
 import type { ChatMessage } from '../../types/chat';
 import type { ChatRouteParams } from '../../types/navigation';
@@ -35,17 +37,18 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
   }, [route.params.bookingId, paymentTripId]);
   const matchesTrip = trip && ((route.params.tripId && trip.id === route.params.tripId) || (paymentTripId && trip.paymentTripId === paymentTripId));
   const ended = !!matchesTrip && [trip?.status, trip?.engineStatus].some(value => ['COMPLETED','CANCELLED'].includes(String(value).toUpperCase()));
-  const {messages, isLoading, error, closed, ready, sendMessage, retryMessage, fetchMessages} = useChat(conversation, ended);
+  const {messages, isLoading, error, closed, ready, sending, draftScope, sendMessage, retryMessage, fetchMessages} = useChat(conversation, ended);
   const [inputText, setInputText] = useState('');
   const flatListRef = useRef<FlatList>(null);
-  useEffect(() => { setInputText(''); }, [conversation?.kind, conversation?.id, closed]);
+  useEffect(() => { setInputText(''); }, [draftScope]);
+  useFocusEffect(useCallback(() => () => { setInputText(''); }, []));
 
   const handleSend = useCallback(() => {
-    if (!ready || !inputText.trim()) return;
+    if (!ready || sending || !inputText.trim()) return;
     const text = inputText;
     setInputText('');
     sendMessage(text).catch(() => undefined);
-  }, [inputText, ready, sendMessage]);
+  }, [inputText, ready, sending, sendMessage]);
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     return (
@@ -56,7 +59,7 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
         sender={item.sender === 'driver' ? 'driver' : 'other'}
         status={item.status === 'error' ? 'failed' : item.status}
       />
-      {item.status === 'error' && <Pressable accessibilityRole="button" accessibilityLabel="Retry message" disabled={!ready} onPress={() => { retryMessage(item).catch(() => undefined); }}><Text style={styles.notice}>Send not confirmed — tap to retry</Text></Pressable>}
+      {item.status === 'error' && <Pressable accessibilityRole="button" accessibilityLabel="Retry message" disabled={!ready || sending} onPress={() => { retryMessage(item).catch(() => undefined); }}><Text style={styles.notice}>Send not confirmed — tap to retry</Text></Pressable>}
       </View>
     );
   };
@@ -71,10 +74,11 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}
       >
         <FlatList
           ref={flatListRef}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           data={messages}
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
@@ -99,15 +103,17 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
             returnKeyType="send"
           />
           <Pressable
-            style={[styles.sendButton, (!ready || !inputText.trim()) && styles.sendButtonDisabled]}
+            style={[styles.sendButton, (!ready || sending || !inputText.trim()) && styles.sendButtonDisabled]}
             onPress={handleSend}
-            disabled={!ready || !inputText.trim()}
+            disabled={!ready || sending || !inputText.trim()}
             accessibilityRole="button"
             accessibilityLabel={chatLabels.sendLabel}
           >
-            <Text style={[styles.sendIcon, !inputText.trim() && styles.sendIconDisabled]}>
-              send
-            </Text>
+            <Icon
+              name="send"
+              size={19}
+              color={!ready || sending || !inputText.trim() ? colors.outline : colors.onPrimary}
+            />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -159,13 +165,6 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: colors.surfaceContainerHigh,
-  },
-  sendIcon: {
-    fontSize: 20,
-    color: colors.onPrimary,
-  },
-  sendIconDisabled: {
-    color: colors.outline,
   },
 });
 

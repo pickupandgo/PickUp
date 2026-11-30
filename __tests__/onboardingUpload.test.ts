@@ -77,7 +77,7 @@ describe('Secure onboarding upload transport', () => {
     await DriverOnboardingService.getInstance().uploadKycDocument(
       'kyc',
       'TEST',
-      { uri: 'file:///private/test.jpg', type: 'image/jpeg', fileSize: 999 },
+      { uri: 'file:///private/test.jpg', type: 'image/jpg', fileSize: 999 },
       progress,
     );
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({

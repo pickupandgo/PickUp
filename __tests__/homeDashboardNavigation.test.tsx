@@ -4,7 +4,7 @@ import { DriverHomeScreen } from '../src/screens/home/DriverHomeScreen';
 import { EarningsCard } from '../src/components/molecules/EarningsCard';
 import { WalletCard } from '../src/components/molecules/WalletCard';
 import { CurrentVehicleCard } from '../src/components/molecules/CurrentVehicleCard';
-import { StyleSheet, Text } from 'react-native';
+import { Platform, StyleSheet, Text } from 'react-native';
 import { mockActiveTrip } from '../src/data/mockData';
 import type { TripResource } from '../src/services/trip/TripController';
 import { GoLiveSheet } from '../src/components/organisms/GoLiveSheet';
@@ -16,6 +16,7 @@ const mockDispatch = jest.fn((_config: unknown) => ({ resume: jest.fn() }));
 const mockAvailability = jest.fn(async (_id: string, _available: boolean) => {});
 const mockNativePermission = jest.fn(async () => 'granted');
 const mockNativeProvider = jest.fn(async () => true);
+const mockCurrentLocation = jest.fn(async () => ({ latitude: 26.2, longitude: 73.1, timestamp: Date.now(), accuracy: 10 }));
 let mockOnline = false;
 const mockOnlineListeners = new Set<() => void>();
 const mockTrackingOnline = jest.fn(async (_value: boolean) => {});
@@ -23,6 +24,7 @@ beforeEach(() => {
   mockAvailability.mockReset().mockResolvedValue(undefined);
   mockNativePermission.mockReset().mockResolvedValue('granted');
   mockNativeProvider.mockReset().mockResolvedValue(true);
+  mockCurrentLocation.mockClear();
   mockOnline = false; mockOnlineListeners.clear();
   mockTrackingOnline.mockReset().mockImplementation(async value => {
     await mockAvailability('fixture-driver', value);
@@ -32,9 +34,11 @@ beforeEach(() => {
 jest.mock('../src/services/engine/dispatch', () => ({ getCurrentDriverId: () => 'fixture-driver', setDriverAvailability: (...args: [string, boolean]) => mockAvailability(...args) }));
 jest.mock('../src/location/LocationService', () => ({ LocationService: {
   getPermissionStatus: () => mockNativePermission(), isProviderEnabled: () => mockNativeProvider(),
+  getCurrentLocation: () => mockCurrentLocation(),
 } }));
 jest.mock('../src/services/tracking/TrackingService', () => ({ TrackingService: { getInstance: () => ({ setOnline: mockTrackingOnline, getOnline: () => mockOnline, subscribeOnline: (listener: () => void) => { mockOnlineListeners.add(listener); return () => { mockOnlineListeners.delete(listener); }; } }) } }));
 afterEach(() => {
+  jest.restoreAllMocks();
   mockRecovery = { sessionUid: 'fixture-driver', trip: null, status: 'ready', error: null };
   mockDispatch.mockClear();
 });
@@ -152,6 +156,18 @@ test('denied native location permission never advertises Online', async () => {
   expect(mockTrackingOnline).not.toHaveBeenCalledWith(true);
   expect(mockDispatch).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
   await act(async () => view.unmount());
+});
+
+test('iOS Go Online never advertises availability without a fresh GPS fix', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const view = await openLive();
+  mockCurrentLocation.mockRejectedValueOnce(new Error('A fresh GPS fix is unavailable.'));
+
+  await act(async () => { view.root.findByType(GoLiveSheet).props.onContinue(); await flush(); });
+  expect(mockCurrentLocation).toHaveBeenCalledTimes(1);
+  expect(mockAvailability).not.toHaveBeenCalled();
+  expect(mockOnline).toBe(false);
+  await act(() => view.unmount());
 });
 
 test('an unanswered Go Live write stays Unconfirmed and stops advertising', async () => {

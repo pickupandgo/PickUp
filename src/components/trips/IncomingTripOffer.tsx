@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AppState, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,6 @@ import type { RootStackParamList } from '../../types/navigation';
 import { TripOfferSheet } from '../organisms/TripOfferSheet';
 import { floatingPanel } from '../../services/tracking/FloatingPanel';
 import { TripController } from '../../services/trip/TripController';
-import { AppState } from 'react-native';
 
 export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => void }) {
   const state = useSyncExternalStore(incomingOffers.subscribe, incomingOffers.getSnapshot);
@@ -21,6 +20,7 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
   const available = Math.max(0, height - insets.top - insets.bottom - 112);
   const { currentLocation } = useDriverLocation();
   useEffect(() => {
+    if (Platform.OS !== 'android') return;
     const publish = () => floatingPanel.update(incomingOffers.getSnapshot().offer, TripController.getInstance().getTrip());
     publish();
     const offers = incomingOffers.subscribe(publish);
@@ -28,15 +28,17 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
     return () => { offers(); trips(); };
   }, []);
   useEffect(() => {
+    if (Platform.OS !== 'android') return;
     const check = async () => {
       if (AppState.currentState !== 'active' || !incomingOffers.getSnapshot().offer) return;
       const action = await floatingPanel.takeAction();
-      if (!action || action.offerId !== incomingOffers.getSnapshot().offer?.id) return;
+      const offer = incomingOffers.getSnapshot().offer;
+      if (!action || !offer || action.offerId !== offer.id) return;
       if (responding.current) return;
       responding.current = true;
       try {
-        const trip = await incomingOffers.respond(action.action === 'accept');
-        if (trip) navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
+        const trip = await incomingOffers.respond(action.action === 'accept', offer);
+        if (trip && AppState.currentState === 'active') navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
       } finally { responding.current = false; }
     };
     check().catch(() => {});
@@ -49,23 +51,24 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
     const timer = setInterval(() => { setNow(Date.now()); incomingOffers.expire(); }, 500);
     return () => clearInterval(timer);
   }, [state.offer, onHeight]);
-  if (!state.offer) return null;
+  const offer = state.offer;
+  if (!offer) return null;
   const respond = async (accept: boolean) => {
     if (responding.current) return;
     responding.current = true;
     try {
-      const trip = await incomingOffers.respond(accept);
-      if (trip) navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
+      const trip = await incomingOffers.respond(accept, offer);
+      if (trip && AppState.currentState === 'active') navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
     } finally { responding.current = false; }
   };
   return <View pointerEvents="box-none" style={[styles.host, { bottom: 56 + insets.bottom, maxHeight: Math.min(available, Math.max(available * 0.65, 180 * fontScale)) }]}
     onLayout={event => onHeight(event.nativeEvent.layout.height)}>
-    <TripOfferSheet style={styles.sheet} key={state.offer.id} offer={state.offer} now={now} currentLocation={currentLocation}
+    <TripOfferSheet style={styles.sheet} key={`${offer.id}:${offer.offerId ?? offer.expiresAt}`} offer={offer} now={now} currentLocation={currentLocation}
       collapsed={state.collapsed} onCollapse={incomingOffers.collapse} busy={state.busy} error={state.error}
       onAccept={() => { respond(true); }} onDecline={() => { respond(false); }} testID="incoming-trip-offer" />
   </View>;
 }
 const styles = StyleSheet.create({
-  host: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 12, alignItems: 'center', elevation: 6 },
+  host: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 12, alignItems: 'center', elevation: 6, zIndex: 6 },
   sheet: { width: '100%', maxWidth: 560 },
 });

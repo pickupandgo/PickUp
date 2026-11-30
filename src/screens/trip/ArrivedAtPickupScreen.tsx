@@ -236,6 +236,7 @@ export const ArrivedAtPickupScreen: React.FC<ArrivedAtPickupScreenProps> = ({
           cameraScopeKey={trip.id}
           viewportPadding={mapLayout.viewportPadding}
           heading={currentLocation?.bearing}
+          vehicleCategory={trip.vehicleCategory}
           followDriver={true}
           showControls
         />

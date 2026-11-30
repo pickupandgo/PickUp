@@ -1,10 +1,11 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Platform,
   KeyboardAvoidingView,
+  Keyboard,
   ScrollView,
   TextInput,
 } from 'react-native';
@@ -86,6 +87,8 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   const [showFail, setShowFail] = useState(false);
   const [reason, setReason] = useState('');
   const [completionPending, setCompletionPending] = useState(false);
+  const verifying = useRef(false);
+  const sequenceAllowed = gate.view.kind === 'mock' || dropHandoverAllowed(gate.gate, sequence);
 
   const run = useCallback(
     async (kind: Exclude<Busy, null>, action: () => Promise<unknown>) => {
@@ -111,16 +114,20 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   }, [run, tripId, stopId]);
 
   const handleVerify = useCallback(async () => {
-    const ok = await run('otp', () =>
-      TripController.getInstance().verifyDropOTP(tripId, stopId, otp),
-    );
-    if (ok) {
-      setOtp('');
-      navigation.navigate('DeliveryProofCamera', { tripId, stopId });
-    } else {
-      gate.refresh();
+    if (verifying.current || busy !== null || !awaitingOtp || !sequenceAllowed || !/^\d{4}$/.test(otp)) return;
+    verifying.current = true;
+    try {
+      const ok = await run('otp', () => TripController.getInstance().verifyDropOTP(tripId, stopId, otp));
+      if (ok) {
+        setOtp('');
+        Keyboard.dismiss();
+      } else {
+        gate.refresh();
+      }
+    } finally {
+      verifying.current = false;
     }
-  }, [run, tripId, stopId, otp, navigation, gate]);
+  }, [run, tripId, stopId, otp, awaitingOtp, sequenceAllowed, busy, gate]);
 
   const handleReportFailure = useCallback(async () => {
     const ok = await run('fail', () =>
@@ -166,8 +173,6 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
 
   const reasonOk =
     reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
-  const otpAllowed =
-    gate.view.kind === 'mock' || dropHandoverAllowed(gate.gate, sequence);
   const n = sequence ?? '';
 
   const failForm = () =>
@@ -357,7 +362,7 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
               {otpVerificationLabels.dropOtpTitle}
             </Text>
             <Text style={styles.subtitle}>
-              {otpAllowed
+              {sequenceAllowed
                 ? otpVerificationLabels.dropOtpSubtitle
                 : t('trip.otpLocked')}
             </Text>
@@ -367,12 +372,13 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
               onChange={setOtp}
               onComplete={setOtp}
               hasError={error !== null}
+              disabled={!sequenceAllowed || busy !== null}
               style={styles.otpInput}
             />
             <PrimaryButton
               label={otpVerificationLabels.verifyLabel}
               onPress={handleVerify}
-              disabled={otp.length < OTP_LENGTH || !otpAllowed || busy !== null}
+              disabled={otp.length < OTP_LENGTH || !sequenceAllowed || busy !== null}
               loading={busy === 'otp'}
             />
             {failForm()}

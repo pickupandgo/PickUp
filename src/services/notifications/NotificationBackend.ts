@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { createNotificationRequest } from './NotificationApi';
 
 export interface NotificationIdentity {
@@ -20,7 +21,7 @@ export function createNotificationBackend(
       '/v1/notifications/tokens',
       method,
       method === 'POST'
-        ? { token, role: 'DRIVER', platform: 'ANDROID', language }
+        ? { token, role: 'DRIVER', platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID', language }
         : { token },
     )) as { token?: string; role?: string; userId?: string; success?: boolean };
     if (!result)

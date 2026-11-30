@@ -33,6 +33,8 @@ jest.mock('@react-native-firebase/app', () => ({
   default: () => ({ name: 'test', options: {} }),
 }));
 jest.mock('@react-native-firebase/messaging', () => ({
+  AuthorizationStatus: { DENIED: 0, AUTHORIZED: 1, PROVISIONAL: 2 },
+  requestPermission: jest.fn(async () => 1),
   getMessaging: jest.fn(() => ({})),
   getToken: jest.fn(async () => 'test-installation-token'),
   deleteToken: jest.fn(async () => undefined),

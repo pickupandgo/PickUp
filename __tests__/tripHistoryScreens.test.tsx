@@ -8,47 +8,86 @@ import { TripHistoryScreen } from '../src/screens/trips/TripHistoryScreen';
 import { HistoricalTripDetailScreen } from '../src/screens/trips/HistoricalTripDetailScreen';
 import { TripHistoryCard } from '../src/components/trips/TripHistoryCard';
 import { useTripHistory } from '../src/hooks/useTripHistory';
+import { useEngineTripHistory } from '../src/hooks/useEngineTripHistory';
+import type { HistoricalTrip } from '../src/types/trip';
 import { historyTrip, earning, uuid } from '../__fixtures__/tripHistory';
 jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(jest.requireActual('react-native')), Pressable: { value: 'Pressable' } }));
 jest.mock('../src/hooks/useTripHistory');
+jest.mock('../src/hooks/useEngineTripHistory');
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
-jest.mock('../src/i18n', () => ({ useI18n: () => ({ t: (key: string) => ({ 'tripHistory.title': 'Trip History', 'tripHistory.all': 'All Trips', 'tripHistory.completed': 'Completed', 'tripHistory.cancelled': 'Cancelled' }[key] ?? key) }) }));
+jest.mock('../src/i18n', () => ({ useI18n: () => ({ t: (key: string) => ({ 'tripHistory.title': 'Trip History', 'tripHistory.all': 'All Trips', 'tripHistory.completed': 'Completed', 'tripHistory.cancelled': 'Cancelled', 'tripHistory.emptyTitle': 'No trips found', 'common.completed': 'Completed', 'common.cancelled': 'Cancelled' }[key] ?? key) }) }));
 const refresh = jest.fn(async () => {});
 const navigate = jest.fn(); const goBack = jest.fn();
 const base = { uid: 'partner-test-uid', items: [historyTrip(), historyTrip({ id: uuid(99), status: 'CANCELLED', cancellationReason: 'Customer cancellation from server', completedAt: null, cancelledAt: '2026-11-03T00:00:00Z' })],
   counts: { all: 2, completed: 1, cancelled: 1 }, truncated: false, ready: true, loading: false, refreshing: false, financeLoading: false, error: null, financeError: null, refresh };
+const listTrip: HistoricalTrip = {
+  id: uuid(1), date: '2/11/2026', time: '8:00', status: 'completed',
+  stops: [], loadType: 'other', goodsType: 'Parcel', totalWeight: '10 kg',
+  vehicleType: 'MINI_TRUCK', vehicleRegistration: '', earnings: null,
+};
+const cancelled = { ...listTrip, id: uuid(99), status: 'cancelled' } as const;
+const listState = {
+  trips: [listTrip, cancelled], nextCursor: null, isLoading: false, error: null,
+  fetchHistory: refresh, loadMore: jest.fn(async () => {}),
+};
 let view: Renderer.ReactTestRenderer;
 const render = async () => { await act(() => { view = Renderer.create(<TripHistoryScreen navigation={{ navigate } as never} />); }); };
 const text = () => view.root.findAllByType(Text).map(node => node.props.children).flat(Infinity).join(' ').replace(/\s+/g, ' ');
 const press = (label: string) => view.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
-beforeEach(() => { jest.mocked(useTripHistory).mockReturnValue(base); jest.clearAllMocks(); });
+const pressFilter = (label: string) => view.root.findAll(node =>
+  node.props.accessibilityRole === 'tab' && node.findAllByType(Text).some(child => child.props.children === label),
+)[0].props.onPress();
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(useTripHistory).mockReturnValue(base);
+  jest.mocked(useEngineTripHistory).mockReturnValue(listState);
+});
 afterEach(async () => { if (view) await act(() => view.unmount()); });
 test('All, Completed and Cancelled filter actual statuses and preserve selection after refresh', async () => {
-  await render(); expect(view.root.findByType(FlatList).props.data).toHaveLength(2); expect(text()).toContain('All Trips');
-  await act(() => press('Completed')); expect(view.root.findByType(FlatList).props.data.map((item: { status: string }) => item.status)).toEqual(['COMPLETED']);
-  await act(async () => view.root.findByType(FlatList).props.refreshControl.props.onRefresh()); expect(refresh).toHaveBeenCalled();
-  expect(view.root.findByType(FlatList).props.data).toHaveLength(1);
-  await act(() => press('Cancelled')); expect(view.root.findByType(FlatList).props.data[0].cancellationReason).toBe('Customer cancellation from server');
-});
-test('card opens dedicated detail with the real engine UUID, not the booking label', async () => {
   await render();
-  const card = view.root.findByType(FlatList).props.renderItem({ item: base.items[0] });
+  const list = () => view.root.findByType(FlatList).props;
+  expect(list().data).toHaveLength(2);
+  expect(text()).toContain('All Trips');
+
+  await act(() => pressFilter('Completed'));
+  expect(list().data.map((row: { trip: HistoricalTrip }) => row.trip.status)).toEqual(['completed']);
+  await act(async () => list().onRefresh());
+  expect(refresh).toHaveBeenCalled();
+  expect(list().data).toHaveLength(1);
+
+  await act(() => pressFilter('Cancelled'));
+  expect(list().data.map((row: { trip: HistoricalTrip }) => row.trip.id)).toEqual([cancelled.id]);
+});
+test('card opens dedicated detail with the real engine UUID and keeps the ID out of the label', async () => {
+  await render();
+  const list = view.root.findByType(FlatList).props;
+  const card = list.renderItem({ item: list.data[0] });
   await act(() => view.update(card));
   await act(() => press('View trip details'));
   expect(navigate).toHaveBeenCalledWith('HistoricalTripDetail', { tripId: uuid(1) });
 });
-test('empty state appears for a genuine successful zero result, not during loading or errors', async () => {
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], ready: false, loading: true, counts: null }); await render();
-  expect(view.root.findAllByType(TripLoadingSkeleton)).toHaveLength(1); expect(text()).not.toContain('No trips found');
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], ready: false, loading: false, counts: null, error: 'Sign in again' });
-  await act(() => view.update(<TripHistoryScreen navigation={{ navigate } as never} />));
-  expect(text()).toContain('Sign in again'); expect(text()).not.toContain('No trips found');
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], counts: { all: 0, completed: 0, cancelled: 0 } });
-  await act(() => view.update(<TripHistoryScreen navigation={{ navigate } as never} />)); expect(text()).toContain('No trips found');
+test('empty state appears for a genuine successful zero result, after loading or errors', async () => {
+  const screen = () => <TripHistoryScreen navigation={{ navigate } as never} />;
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...listState, trips: [], isLoading: true });
+  await render();
+  expect(text()).toContain('Loading trips');
+  expect(text()).not.toContain('No trips found');
+
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...listState, trips: [], error: 'Sign in again' });
+  await act(() => view.update(screen()));
+  expect(text()).toContain('Sign in again');
+  expect(text()).not.toContain('No trips found');
+
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...listState, trips: [] });
+  await act(() => view.update(screen()));
+  expect(text()).toContain('No trips found');
 });
-test('a filtered empty capped window never claims that no older matching trips exist', async () => {
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [base.items[1]], counts: null, truncated: true }); await render();
-  await act(() => press('Completed')); expect(text()).toContain('Limited trip history'); expect(text()).not.toContain('No trips found');
+test('a filtered empty first page still offers the next page when more trips exist', async () => {
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...listState, trips: [cancelled], nextCursor: 'older-page' });
+  await render();
+  await act(() => pressFilter('Completed'));
+  expect(text()).toContain('Load more trips');
+  expect(text()).not.toContain('No trips found');
 });
 test('compact rows show short pickup/destination, missing historical vehicle, stop summary and real net', async () => {
   await act(() => { view = Renderer.create(<TripHistoryCard trip={{ ...historyTrip(), earning: earning() }} onPress={navigate} />); });

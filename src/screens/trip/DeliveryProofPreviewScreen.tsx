@@ -11,6 +11,7 @@ import { SecondaryButton } from '../../components/atoms/SecondaryButton';
 import { useLiveTrip } from '../../hooks/useActiveTrip';
 import { useI18n } from '../../i18n';
 import { TripController } from '../../services/trip/TripController';
+import { canTakeDropProof } from '../../services/trip/tripLifecycle';
 import { uploadDeliveryProof, type ProofUpload, type ProofPhase } from '../../services/trip/DeliveryProofService';
 import { getCurrentDriverId } from '../../services/engine/dispatch';
 import { env } from '../../config/env';
@@ -45,36 +46,50 @@ export const DeliveryProofPreviewScreen: React.FC<
   const [uploadPhase, setUploadPhase] = useState<ProofPhase | null>(null);
   const [photoFailed, setPhotoFailed] = useState(false);
   const proof = useRef<ProofUpload | undefined>(undefined);
-  const locked = useRef<string | null>(null);
+  const upload = useRef<AbortController | null>(null);
+  const completing = useRef(false);
   const mounted = useRef(true);
   const scope = `${tripId}:${stopId}:${photoUri}`;
   const currentScope = useRef(scope); currentScope.current = scope;
+  const canConfirm = canTakeDropProof(trip, stopId);
+  const latestEligibility = useRef(canConfirm);
+  latestEligibility.current = canConfirm;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    proof.current = undefined; locked.current = null;
+    proof.current = undefined;
     setPhotoFailed(false); setBusy(null); setError(null); setUploadPhase(null); setCompletionPending(false);
-  }, [tripId, stopId, photoUri]);
+    return () => {
+      upload.current?.abort();
+      upload.current = null;
+    };
+  }, [scope]);
 
   // Delivered according to the engine (this request, or found so after a timeout and a re-read).
   const stop = trip?.stops.find(s => s.id === stopId);
   const delivered = stop?.engineStatus === 'DELIVERED';
   const allDone = trip ? engineStatusOf(trip) === 'DELIVERED' : false;
+  const tripCompleted = trip ? engineStatusOf(trip) === 'COMPLETED' : false;
 
   const handleConfirm = useCallback(async () => {
-    if (locked.current || photoFailed) return;
-    locked.current = scope;
     const uid = getCurrentDriverId();
+    if (upload.current || photoFailed || !canConfirm || (!uid && !env.IS_MOCK_MODE)) return;
+    const controller = new AbortController();
+    upload.current = controller;
     const current = () => mounted.current && currentScope.current === scope && getCurrentDriverId() === uid;
+    const canUpload = () => current() && latestEligibility.current && navigation.isFocused?.() !== false;
+    let photoVerified = false;
     setBusy('deliver');
     setError(null);
     try {
       const reference = env.IS_MOCK_MODE ? photoUri : await uploadDeliveryProof({
         tripId, stopId, uri: photoUri, contentType: photoType, previous: proof.current,
-        isCurrent: current,
+        isCurrent: canUpload,
+        signal: controller.signal,
         onPrepared: value => { if (current()) proof.current = value; },
         onPhase: value => { if (current()) setUploadPhase(value); },
       });
-      if (!current()) return;
+      if (!canUpload()) return;
+      photoVerified = true;
       setUploadPhase(null);
       await TripController.getInstance().confirmDropDelivery(
         tripId,
@@ -82,29 +97,41 @@ export const DeliveryProofPreviewScreen: React.FC<
         reference,
       );
     } catch (e) {
-      if (current()) setError(e instanceof Error && !(e as { code?: string }).code ? e.message : describeTripError(e, t));
+      if (current()) {
+        const code = (e as { code?: string } | null)?.code;
+        setError(!photoVerified && code === 'PAYMENT_BACKEND_UNAVAILABLE' ? t('trip.photoStorageUnavailable')
+          : e instanceof Error && !code ? e.message : describeTripError(e, t));
+      }
     } finally {
-      if (locked.current === scope) locked.current = null;
-      if (current()) { setBusy(null); setUploadPhase(null); }
+      if (upload.current === controller) {
+        upload.current = null;
+        if (current()) { setBusy(null); setUploadPhase(null); }
+      }
     }
-  }, [tripId, stopId, photoUri, photoType, photoFailed, scope, t]);
+  }, [tripId, stopId, photoUri, photoType, photoFailed, scope, t, canConfirm, navigation]);
 
   const handleComplete = useCallback(async () => {
+    if (!allDone || completing.current || upload.current) return;
+    completing.current = true;
+    const uid = getCurrentDriverId();
+    const current = () => mounted.current && currentScope.current === scope && uid === getCurrentDriverId();
     setBusy('complete');
     setError(null);
     try {
       const result = await TripController.getInstance().completeTrip(tripId);
+      if (!current()) return;
       if (result.completion === 'PENDING' || result.trip.engineStatus !== 'COMPLETED') {
         setCompletionPending(true);
       } else {
-        navigation.navigate('TripCompleted', { tripId });
+        if (navigation.isFocused?.() !== false) navigation.navigate('TripCompleted', { tripId });
       }
     } catch (e) {
-      setError(describeTripError(e, t));
+      if (current()) setError(describeTripError(e, t));
     } finally {
-      setBusy(null);
+      completing.current = false;
+      if (current()) setBusy(null);
     }
-  }, [tripId, navigation, t]);
+  }, [tripId, navigation, t, allDone, scope]);
 
   const handleRetake = useCallback(() => {
     navigation.goBack();
@@ -119,11 +146,10 @@ export const DeliveryProofPreviewScreen: React.FC<
           </View>
           <Text style={styles.feedbackTitle}>{t('trip.delivered')}</Text>
           <Text style={styles.feedbackSubtitle}>
-            {allDone
+            {tripCompleted ? t('trip.completed') : allDone
               ? t('trip.allDropsDone')
               : 'Delivery confirmed by the backend. Continue to the next drop.'}
           </Text>
-          <Text style={styles.feedbackSubtitle}>A photo reference was submitted. Secure photo storage is not verified.</Text>
           {error ? <InlineErrorBanner message={error} /> : null}
           {completionPending ? (
             <Text style={styles.feedbackSubtitle}>
@@ -131,7 +157,9 @@ export const DeliveryProofPreviewScreen: React.FC<
             </Text>
           ) : null}
           <View style={styles.feedbackActions}>
-            {allDone ? (
+            {tripCompleted ? (
+              <PrimaryButton label={t('trip.viewSummary')} onPress={() => navigation.navigate('TripCompleted', { tripId })} />
+            ) : allDone ? (
               <>
                 <PrimaryButton
                   label={t('trip.completeTrip')}
@@ -192,7 +220,7 @@ export const DeliveryProofPreviewScreen: React.FC<
               {t('trip.deliveryNotConfirmed')}
             </Text>
           </View>
-        ) : null}
+        ) : !canConfirm && trip ? <InlineErrorBanner message={t('trip.photoNeedsVerifiedStop')} /> : null}
 
         {/* Actions */}
         <View style={styles.actions}>
@@ -202,7 +230,7 @@ export const DeliveryProofPreviewScreen: React.FC<
             }
             onPress={handleConfirm}
             loading={busy === 'deliver'}
-            disabled={busy !== null || !trip || photoFailed}
+            disabled={busy !== null || !canConfirm || photoFailed}
           />
           {error ? (
             <>

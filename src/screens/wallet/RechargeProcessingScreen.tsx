@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { getAuth } from '@react-native-firebase/auth';
 import { usePreventRemove } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
 import { SecondaryButton } from '../../components/atoms/SecondaryButton';
-import { getPaymentsApi } from '../../services/payments';
+import { getPaymentsApiForUser } from '../../services/payments';
+import { rememberWalletRecharge } from '../../services/payments/topUpRecovery';
 import { getSignedInPhoneNumber } from '../../services/payments/firebaseToken';
 import { formatRupees, paiseToRupees } from '../../services/payments/money';
 import {
@@ -59,6 +61,7 @@ export const RechargeProcessingScreen: React.FC<
   RechargeProcessingScreenProps
 > = ({ navigation, route, testID }) => {
   const { amountPaise, idempotencyKey } = route.params;
+  const uid = useRef(getAuth().currentUser?.uid).current;
   const [phase, setPhase] = useState<TopUpPhase>('CREATING_ORDER');
   const [result, setResult] = useState<ResultParams | null>(null);
   const paymentIdRef = useRef<string | undefined>(undefined);
@@ -71,8 +74,9 @@ export const RechargeProcessingScreen: React.FC<
     stopRunRef.current = () => {
       active = false;
     };
-    const api = getPaymentsApi();
-    if (!api) {
+    const isCurrent = () => active && getAuth().currentUser?.uid === uid;
+    const api = getPaymentsApiForUser(uid);
+    if (!uid || !api) {
       setResult({
         outcome: 'failed',
         amountPaise,
@@ -88,6 +92,8 @@ export const RechargeProcessingScreen: React.FC<
 
     runTopUp(amountPaise, idempotencyKey, {
       api,
+      rememberCheckout: (paymentId, amount) =>
+        rememberWalletRecharge(uid, { paymentId, amountPaise: amount }),
       openCheckout: checkout =>
         openRazorpayCheckout(checkout, {
           name: CHECKOUT_NAME,
@@ -96,7 +102,7 @@ export const RechargeProcessingScreen: React.FC<
           themeColor: colors.primary,
         }),
       onPhase: (next, paymentId) => {
-        if (!active) {
+        if (!isCurrent()) {
           return;
         }
         if (paymentId) {
@@ -104,17 +110,17 @@ export const RechargeProcessingScreen: React.FC<
         }
         setPhase(next);
       },
-      isAbandoned: () => !active,
+      isAbandoned: () => !isCurrent(),
     })
       .then(outcome => {
-        if (active) {
+        if (isCurrent()) {
           setResult(toResultParams(outcome));
         }
       })
       .catch(() => {
         // runTopUp reports every failure as an outcome; this is only a safety net. Once a
         // payment exists, money may have moved, so never report it as failed.
-        if (!active) {
+        if (!isCurrent()) {
           return;
         }
         setResult(
@@ -136,13 +142,13 @@ export const RechargeProcessingScreen: React.FC<
     return () => {
       active = false;
     };
-  }, [amountPaise, idempotencyKey]);
+  }, [amountPaise, idempotencyKey, uid]);
 
   useEffect(() => {
-    if (result) {
+    if (result && getAuth().currentUser?.uid === uid) {
       navigation.replace('RechargeResult', result);
     }
-  }, [navigation, result]);
+  }, [navigation, result, uid]);
 
   const checkLater = useCallback(() => {
     stopRunRef.current();

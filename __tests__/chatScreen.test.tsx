@@ -70,6 +70,23 @@ test('resolves the backend trip reference instead of using the engine ID', async
   );
   expect(renderer!.root.findByType(TextInput).props.editable).toBe(true);
 });
+test('clears the unsent draft when the app leaves the foreground', async () => {
+  const listener = jest.mocked(AppState.addEventListener);
+  await render();
+  const input = () => renderer!.root.findByType(TextInput);
+  await act(async () => input().props.onChangeText('private draft'));
+  expect(input().props.value).toBe('private draft');
+
+  const onChange = listener.mock.calls.find(
+    ([event]) => event === 'change',
+  )?.[1];
+  expect(onChange).toBeDefined();
+  await act(async () => onChange?.('inactive'));
+
+  expect(input().props.editable).toBe(false);
+  expect(input().props.value).toBe('');
+});
+
 test('does not show a composer until real backend history authorization succeeds', async () => {
   let finish!: (value: unknown[]) => void;
   mockChat.getMessages.mockImplementationOnce(

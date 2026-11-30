@@ -49,7 +49,7 @@ export function ZoomableDocumentPage({ preview, page, width, height }: { preview
       lastTap.current = now;
     }}>
     {image.error ? <Text style={styles.error}>Page unavailable. Use Retry to reopen the document.</Text> : image.uri ?
-      <Animated.Image source={{ uri: image.uri }} resizeMode="contain" accessibilityLabel={`Document page ${page + 1}, zoom ${zoomLabel}x`}
+      <Animated.Image source={{ uri: image.uri, cache: 'reload' }} resizeMode="contain" accessibilityLabel={`Document page ${page + 1}, zoom ${zoomLabel}x`}
         style={{ width, height, transform: [{ translateX: translation.x }, { translateY: translation.y }, { scale }] }} /> : <ActivityIndicator accessibilityLabel="Loading document page" />}
   </View>;
 }

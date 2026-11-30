@@ -12,7 +12,7 @@ export function DocumentCard({ document, onView, revision = 0, vehicleLabel }: {
     <Pressable onPress={onView} style={styles.row} accessibilityRole="button" accessibilityLabel={`View ${title}`}>
       <View style={styles.thumbnail}>
         {state.loading || (state.preview && !page.uri && !page.error) ? <ActivityIndicator accessibilityLabel="Loading document preview" /> :
-          page.uri ? <Image source={{ uri: page.uri }} resizeMode="contain" style={styles.image} accessibilityLabel={`${title} preview`} /> :
+          page.uri ? <Image source={{ uri: page.uri, cache: 'reload' }} resizeMode="contain" style={styles.image} accessibilityLabel={`${title} preview`} /> :
             <Text style={styles.hint}>Preview unavailable</Text>}
       </View>
       <View style={styles.details}>

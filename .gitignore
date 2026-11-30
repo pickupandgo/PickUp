@@ -65,6 +65,9 @@ yarn-error.log
 # Ruby / CocoaPods
 **/Pods/
 /vendor/bundle/
+/ios/PickUpDriver/GoogleService-Info.plist
+/ios/Config/Driver.local.xcconfig
+/ios/.xcode.env.local
 
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*

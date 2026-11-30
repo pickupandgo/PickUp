@@ -1,0 +1,3 @@
+// Copy to Driver.local.xcconfig. Use credentials for the Driver iOS bundle ID.
+DRIVER_FIREBASE_CALLBACK_SCHEME =
+GOOGLE_MAPS_API_KEY =

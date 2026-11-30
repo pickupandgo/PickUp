@@ -1,13 +1,15 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, type AppStateStatus } from 'react-native';
 import { TripOfferSheet } from '../src/components/organisms/TripOfferSheet';
 import { IncomingTripOffer } from '../src/components/trips/IncomingTripOffer';
 import type { TripOffer } from '../src/types/trip';
 
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
 let mockDimensions = { width: 390, height: 844, scale: 1, fontScale: 1 };
+let mockAppState: AppStateStatus = 'active';
 jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(jest.requireActual('react-native')),
+  AppState: { value: { get currentState() { return mockAppState; } } },
   Pressable: { value: 'Pressable' }, useWindowDimensions: { value: () => mockDimensions } }));
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
@@ -29,6 +31,7 @@ const offer: TripOffer = {
 let view: Renderer.ReactTestRenderer;
 const text = () => view.root.findAllByType(Text).map(node => node.props.children).flat(Infinity).join(' ');
 beforeEach(() => {
+  mockAppState = 'active';
   jest.useFakeTimers(); jest.spyOn(Date, 'now').mockReturnValue(100000);
   mockSnapshot = { offer: null, collapsed: false, busy: false, error: null }; mockRespond.mockReset(); mockNavigate.mockReset();
 });
@@ -74,6 +77,18 @@ test('decline/refused or unknown acceptance never navigates', async () => {
   await act(() => { view = Renderer.create(<IncomingTripOffer onHeight={jest.fn()} />); });
   await act(async () => { view.root.findByType(TripOfferSheet).props.onAccept(); await Promise.resolve(); });
   await act(async () => { view.root.findByType(TripOfferSheet).props.onDecline(); await Promise.resolve(); });
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+test('a confirmation received in the background does not push a navigation screen', async () => {
+  mockSnapshot = { ...mockSnapshot, offer };
+  let resolve!: (value: { id: string }) => void;
+  mockRespond.mockReturnValue(new Promise(done => { resolve = done; }));
+  await act(() => { view = Renderer.create(<IncomingTripOffer onHeight={jest.fn()} />); });
+  await act(async () => view.root.findByType(TripOfferSheet).props.onAccept());
+  mockAppState = 'background';
+
+  await act(async () => { resolve({ id: 'trip' }); });
   expect(mockNavigate).not.toHaveBeenCalled();
 });
 

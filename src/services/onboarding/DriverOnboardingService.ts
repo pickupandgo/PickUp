@@ -352,9 +352,9 @@ export class DriverOnboardingService {
     if (!asset.uri) throw new Error('The selected document could not be read.');
     if (!/^(file|content):\/\//.test(asset.uri))
       throw new Error('Select a photograph from the camera or device gallery.');
-    if (!asset.type || !['image/png', 'image/jpeg'].includes(asset.type))
+    const contentType = asset.type === 'image/jpg' ? 'image/jpeg' : asset.type;
+    if (contentType !== 'image/jpeg' && contentType !== 'image/png')
       throw new Error('Select a JPEG or PNG photograph.');
-    const contentType = asset.type;
     if (limits && !limits.allowedContentTypes.includes(contentType))
       throw new Error('This file type is not accepted by the document policy.');
     const maxBytes = limits?.maxBytes ?? 20_000_000;

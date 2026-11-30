@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { IconButton } from '../components/atoms/IconButton';
 import { spacing, shadows, borderRadius, colors } from '../theme';
 
@@ -47,37 +47,9 @@ export const MapControls: React.FC<MapControlsProps> = ({
 
       {(onZoomIn || onZoomOut) && (
         <View style={styles.zoomGroup}>
-          {onZoomIn && (
-            <TouchableOpacity
-              style={[styles.zoomButton, styles.zoomButtonTop]}
-              onPress={onZoomIn}
-              accessibilityLabel="Zoom in"
-            >
-              <IconButton
-                iconName="add"
-                size={24}
-                color={colors.onSurface}
-                onPress={onZoomIn}
-                accessibilityLabel="Zoom in"
-              />
-            </TouchableOpacity>
-          )}
+          {onZoomIn && <IconButton iconName="add" onPress={onZoomIn} accessibilityLabel="Zoom in" />}
           {onZoomIn && onZoomOut && <View style={styles.divider} />}
-          {onZoomOut && (
-            <TouchableOpacity
-              style={[styles.zoomButton, styles.zoomButtonBottom]}
-              onPress={onZoomOut}
-              accessibilityLabel="Zoom out"
-            >
-              <IconButton
-                iconName="remove"
-                size={24}
-                color={colors.onSurface}
-                onPress={onZoomOut}
-                accessibilityLabel="Zoom out"
-              />
-            </TouchableOpacity>
-          )}
+          {onZoomOut && <IconButton iconName="remove" onPress={onZoomOut} accessibilityLabel="Zoom out" />}
         </View>
       )}
     </View>
@@ -102,17 +74,6 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     ...shadows.md,
     overflow: 'hidden',
-  },
-  zoomButton: {
-    padding: spacing.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomButtonTop: {
-    borderBottomWidth: 0,
-  },
-  zoomButtonBottom: {
-    borderTopWidth: 0,
   },
   divider: {
     height: 1,

@@ -305,6 +305,7 @@ export function useChat(conversation?: ChatConversation, ended = false) {
           allowed: false,
         };
   return {
+    draftScope: active && uid && !ended && !visible.closed ? key : null,
     messages: ended ? [] : visible.messages,
     isLoading: visible.loading,
     error: visible.error,
@@ -317,6 +318,7 @@ export function useChat(conversation?: ChatConversation, ended = false) {
       !ended &&
       !visible.closed &&
       visible.allowed,
+    sending: visible.messages.some(message => message.status === 'sending'),
     sendMessage,
     retryMessage: transmit,
     fetchMessages: () => setRevision(value => value + 1),

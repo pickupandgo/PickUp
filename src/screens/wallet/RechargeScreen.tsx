@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
+import { getAuth } from '@react-native-firebase/auth';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from '../../components/atoms/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +9,7 @@ import { rechargePresets } from '../../data/mockData';
 import { HomeBrandMark } from '../../components/molecules/HomeArtwork';
 import { useWallet } from '../../hooks/useWallet';
 import { WalletService } from '../../services/wallet/WalletService';
+import { readWalletRecharge, type WalletRechargeReference } from '../../services/payments/topUpRecovery';
 import { newIdempotencyKey } from '../../services/payments/idempotency';
 import { formatRupees, rupeesToPaise } from '../../services/payments/money';
 import {
@@ -35,6 +37,8 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
   const [selectedAmount, setSelectedAmount] = useState<number>(0);
   const [customAmount, setCustomAmount] = useState('');
   const [editing, setEditing] = useState(false);
+  const uid = getAuth().currentUser?.uid;
+  const [previous, setPrevious] = useState<(WalletRechargeReference & { uid: string }) | null>(null);
   const wallet = useWallet({ includeTransactions: false });
   // Blocks a double tap from starting two payments; reset whenever this screen is shown again.
   const submitting = useRef(false);
@@ -42,7 +46,22 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
   useFocusEffect(
     useCallback(() => {
       submitting.current = false;
-    }, []),
+      let focused = true;
+      if (uid) {
+        readWalletRecharge(uid)
+          .then(reference => {
+            if (focused && getAuth().currentUser?.uid === uid) {
+              setPrevious(reference ? { ...reference, uid } : null);
+            }
+          })
+          .catch(() => {
+            if (focused) setPrevious(null);
+          });
+      }
+      return () => {
+        focused = false;
+      };
+    }, [uid]),
   );
 
   const paymentsEnabled = WalletService.getMode() === 'backend';
@@ -65,7 +84,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
   }, []);
 
   const handleContinue = useCallback(() => {
-    if (!isValid || submitting.current) {
+    if (!isValid || submitting.current || !uid || getAuth().currentUser?.uid !== uid) {
       return;
     }
     submitting.current = true;
@@ -74,7 +93,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
       // A new attempt gets a new key; retries inside the attempt reuse it.
       idempotencyKey: newIdempotencyKey(),
     });
-  }, [navigation, isValid, activeAmount]);
+  }, [navigation, isValid, activeAmount, uid]);
 
   const inputValue = editing
     ? customAmount || (selectedAmount ? String(selectedAmount) : '')
@@ -107,6 +126,26 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
               <Text style={styles.retryText} accessibilityLiveRegion="polite">Could not refresh balance. Tap to retry.</Text>
             </Pressable> : null}
           </View>
+
+          {previous && previous.uid === uid ? (
+            <Pressable
+              style={styles.retryBalance}
+              accessibilityRole="button"
+              onPress={() => {
+                if (submitting.current || getAuth().currentUser?.uid !== previous.uid) return;
+                submitting.current = true;
+                Keyboard.dismiss();
+                navigation.push('RechargeResult', {
+                  outcome: 'pending',
+                  checkOnOpen: true,
+                  paymentId: previous.paymentId,
+                  amountPaise: previous.amountPaise,
+                });
+              }}
+            >
+              <Text style={styles.retryText}>Check last recharge</Text>
+            </Pressable>
+          ) : null}
 
           <View style={styles.amountSection}>
             <Text style={styles.question}>How much would you like to add?</Text>

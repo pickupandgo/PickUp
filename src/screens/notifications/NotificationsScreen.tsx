@@ -33,7 +33,7 @@ export function NotificationsScreen({ navigation, route }: RootScreenProps<'Noti
   const enable = async () => {
     try {
       const allowed = await enablePushAlerts();
-      setPermissionMessage(allowed ? 'Notification permission is enabled on this device.' : 'Enable notifications in Android app settings to receive alerts.');
+      setPermissionMessage(allowed ? 'Notification permission is enabled on this device.' : 'Enable notifications in your device settings to receive alerts.');
     } catch { setPermissionMessage('Could not enable alerts. Please try again.'); }
   };
   const openRelated = (category: string, type: string) => {

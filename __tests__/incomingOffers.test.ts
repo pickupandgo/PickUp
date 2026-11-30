@@ -36,6 +36,65 @@ test('polling reconciles an offer without accepting, retains collapse, clears ca
   deps.fetch.mockResolvedValue([]); await inbox.refresh();
   expect(inbox.getSnapshot().offer).toBeNull();
 });
+
+test('a foreground refresh wins over an offer response started before backgrounding', async () => {
+  const { inbox, deps } = setup();
+  const prior = deferred<TripOffer[]>();
+  deps.fetch.mockReturnValueOnce(prior.promise);
+  const oldRead = inbox.refresh();
+  await Promise.resolve();
+
+  inbox.setForeground(false);
+  await inbox.refresh();
+  expect(deps.fetch).toHaveBeenCalledTimes(1);
+  expect(inbox.getSnapshot().offer).toBeNull();
+
+  const fresh = { ...offer, offerId: 'new-attempt' };
+  inbox.setForeground(true);
+  deps.fetch.mockResolvedValueOnce([fresh]);
+  await inbox.refresh();
+  prior.resolve([offer]);
+  await oldRead;
+  expect(inbox.getSnapshot().offer).toBe(fresh);
+});
+
+test.each([true, false])('a stale card cannot respond (%s) to a new offer for the same ride', async accept => {
+  const { inbox, deps } = setup();
+  deps.fetch.mockResolvedValueOnce([{ ...offer, offerId: 'old-attempt' }]);
+  await inbox.refresh();
+  deps.fetch.mockResolvedValue([{ ...offer, offerId: 'new-attempt' }]);
+
+  await expect(inbox.respond(accept)).resolves.toBeNull();
+  expect(deps.accept).not.toHaveBeenCalled();
+  expect(deps.decline).not.toHaveBeenCalled();
+  expect(inbox.getSnapshot().offer).toBeNull();
+});
+
+test('a tap bound to a previous render cannot act on a replacement already in the inbox', async () => {
+  const { inbox, deps } = setup();
+  await inbox.refresh();
+  const replacement = { ...offer, offerId: 'replacement' };
+  deps.fetch.mockResolvedValue([replacement]);
+  await inbox.refresh();
+
+  await expect(inbox.respond(true, offer)).resolves.toBeNull();
+  expect(deps.accept).not.toHaveBeenCalled();
+  expect(inbox.getSnapshot().offer).toBe(replacement);
+});
+
+test('an offer recheck cannot start an acceptance after the foreground changes', async () => {
+  const { inbox, deps } = setup();
+  await inbox.refresh();
+  const pending = deferred<TripOffer[]>();
+  deps.fetch.mockReturnValueOnce(pending.promise);
+  const response = inbox.respond(true);
+  await Promise.resolve();
+  inbox.setForeground(false);
+  inbox.setForeground(true);
+  pending.resolve([offer]);
+  await response;
+  expect(deps.accept).not.toHaveBeenCalled();
+});
 test.each([0, NaN, now - 1])('never offers a missing, invalid or expired deadline %s', async expiresAt => {
   const { inbox, deps } = setup(); deps.fetch.mockResolvedValue([{ ...offer, expiresAt }]);
   await inbox.refresh(); expect(inbox.getSnapshot().offer).toBeNull();

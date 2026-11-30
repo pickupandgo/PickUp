@@ -1,7 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { StyleSheet, ScrollView, Text } from 'react-native';
-import { DriverMap } from '../src/map/DriverMap';
+import { DriverMap, type DriverMapProps } from '../src/map/DriverMap';
 import { MapControls } from '../src/map/MapControls';
 import { TripMapSheet } from '../src/components/organisms/TripMapSheet';
 import { TripOfferSheet } from '../src/components/organisms/TripOfferSheet';
@@ -11,7 +11,8 @@ jest.mock('../src/components/atoms/Icon', () => 'Icon');
 import { viewportInsets, routeCameraPoints } from '../src/map/mapViewport';
 import type { RouteData } from '../src/map/types';
 const mockFit = jest.fn(),
-  mockAnimate = jest.fn();
+  mockAnimate = jest.fn(),
+  mockCamera = jest.fn(async () => ({ zoom: 17 }));
 jest.mock('react-native-maps', () => {
   const React = jest.requireActual('react');
   return {
@@ -21,6 +22,7 @@ jest.mock('react-native-maps', () => {
       React.useImperativeHandle(ref, () => ({
         fitToCoordinates: mockFit,
         animateCamera: mockAnimate,
+        getCamera: mockCamera,
       }));
       return React.createElement('NativeMap', props, props.children);
     }),
@@ -59,10 +61,10 @@ const props = {
 };
 const native = (view: Renderer.ReactTestRenderer) =>
   view.root.findByType('NativeMap' as any);
-const mount = async () => {
+const mount = async (overrides: Partial<DriverMapProps> = {}) => {
   let view!: Renderer.ReactTestRenderer;
   await act(async () => {
-    view = Renderer.create(<DriverMap {...props} />);
+    view = Renderer.create(<DriverMap {...props} {...overrides} />);
   });
   await act(async () => {
     view.root
@@ -79,6 +81,27 @@ const mount = async () => {
 beforeEach(() => {
   mockFit.mockClear();
   mockAnimate.mockClear();
+  mockCamera.mockClear();
+});
+
+test('in-app navigation fits stops until GPS arrives, then follows the driver and preserves manual zoom', async () => {
+  const view = await mount({ startFollowing: true, currentLocation: undefined });
+  expect(mockFit).toHaveBeenCalledTimes(1);
+  expect(view.root.findAllByType('DriverMarker' as any)).toHaveLength(0);
+
+  await act(async () => view.update(<DriverMap {...props} startFollowing heading={95} vehicleCategory="MINI_TRUCK" />));
+  expect(mockAnimate).toHaveBeenLastCalledWith({ center: driver, heading: 95, pitch: 0, zoom: 17 }, { duration: 400 });
+  expect(view.root.findByType('DriverMarker' as any).props.vehicleCategory).toBe('MINI_TRUCK');
+
+  await act(async () => view.root.findByType(MapControls).props.onZoomIn());
+  expect(mockAnimate).toHaveBeenLastCalledWith({ zoom: 18 }, { duration: 250 });
+  const count = mockAnimate.mock.calls.length;
+  const latest = { ...driver, latitude: 26.23 };
+  await act(async () => view.update(<DriverMap {...props} startFollowing heading={102} currentLocation={latest} />));
+  expect(mockAnimate).toHaveBeenCalledTimes(count);
+  await act(async () => view.root.findByType(MapControls).props.onRecenter());
+  expect(mockAnimate).toHaveBeenLastCalledWith({ center: latest, heading: 102, pitch: 0, zoom: 17 }, { duration: 400 });
+  await act(async () => view.unmount());
 });
 
 test('native padding is omitted through layout changes until GoogleMap reports ready', async () => {

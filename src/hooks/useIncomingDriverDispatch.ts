@@ -8,6 +8,7 @@ export function useIncomingDriverDispatch({ enabled }: { readonly enabled: boole
   useEffect(() => {
     const uid = getCurrentDriverId();
     if (!enabled || !uid) return;
+    incomingOffers.setForeground(AppState.currentState === 'active');
     incomingOffers.start(uid);
     const tick = () => {
       incomingOffers.expire();
@@ -15,7 +16,10 @@ export function useIncomingDriverDispatch({ enabled }: { readonly enabled: boole
     };
     tick();
     const timer = setInterval(tick, 3000);
-    const foreground = AppState.addEventListener('change', next => { if (next === 'active') tick(); });
+    const foreground = AppState.addEventListener('change', next => {
+      incomingOffers.setForeground(next === 'active');
+      if (next === 'active') tick();
+    });
     return () => {
       clearInterval(timer);
       foreground.remove();

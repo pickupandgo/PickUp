@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CheckoutError } from '../src/services/payments/checkoutErrors';
 import type {
   CheckoutDto,
@@ -12,6 +13,11 @@ import {
   type TopUpFlowDeps,
   type TopUpPhase,
 } from '../src/services/payments/topUpFlow';
+
+import {
+  readWalletRecharge,
+  rememberWalletRecharge,
+} from '../src/services/payments/topUpRecovery';
 
 const AMOUNT = 50_000;
 const KEY = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -173,18 +179,48 @@ describe('runTopUp', () => {
     expect(h.openCheckout).not.toHaveBeenCalled();
   });
 
-  it('reports a cancel after checking the server', async () => {
+  it('keeps a closed checkout pending when the server has no final status', async () => {
     const h = harness();
     h.openCheckout.mockRejectedValue(new CheckoutError('cancelled', 0));
 
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
     expect(outcome).toEqual({
-      kind: 'cancelled',
+      kind: 'pending',
       amountPaise: AMOUNT,
       paymentId: PAYMENT_ID,
     });
     expect(h.api.getTopUp).toHaveBeenCalledWith(PAYMENT_ID);
+  });
+
+  it('records the order before checkout and ignores a callback after leaving the session', async () => {
+    let exited = false;
+    const rememberCheckout = jest.fn(async () => undefined);
+    const h = harness({ rememberCheckout, isAbandoned: () => exited });
+    h.openCheckout.mockImplementationOnce(async () => {
+      expect(rememberCheckout).toHaveBeenCalledWith(PAYMENT_ID, AMOUNT);
+      exited = true;
+      return CHECKOUT_SUCCESS;
+    });
+
+    const outcome = await runTopUp(AMOUNT, KEY, h.deps);
+
+    expect(outcome.kind).toBe('pending');
+    expect(h.api.verifyTopUp).not.toHaveBeenCalled();
+    expect(h.api.getTopUp).not.toHaveBeenCalled();
+  });
+
+  it('does not open Checkout when its recovery reference cannot be saved', async () => {
+    const h = harness({
+      rememberCheckout: async () => {
+        throw new Error('Storage unavailable');
+      },
+    });
+
+    const outcome = await runTopUp(AMOUNT, KEY, h.deps);
+
+    expect(outcome).toMatchObject({ kind: 'failed', paymentAttempted: false });
+    expect(h.openCheckout).not.toHaveBeenCalled();
   });
 
   it('trusts the server over a Checkout error when the payment went through', async () => {
@@ -200,6 +236,7 @@ describe('runTopUp', () => {
   it('reports a declined payment as failed, noting that money may have moved', async () => {
     const h = harness();
     h.openCheckout.mockRejectedValue(new CheckoutError('failed', 3));
+    h.api.getTopUp.mockResolvedValue(topUp('FAILED'));
 
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
@@ -220,17 +257,13 @@ describe('runTopUp', () => {
     expect(h.phases).toContain('WAITING_FOR_BANK');
   });
 
-  it('reports an interrupted payment when the server never settles it', async () => {
+  it('keeps an interrupted payment pending when the server never settles it', async () => {
     const h = harness();
     h.openCheckout.mockRejectedValue(new CheckoutError('network', 2));
 
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
-    expect(outcome).toMatchObject({
-      kind: 'failed',
-      paymentAttempted: true,
-      message: 'The payment was interrupted by a network problem.',
-    });
+    expect(outcome).toMatchObject({ kind: 'pending', paymentId: PAYMENT_ID });
     expect(h.api.getTopUp).toHaveBeenCalledTimes(2);
   });
 
@@ -267,7 +300,7 @@ describe('runTopUp', () => {
     ]);
   });
 
-  it('stops at a final verification rejection', async () => {
+  it('checks the order status when the submitted proof is rejected', async () => {
     const h = harness();
     h.api.verifyTopUp.mockRejectedValue(
       new PaymentsApiError('PAYMENT_VERIFICATION_FAILED', 'x', 409, 'req-9'),
@@ -275,12 +308,8 @@ describe('runTopUp', () => {
 
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
-    expect(outcome).toMatchObject({
-      kind: 'failed',
-      requestId: 'req-9',
-      paymentAttempted: true,
-    });
-    expect(h.api.getTopUp).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: 'pending', paymentId: PAYMENT_ID });
+    expect(h.api.getTopUp).toHaveBeenCalledWith(PAYMENT_ID);
   });
 
   it.each([
@@ -343,5 +372,23 @@ describe('runTopUp', () => {
 
     expect(outcome.kind).toBe('pending');
     expect(h.api.getTopUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('last wallet recharge', () => {
+  it('restores the stored reference under the original driver account only', async () => {
+    const reference = { paymentId: PAYMENT_ID, amountPaise: AMOUNT };
+    await rememberWalletRecharge('driver-a', reference);
+    const [[key, value]] = jest.mocked(AsyncStorage.setItem).mock.calls;
+    const store = new Map([[key, value]]);
+    jest
+      .mocked(AsyncStorage.getItem)
+      .mockImplementationOnce(async storageKey => store.get(storageKey) ?? null)
+      .mockImplementationOnce(
+        async storageKey => store.get(storageKey) ?? null,
+      );
+
+    await expect(readWalletRecharge('driver-b')).resolves.toBeNull();
+    await expect(readWalletRecharge('driver-a')).resolves.toEqual(reference);
   });
 });

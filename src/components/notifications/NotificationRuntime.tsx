@@ -17,11 +17,13 @@ import {
 } from 'react-native';
 import { getAuth, onAuthStateChanged } from '@react-native-firebase/auth';
 import {
+  AuthorizationStatus,
   getInitialNotification,
   getMessaging,
   onMessage,
   onNotificationOpenedApp,
   onTokenRefresh,
+  requestPermission,
 } from '@react-native-firebase/messaging';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -156,6 +158,12 @@ export function NotificationRuntime() {
 }
 
 export async function enablePushAlerts() {
+  if (Platform.OS === 'ios') {
+    const status = await requestPermission(getMessaging());
+    if (status !== AuthorizationStatus.AUTHORIZED && status !== AuthorizationStatus.PROVISIONAL) {
+      return false;
+    }
+  }
   if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
     const result = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,

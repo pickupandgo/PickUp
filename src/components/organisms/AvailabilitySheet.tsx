@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from '../atoms/Icon';
 import { colors } from '../../theme';
@@ -46,7 +46,9 @@ export function AvailabilitySheet({ online, onConfirm, onDismiss, style, testID 
             <View style={styles.detailRow}>
               <Icon name="phonelink_lock" size={21} color={colors.primary} />
               <Text style={styles.detailText}>
-                Sharing continues when the app is minimized or the screen is locked. Android uses a location foreground service.
+                {Platform.OS === 'ios'
+                  ? 'Location sharing can continue when you minimize the app or lock your screen. Your iPhone shows a location indicator while sharing.'
+                  : 'Sharing continues when the app is minimized or the screen is locked. Android uses a location foreground service.'}
               </Text>
             </View>
             <Text style={styles.footnote}>Sharing stops when you go offline with no active trip, or sign out.</Text>

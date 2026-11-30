@@ -7,18 +7,40 @@ const LINKING_ERROR =
   '- You rebuilt the app after installing the package\n' +
   '- You are not using Expo Go\n';
 
-const PickUpLocationModule = NativeModules.PickUpLocationModule
-  ? NativeModules.PickUpLocationModule
-  : new Proxy(
-      {},
-      {
-        get() {
-          throw new Error(LINKING_ERROR);
-        },
-      }
-    );
+const nativeLocation = NativeModules.PickUpLocationModule;
+const iosWithoutTracking = Platform.OS === 'ios' && !nativeLocation;
+const iosUnavailable = async () => {
+  throw new Error('Live driver location is unavailable in this iPhone build.');
+};
+const iosInactive = async () => false;
+const iosFallback = {
+  getConnectionHealth: async () => 'DISCONNECTED',
+  getOnlinePreference: iosInactive,
+  setOnlinePreference: (online: boolean) => online ? iosUnavailable() : iosInactive(),
+  setPublishing: (enabled: boolean) => enabled ? iosUnavailable() : iosInactive(),
+  getPermissionStatus: iosUnavailable,
+  requestLocationPermission: iosUnavailable,
+  hasBackgroundPermission: iosInactive,
+  isProviderEnabled: iosInactive,
+  getCurrentLocation: iosUnavailable,
+  startTracking: iosUnavailable,
+  stopTracking: iosInactive,
+  isTracking: iosInactive,
+  startForegroundService: iosUnavailable,
+  stopForegroundService: iosInactive,
+  isForegroundServiceRunning: iosInactive,
+  addGeofence: iosUnavailable,
+  removeGeofence: iosUnavailable,
+};
+const PickUpLocationModule = nativeLocation ?? (iosWithoutTracking ? iosFallback : new Proxy({}, {
+  get() {
+    throw new Error(LINKING_ERROR);
+  },
+}));
 
-export const LocationEventEmitter = new NativeEventEmitter(PickUpLocationModule);
+export const LocationEventEmitter: Pick<NativeEventEmitter, 'addListener'> = iosWithoutTracking
+  ? { addListener: () => ({ remove() {} }) }
+  : new NativeEventEmitter(PickUpLocationModule);
 
 export const LOCATION_EVENTS = {
   LOCATION_UPDATE: 'onLocationUpdate',
@@ -32,8 +54,14 @@ export const NativeLocationModule = {
   getConnectionHealth(): Promise<'CONNECTED' | 'RECONNECTING' | 'STALE' | 'DISCONNECTED'> { return PickUpLocationModule.getConnectionHealth(); },
   getOnlinePreference(): Promise<boolean> { return PickUpLocationModule.getOnlinePreference(); },
   setOnlinePreference(online: boolean): Promise<boolean> { return PickUpLocationModule.setOnlinePreference(online); },
-  setPublishing(enabled: boolean, tripId: string | null): Promise<boolean> {
+  setPublishing(enabled: boolean, tripId: string | null, engineBaseURL?: string): Promise<boolean> {
+    if (Platform.OS === 'ios' && nativeLocation) {
+      return nativeLocation.configurePublishing(enabled, tripId, engineBaseURL ?? null);
+    }
     return PickUpLocationModule.setPublishing(enabled, tripId);
+  },
+  requestLocationPermission(): Promise<PermissionState> {
+    return PickUpLocationModule.requestLocationPermission();
   },
   getPermissionStatus(): Promise<PermissionState> {
     return PickUpLocationModule.getPermissionStatus();

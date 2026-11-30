@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View, ScrollView, StyleSheet } from 'react-native';
+import { Platform, Text, View, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountGroup, AccountHeader } from '../../components/account/AccountLayout';
 import { SettingsRow } from '../../components/molecules/SettingsRow';
@@ -21,7 +21,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation, test
         <AccountGroup>
           <SettingsRow label="Language" value={locale === 'hi' ? 'Hindi' : 'English'} iconName="language" compact mint
             onPress={() => navigation.navigate('LanguageSelection')} />
-          <SettingsRow label="Floating window" iconName="picture_in_picture_alt" compact onPress={() => navigation.navigate('FloatingWindow')} />
+          {Platform.OS === 'android' ? (
+            <SettingsRow label="Floating window" iconName="picture_in_picture_alt" compact onPress={() => navigation.navigate('FloatingWindow')} />
+          ) : null}
           <SettingsRow label="Notifications" iconName="notifications_none" compact last onPress={() => navigation.navigate('Notifications')} />
         </AccountGroup>
       </View>

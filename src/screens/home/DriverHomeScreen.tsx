@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useSyncExternalStore } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, RefreshControl, Modal } from 'react-native';
+import { Platform, View, Text, StyleSheet, Pressable, ScrollView, RefreshControl, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius, shadows } from '../../theme';
 import { EarningsCard } from '../../components/molecules/EarningsCard';
@@ -181,10 +181,14 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
         await requestPermission();
         if (!current()) return;
         // requestPermission's React state can lag; read the native result directly.
-        if (await LocationService.getPermissionStatus() !== 'granted')
-          throw new Error('Precise location permission is required to go live.');
+        if (await LocationService.getPermissionStatus() !== 'granted') {
+          throw new Error(Platform.OS === 'ios'
+            ? 'Allow Precise Location in iPhone Settings to go online.'
+            : 'Precise location permission is required to go live.');
+        }
         if (!await LocationService.isProviderEnabled())
           throw new Error('Turn on location services before going live.');
+        if (Platform.OS === 'ios') await LocationService.getCurrentLocation();
         if (!current()) return;
       }
       if (!current()) return;

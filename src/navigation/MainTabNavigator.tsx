@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { TrackingService } from '../services/tracking/TrackingService';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { NotificationBanner } from '../components/notifications/NotificationRuntime';
 import Icon from '../components/atoms/Icon';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -40,7 +40,12 @@ export const MainTabNavigator: React.FC = () => {
   useEffect(() => {
     const tracking = TrackingService.getInstance();
     tracking.startSession();
-    return () => { tracking.detachSession(); incomingOffers.reset(); TripController.getInstance().resetSession(); };
+    return () => {
+      if (Platform.OS === 'ios') void tracking.stopSession().catch(() => {});
+      else tracking.detachSession();
+      incomingOffers.reset();
+      TripController.getInstance().resetSession();
+    };
   }, []);
   const { t } = useI18n();
   const insets = useSafeAreaInsets();

@@ -162,6 +162,7 @@ export const ActiveTripScreen: React.FC<ActiveTripScreenProps> = ({
           cameraScopeKey={trip.id}
           viewportPadding={mapLayout.viewportPadding}
           heading={currentLocation?.bearing}
+          vehicleCategory={trip.vehicleCategory}
           showControls
           followDriver
           style={StyleSheet.absoluteFill}

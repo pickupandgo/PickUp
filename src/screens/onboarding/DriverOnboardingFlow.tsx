@@ -1,10 +1,10 @@
 import { SupportContactPanel } from '../../components/account/SupportContactPanel';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
   BackHandler,
-  Image,
+  Linking,
   KeyboardAvoidingView,
   Modal,
   NativeModules,
@@ -17,6 +17,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { getAuth } from '@react-native-firebase/auth';
+import { PrivateDocumentViewer } from '../account/DocumentPreviewScreen';
+import {
+  clearDocumentPreviews,
+  observePreviewPrivacy,
+  type DocumentReference,
+} from '../../services/documents/DocumentPreviewService';
 import Icon from '../../components/atoms/Icon';
 import { VehicleAvatar } from '../../components/atoms/VehicleAvatar';
 import {
@@ -115,8 +122,8 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
   const [busy, setBusy] = useState<string | null>(null);
   const operation = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [preview, setPreview] = useState<DocumentReference | null>(null);
+  const choosingDocument = useRef(false);
   const [progress, setProgress] = useState<Record<string, UploadProgress>>({});
   const vehicle = editableVehicle(summary.vehicles);
   const syncedVehicleId = useRef(vehicle?.id);
@@ -185,7 +192,18 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     (Object.keys(CATEGORY_LABELS) as VehicleCategory[]);
   const refreshRef = useRef(onRefresh);
   refreshRef.current = onRefresh;
+  const closePreview = useCallback(() => {
+    setPreview(null);
+    clearDocumentPreviews();
+  }, []);
+  const isPreviewVisible = preview !== null;
   useEffect(() => {
+    if (!isPreviewVisible) return;
+    NativeModules.PrivateDocuments?.secureScreen(true);
+    return () => NativeModules.PrivateDocuments?.secureScreen(false);
+  }, [isPreviewVisible]);
+  useEffect(() => {
+    const unobserve = observePreviewPrivacy(() => setPreview(null));
     void NativeModules.OnboardingFiles?.pruneTemporary().catch(() => undefined);
     const refresh = () => {
       if (!operation.current)
@@ -199,19 +217,19 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
       if (AppState.currentState === 'active') refresh();
     }, 20_000);
     const listener = AppState.addEventListener('change', state => {
-      if (state !== 'active') setPreview(null);
       if (state === 'active') refresh();
     });
     return () => {
       clearInterval(timer);
       listener.remove();
-      if (previewTimer.current) clearTimeout(previewTimer.current);
+      unobserve();
+      clearDocumentPreviews();
     };
   }, []);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (preview) {
-        setPreview(null);
+        closePreview();
         return true;
       }
       if (step !== 'HOME') {
@@ -221,13 +239,13 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
       return false;
     });
     return () => back.remove();
-  }, [step, preview]);
+  }, [step, preview, closePreview]);
   useEffect(() => {
     if (locked) {
       setStep('HOME');
-      setPreview(null);
+      closePreview();
     }
-  }, [locked]);
+  }, [locked, closePreview]);
   useEffect(() => {
     if (syncedVehicleId.current === vehicle?.id) return;
     syncedVehicleId.current = vehicle?.id;
@@ -293,28 +311,59 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     type: string,
   ) => {
     const pick = async (camera: boolean) => {
-      if (operation.current) return;
+      if (operation.current || choosingDocument.current) return;
+      choosingDocument.current = true;
+      const uid = getAuth().currentUser?.uid;
       let temporaryUri: string | undefined;
       try {
         const options = {
           mediaType: 'photo' as const,
           quality: 0.9 as const,
           includeExtra: false,
+          assetRepresentationMode: 'compatible' as const,
           saveToPhotos: false,
         };
         const result = camera
           ? await launchCamera(options)
           : await launchImageLibrary({ ...options, selectionLimit: 1 });
         if (!result || result.didCancel) return;
+        if (
+          result.errorCode === 'permission' &&
+          camera &&
+          Platform.OS === 'ios'
+        ) {
+          Alert.alert(
+            'Camera access is off',
+            'Enable Camera in Settings or choose a photo from your library.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Open Settings',
+                onPress: () => {
+                  void Linking.openSettings().catch(() => undefined);
+                },
+              },
+            ],
+          );
+          return;
+        }
         if (result.errorCode)
           throw new Error(
             result.errorCode === 'permission'
-              ? 'Camera access is unavailable. Allow camera access in Android settings or choose Gallery.'
+              ? 'Camera access is unavailable. Check device settings or choose a photo.'
               : 'The photo could not be selected. Please retry.',
           );
         const asset = result.assets?.[0];
         if (!asset?.uri) throw new Error('Select a document photograph.');
         temporaryUri = asset.uri;
+        if (!uid || getAuth().currentUser?.uid !== uid) return;
+        if (Platform.OS === 'ios') {
+          temporaryUri = await NativeModules.OnboardingFiles.stageTemporary(
+            temporaryUri,
+          );
+          if (getAuth().currentUser?.uid !== uid) return;
+        }
+        const uploadAsset = { ...asset, uri: temporaryUri };
         const key = `${kind}-${type}`;
         const limits = summary.capabilities
           ? {
@@ -330,7 +379,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               await api.uploadKycDocument(
                 ownerId,
                 type,
-                asset,
+                uploadAsset,
                 onProgress,
                 limits,
               );
@@ -338,7 +387,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               await api.uploadVehicleDocument(
                 ownerId,
                 type,
-                asset,
+                uploadAsset,
                 onProgress,
                 limits,
               );
@@ -355,6 +404,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           cause instanceof Error ? cause.message : 'Document selection failed.',
         );
       } finally {
+        choosingDocument.current = false;
         if (temporaryUri)
           await NativeModules.OnboardingFiles?.removeTemporary(
             temporaryUri,
@@ -371,22 +421,17 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
       ],
     );
   };
-  const showPreview = (kind: 'KYC' | 'VEHICLE', document: OnboardingDocument) =>
-    void run('preview', async () => {
-      const result = await api.previewDocument(kind, document.id);
-      if (!['image/png', 'image/jpeg'].includes(result.contentType))
-        throw new Error(
-          'This evidence format is available for authorized administrator review only.',
-        );
-      if (!result.url.startsWith('https://'))
-        throw new Error('Secure preview is unavailable.');
-      if (previewTimer.current) clearTimeout(previewTimer.current);
-      setPreview(result.url);
-      previewTimer.current = setTimeout(
-        () => setPreview(null),
-        Math.min(result.expiresInSeconds, 60) * 1000,
-      );
+  const showPreview = (
+    kind: 'KYC' | 'VEHICLE',
+    document: OnboardingDocument,
+    ownerId: string,
+  ) => {
+    setPreview({
+      kind,
+      documentId: document.id,
+      ...(kind === 'VEHICLE' ? { vehicleId: ownerId } : {}),
     });
+  };
   const documents = (
     kind: 'KYC' | 'VEHICLE',
     types: readonly string[],
@@ -405,7 +450,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
             progress={progress[`${kind}-${type}`]}
             editable={editable && uploadEnabled && !busy}
             onUpload={() => selectDocument(kind, ownerId, type)}
-            onPreview={() => document && showPreview(kind, document)}
+            onPreview={() => document && showPreview(kind, document, ownerId)}
             onConfirm={
               !locked && !busy && document
                 ? () =>
@@ -1138,30 +1183,11 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           </Pressable>
         ))}
       </View>
-      <Modal
-        visible={!!preview}
-        onRequestClose={() => setPreview(null)}
-        animationType="slide"
-      >
-        <SafeAreaView style={s.safe}>
-          <Action
-            title="Close private preview"
-            onPress={() => setPreview(null)}
-          />
-          {preview ? (
-            <Image
-              accessibilityLabel="Your uploaded evidence"
-              source={{ uri: preview, cache: 'reload' }}
-              resizeMode="contain"
-              style={s.grow}
-              onError={() => {
-                setPreview(null);
-                setError('Private preview could not be loaded. Please retry.');
-              }}
-            />
-          ) : null}
-        </SafeAreaView>
-      </Modal>
+      {preview ? (
+        <Modal visible onRequestClose={closePreview} animationType="slide">
+          <PrivateDocumentViewer reference={preview} onClose={closePreview} />
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 };

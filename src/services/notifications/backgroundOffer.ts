@@ -1,4 +1,5 @@
 import { getAuth } from '@react-native-firebase/auth';
+import { Platform } from 'react-native';
 import { NativeLocationModule } from '../../location/NativeLocationModule';
 import { fetchRideRequests, rideRequestToOffer } from '../engine/dispatch';
 import { floatingPanel } from '../tracking/FloatingPanel';
@@ -6,6 +7,7 @@ import { fetchOfferRoadRoutes } from '../trip/OfferRoadRoutes';
 
 /** A push is only a hint. Details come from the targeted authenticated offer endpoint. */
 export async function updateBackgroundOffer(message: { data?: Record<string, unknown> }) {
+  if (Platform.OS !== 'android') return;
   if (message.data?.role !== 'DRIVER' || !['RIDE_OFFER','OFFER_CANCELLED'].includes(String(message.data?.notificationType))) return;
   const uid = getAuth().currentUser?.uid;
   if (!uid || !await NativeLocationModule.getOnlinePreference()) return;

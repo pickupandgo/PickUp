@@ -7,12 +7,17 @@ import { PaymentsApiError } from './paymentsErrors';
  */
 export async function getFirebaseIdToken(
   forceRefresh: boolean,
+  expectedUid?: string,
 ): Promise<string> {
   const user = getAuth().currentUser;
-  if (!user) {
+  if (!user || (expectedUid !== undefined && user.uid !== expectedUid)) {
     throw new PaymentsApiError('NOT_SIGNED_IN', 'Not signed in', 401);
   }
-  return getIdToken(user, forceRefresh);
+  const token = await getIdToken(user, forceRefresh);
+  if (expectedUid !== undefined && getAuth().currentUser?.uid !== expectedUid) {
+    throw new PaymentsApiError('NOT_SIGNED_IN', 'Sign-in changed', 401);
+  }
+  return token;
 }
 
 /** The signed-in driver's phone number, used only to prefill Razorpay Checkout. */
