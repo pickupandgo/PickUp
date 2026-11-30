@@ -1,15 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
-import { sendPhoneOTP, signInWithGoogle, mapFirebaseAuthError, usePhoneCooldown, hasActiveSession } from '../../auth/authService';
+import { View, Text, Image, Platform, Pressable, StyleSheet } from 'react-native';
+import { AppleButton, appleAuth } from '@invertase/react-native-apple-authentication';
+import { sendPhoneOTP, signInWithApple, signInWithGoogle, mapFirebaseAuthError, usePhoneCooldown, hasActiveSession } from '../../auth/authService';
 import { formatToE164, nationalMobileInput } from '../../auth/phoneUtils';
 import { AuthLayout, MobileField, authStyles } from './AuthLayout';
 import { AuthButton as Button } from './AuthLayout';
 import { colors, spacing, typography, borderRadius } from '../../theme';
+import { env } from '../../config/env';
+import { openLegalPage } from '../../services/supportContact';
 
 export interface LoginScreenProps { onGetOtp?: (phone: string) => void; navigation?: any; }
 export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation, onGetOtp }) => {
   const [phone, setPhone] = useState('');
-  const [busy, setBusy] = useState<'phone' | 'google' | null>(null);
+  const [busy, setBusy] = useState<'phone' | 'google' | 'apple' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const lock = useRef(false);
@@ -32,10 +35,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation, onGetOtp }
     } catch (e) { if (mounted.current) setError(mapFirebaseAuthError(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(null); }
   };
-  const google = async () => {
+  const continueSocial = async (provider: 'google' | 'apple') => {
     if (lock.current) return;
-    lock.current = true; setBusy('google'); setError(null);
-    try { await signInWithGoogle(); }
+    lock.current = true; setBusy(provider); setError(null);
+    try {
+      if (provider === 'apple') await signInWithApple();
+      else await signInWithGoogle();
+    }
     catch (e: any) { if (mounted.current && e?.code !== 'auth/cancelled') setError(mapFirebaseAuthError(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(null); }
   };
@@ -55,13 +61,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation, onGetOtp }
       {cooldownRemaining > 0 && !resumable && <Text style={authStyles.hint}>Request another code in {cooldownRemaining}s.</Text>}
     </View>
     <View style={styles.divider}><View style={styles.line} /><Text style={styles.or}>or</Text><View style={styles.line} /></View>
-    <Pressable onPress={google} disabled={Boolean(busy)} accessibilityRole="button"
+    <Pressable onPress={() => void continueSocial('google')} disabled={Boolean(busy)} accessibilityRole="button"
       accessibilityLabel="Continue with Google" accessibilityState={{ disabled: Boolean(busy) }} style={styles.google}>
       <Image source={require('../../../assets/images/google_g.png')} resizeMode="contain"
         style={styles.googleIcon} accessible={false} />
       <Text style={styles.googleText}>{busy === 'google' ? 'Connecting…' : 'Continue with Google'}</Text>
     </Pressable>
+    {Platform.OS === 'ios' && appleAuth.isSupported && (
+      <View pointerEvents={busy ? 'none' : 'auto'} accessibilityState={{ disabled: Boolean(busy) }}>
+        <AppleButton
+          testID="customer-apple-sign-in"
+          buttonType={AppleButton.Type.CONTINUE}
+          buttonStyle={AppleButton.Style.WHITE_OUTLINE}
+          cornerRadius={borderRadius.lg}
+          onPress={() => void continueSocial('apple')}
+          style={styles.apple}
+        />
+      </View>
+    )}
     <Text style={styles.footer}>New here? We’ll help you set up after verification.</Text>
+    {!!env.privacyPolicyUrl && (
+      <Pressable accessibilityRole="link" onPress={() => void openLegalPage('privacy')} style={styles.privacyLink}>
+        <Text style={styles.privacyText}>Privacy policy</Text>
+      </Pressable>
+    )}
   </AuthLayout>;
 };
 const styles = StyleSheet.create({
@@ -74,7 +97,10 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', padding: spacing.md },
   googleIcon: { width: spacing.xl, height: spacing.xl },
   googleText: { ...typography.bodyLg, fontWeight: '500', color: colors.primary },
+  apple: { width: '100%', height: spacing.rowHeightStandard, marginTop: spacing.md },
   footer: { ...typography.labelSm, textAlign: 'center', color: colors.onSurfaceVariant, marginTop: spacing.xxl },
+  privacyLink: { alignSelf: 'center', minHeight: spacing.rowHeightSm, paddingHorizontal: spacing.md, justifyContent: 'center' },
+  privacyText: { ...typography.labelSm, color: colors.primary, textDecorationLine: 'underline' },
 });
 export default LoginScreen;
 

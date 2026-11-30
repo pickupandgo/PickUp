@@ -61,4 +61,24 @@ describe('env configuration tests', () => {
     expect(hasPaymentsConfig()).toBe(false);
     expect(env.paymentsApiBaseUrl).toBe('');
   });
+
+  it('accepts public HTTPS policy pages and preserves their full paths', () => {
+    jest.doMock('react-native-config', () => ({
+      EXPO_PUBLIC_PRIVACY_POLICY_URL: ' https://example.com/legal/privacy/ ',
+      EXPO_PUBLIC_TERMS_OF_SERVICE_URL: 'https://example.com/legal/terms#delivery',
+    }));
+    const { env } = require('../src/config/env');
+    expect(env.privacyPolicyUrl).toBe('https://example.com/legal/privacy/');
+    expect(env.termsOfServiceUrl).toBe('https://example.com/legal/terms#delivery');
+  });
+
+  it('does not expose links to unencrypted or credential-bearing pages', () => {
+    jest.doMock('react-native-config', () => ({
+      EXPO_PUBLIC_PRIVACY_POLICY_URL: 'http://example.com/privacy',
+      EXPO_PUBLIC_TERMS_OF_SERVICE_URL: 'https://user:password@example.com/terms',
+    }));
+    const { env } = require('../src/config/env');
+    expect(env.privacyPolicyUrl).toBe('');
+    expect(env.termsOfServiceUrl).toBe('');
+  });
 });

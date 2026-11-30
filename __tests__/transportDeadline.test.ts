@@ -8,6 +8,7 @@ jest.mock('../src/config/env', () => ({
   assertApiConfig: () => {},
   hasPaymentsConfig: () => true,
   hasGeocodingConfig: () => true,
+  getGeocodingApiKey: () => 'test-key',
 }));
 const mockToken = jest.fn();
 let mockUser: any;

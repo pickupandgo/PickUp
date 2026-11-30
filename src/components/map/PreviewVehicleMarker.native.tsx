@@ -17,11 +17,10 @@ export default function PreviewVehicleMarker({ marker }: { marker: MapMarker }) 
     if (next.latitude === previous.current.latitude && next.longitude === previous.current.longitude) return;
     previous.current = next;
     if (Platform.OS === 'android') ref.current?.animateMarkerToCoordinate(next, 1_000);
-    else ref.current?.setCoordinates(next);
   }, [marker.coordinate.latitude, marker.coordinate.longitude]);
-  return <Marker ref={ref} coordinate={initial.current} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={tracking} zIndex={0} style={{ width: size, height: size }} title={marker.title}>
+  return <Marker ref={ref} coordinate={Platform.OS === 'android' ? initial.current : marker.coordinate} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={tracking} zIndex={0} style={{ width: size, height: size }} title={marker.title}>
     <View collapsable={false} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Image source={getVehicleMapIcon(marker.vehicleType)} style={{ width: size, height: size }} resizeMode="contain" fadeDuration={0} onLoad={() => ref.current?.redraw()} />
+      <Image source={getVehicleMapIcon(marker.vehicleType)} style={{ width: size, height: size }} resizeMode="contain" fadeDuration={0} onLoad={Platform.OS === 'android' ? () => ref.current?.redraw() : undefined} />
     </View>
   </Marker>;
 }

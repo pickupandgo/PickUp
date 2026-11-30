@@ -1,7 +1,8 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { Linking, Alert, TextInput } from 'react-native';
-import { openSupportContact } from '../src/services/supportContact';
+import { openLegalPage, openSupportContact } from '../src/services/supportContact';
+import { env } from '../src/config/env';
 import HelpScreen from '../src/screens/support/HelpScreen';
 import SupportChatScreen from '../src/screens/support/SupportChatScreen';
 Object.defineProperty(require('react-native'),'Linking',{configurable:true,value:{openURL:jest.fn()}});
@@ -14,6 +15,18 @@ it('opens the supplied support dialer/email composer and preserves the selected 
 it('shows contact details if no dialer/email app can open',async()=>{
  const alert=jest.spyOn(Alert,'alert');(Linking.openURL as jest.Mock).mockRejectedValueOnce(new Error('no mail client'));
  await openSupportContact('email');expect(alert).toHaveBeenCalledWith('Could not open an email app',expect.stringContaining('ranjeetbaghme2000@gmail.com'));alert.mockRestore();
+});
+it('opens a configured privacy page and skips a missing policy URL', async () => {
+  const configured = jest.replaceProperty(env, 'privacyPolicyUrl', 'https://example.com/privacy');
+  try {
+    await openLegalPage('privacy');
+    expect(Linking.openURL).toHaveBeenCalledWith('https://example.com/privacy');
+    configured.replaceValue('');
+    await openLegalPage('privacy');
+    expect(Linking.openURL).toHaveBeenCalledTimes(1);
+  } finally {
+    configured.restore();
+  }
 });
 it('opens support preview with trip context and keeps it read-only without an admin connection',async()=>{
  const navigate=jest.fn();let view:any;

@@ -4,7 +4,7 @@ import { usePushNotifications } from './src/hooks/usePushNotifications';
 import { useChatPrivacy, useChatTripPrivacy } from './src/hooks/useChatPrivacy';
 import { pushNavigationRef, flushPendingPush } from './src/services/pushNavigation';
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, StatusBar } from 'react-native';
+import { AppState, Platform, View, Text, StyleSheet, Pressable, FlatList, StatusBar } from 'react-native';
 
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
@@ -175,15 +175,19 @@ function MainTabNavigator() {
   );
 }
 
+// These routes have app-controlled Back actions for draft editing and booking recovery.
+// Native Stack's gesture option is iOS-only. Apply it to the parent routes as well.
+const appBackOptions = { gestureEnabled: false };
+
 function BookingStackNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="SelectLocationScreen" component={SelectLocationScreen} />
+      <Stack.Screen name="SelectLocationScreen" component={SelectLocationScreen} options={appBackOptions} />
       <Stack.Screen name="AddressSearchScreen" component={AddressSearchScreen} />
-      <Stack.Screen name="SelectDropLocationScreen" component={SelectDropLocationScreen} />
+      <Stack.Screen name="SelectDropLocationScreen" component={SelectDropLocationScreen} options={appBackOptions} />
       <Stack.Screen name="SelectVehicleScreen" component={SelectVehicleScreen} />
-      <Stack.Screen name="ReviewBookingScreen" component={ReviewBookingScreen} />
-      <Stack.Screen name="BookingReviewScreen" component={ReviewBookingScreen} />
+      <Stack.Screen name="ReviewBookingScreen" component={ReviewBookingScreen} options={appBackOptions} />
+      <Stack.Screen name="BookingReviewScreen" component={ReviewBookingScreen} options={appBackOptions} />
       <Stack.Screen name="DeclaredValueSelectionScreen" component={GoodsDetailsScreen} initialParams={{ returnToReview: true, focusField: 'declaredValue' }} />
       <Stack.Screen name="GoodsDetailsScreen" component={GoodsDetailsScreen} />
       <Stack.Screen name="GoodsInsuranceScreen" component={GoodsDetailsScreen} />
@@ -201,19 +205,19 @@ function BookingStackNavigator() {
 function ActiveTripStackNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="FindingDriverScreen" component={FindingDriverScreen} />
+      <Stack.Screen name="FindingDriverScreen" component={FindingDriverScreen} options={appBackOptions} />
       {/* Legacy notification/restored route names resolve to the single active-trip UI. */}
-      <Stack.Screen name="DriverFoundScreen" component={CustomerLiveTrackingScreen} />
-      <Stack.Screen name="DriverAssignedScreen" component={CustomerLiveTrackingScreen} />
-      <Stack.Screen name="DriverAssignedExpandedScreen" component={CustomerLiveTrackingScreen} />
-      <Stack.Screen name="CustomerLiveTrackingScreen" component={CustomerLiveTrackingScreen} />
-      <Stack.Screen name="ActiveTripTrackingScreen" component={CustomerLiveTrackingScreen} />
+      <Stack.Screen name="DriverFoundScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
+      <Stack.Screen name="DriverAssignedScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
+      <Stack.Screen name="DriverAssignedExpandedScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
+      <Stack.Screen name="CustomerLiveTrackingScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
+      <Stack.Screen name="ActiveTripTrackingScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
       <Stack.Screen name="ActiveTripChatScreen" component={ActiveTripChatScreen} />
       <Stack.Screen name="CallDriverScreen" component={CallDriverScreen} />
       
       {/* Logistics/Trip states */}
-      <Stack.Screen name="PickupVerifiedSuccessScreen" component={CustomerLiveTrackingScreen} />
-      <Stack.Screen name="PickupOtpVerificationScreen" component={CustomerLiveTrackingScreen} />
+      <Stack.Screen name="PickupVerifiedSuccessScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
+      <Stack.Screen name="PickupOtpVerificationScreen" component={CustomerLiveTrackingScreen} options={appBackOptions} />
       <Stack.Screen name="MultiDropProgressScreen" component={TripRouteDetailsScreen} />
       <Stack.Screen name="CurrentDropDetailsScreen" component={TripRouteDetailsScreen} />
       <Stack.Screen name="DropOtpVerificationScreen" component={DropOtpVerificationScreen} />
@@ -223,8 +227,8 @@ function ActiveTripStackNavigator() {
       <Stack.Screen name="FinalDeliverySummaryScreen" component={TripRouteDetailsScreen} />
       
       {/* Support / Completion */}
-      <Stack.Screen name="TripCompletedScreen" component={TripCompletedScreen} />
-      <Stack.Screen name="TripCompletedSummaryScreen" component={TripCompletedScreen} />
+      <Stack.Screen name="TripCompletedScreen" component={TripCompletedScreen} options={appBackOptions} />
+      <Stack.Screen name="TripCompletedSummaryScreen" component={TripCompletedScreen} options={appBackOptions} />
       <Stack.Screen name="DriverRatingScreen" component={DriverRatingScreen} />
       <Stack.Screen name="WrittenReviewScreen" component={WrittenReviewScreen} />
       <Stack.Screen name="ShareTrackingSheetScreen" component={ShareTrackingSheetScreen} />
@@ -234,7 +238,7 @@ function ActiveTripStackNavigator() {
       <Stack.Screen name="CancellationResultScreen" component={CancellationResultScreen} />
       <Stack.Screen name="TripCancelledStatusScreen" component={TripCancelledStatusScreen} />
       <Stack.Screen name="AssignmentFailedScreen" component={AssignmentFailedScreen} />
-      <Stack.Screen name="NoDriversAvailableScreen" component={NoDriversAvailableScreen} />
+      <Stack.Screen name="NoDriversAvailableScreen" component={NoDriversAvailableScreen} options={appBackOptions} />
     </Stack.Navigator>
   );
 }
@@ -243,8 +247,8 @@ function MainNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MainTabs" component={MainTabNavigator} />
-      <Stack.Screen name="BookingStack" component={BookingStackNavigator} />
-      <Stack.Screen name="ActiveTripStack" component={ActiveTripStackNavigator} />
+      <Stack.Screen name="BookingStack" component={BookingStackNavigator} options={appBackOptions} />
+      <Stack.Screen name="ActiveTripStack" component={ActiveTripStackNavigator} options={appBackOptions} />
       
       {/* Shared actions can bubble from any customer stack. */}
       <Stack.Screen name="ActiveTripChatScreen" component={ActiveTripChatScreen} />
@@ -308,6 +312,20 @@ function RootNavigator({ splashComplete, onSplashComplete }: { splashComplete: b
 }
 
 export default function App() {
+  // iOS can start JS in the background to deliver a silent notification.
+  const [opened, setOpened] = useState(
+    () => Platform.OS !== 'ios' || AppState.currentState === 'active',
+  );
+  useEffect(() => {
+    if (opened) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') setOpened(true);
+    });
+    if (AppState.currentState === 'active') setOpened(true);
+    return () => subscription.remove();
+  }, [opened]);
+  if (!opened) return null;
+
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent={true} />

@@ -21,24 +21,31 @@ import {
 } from "../services/pushNavigation";
 export const usePushNotifications = (uid: string | null, enabled: boolean) => {
   useEffect(() => {
-    if (Platform.OS !== "android") return;
+    if (Platform.OS !== "android" && Platform.OS !== "ios") return;
     let disposed = false;
+    let receivedTap = false;
     const unsubscribeOpen = onNotificationOpenedApp(
       getMessaging(),
-      queuePushOpen,
+      message => {
+        receivedTap = true;
+        queuePushOpen(message);
+      },
     );
     void getInitialNotification(getMessaging())
       .then((message) => {
-        if (!disposed && message) queuePushOpen(message);
+        if (!disposed && !receivedTap && message) queuePushOpen(message);
       })
       .catch(() => {});
     const unsubscribeMessage = onMessage(getMessaging(), async (message) => {
+      // Foreground chat already shows its own unread indicator and banner.
+      if (message.data?.notificationType === "NEW_CHAT_MESSAGE") return;
       if (
         !disposed &&
         AppState.currentState === "active" &&
         (await ownsPush(message.data))
       ) {
-        Alert.alert(`${APP_NAME} update`, "Open your inbox to view this update.", [
+        if (disposed || AppState.currentState !== "active") return;
+        Alert.alert(`${APP_NAME} update`, "Open to view this update.", [
           { text: "Later", style: "cancel" },
           {
             text: "Open",
@@ -57,7 +64,7 @@ export const usePushNotifications = (uid: string | null, enabled: boolean) => {
     };
   }, []);
   useEffect(() => {
-    if (!uid || !enabled || Platform.OS !== "android") return;
+    if (!uid || !enabled || (Platform.OS !== "android" && Platform.OS !== "ios")) return;
     const epoch = startPushSession(uid);
     let disposed = false;
     let running = false;

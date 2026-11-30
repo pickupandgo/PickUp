@@ -10,7 +10,7 @@ jest.mock('@react-native-firebase/auth', () => ({
   getAuth: () => ({ currentUser: { uid: 'customer-1', phoneNumber: '+919876543210' } }),
   onAuthStateChanged: jest.fn(() => () => {}),
 }));
-jest.mock('../src/config/env', () => ({ hasPaymentsConfig: () => false }));
+jest.mock('../src/config/env', () => ({ env: { privacyPolicyUrl: '' }, hasPaymentsConfig: () => false }));
 jest.mock('../src/api/userProfile', () => ({ fetchUserProfileApi: jest.fn(), saveUserProfileApi: jest.fn() }));
 jest.mock('../src/api/payments', () => ({ registerCustomer: jest.fn() }));
 jest.mock('../src/state/session', () => ({

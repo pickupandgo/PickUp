@@ -7,7 +7,7 @@ Geolocation.setRNConfiguration({
   locationProvider: 'playServices',
 });
 import { PermissionsAndroid, Platform } from 'react-native';
-import { env, hasGeocodingConfig } from '../config/env';
+import { env, getGeocodingApiKey, hasGeocodingConfig } from '../config/env';
 import { ApiError } from './http';
 import type { GeoPoint } from './types';
 
@@ -34,6 +34,9 @@ const addressFetch: typeof fetch = (input, init) => {
 };
 const PLACES_HOST = 'https://places.googleapis.com/v1';
 const GEOCODE_HOST = 'https://maps.googleapis.com/maps/api/geocode/json';
+
+const addressServiceUnavailable = () =>
+  new ApiError('config', 'Address search is unavailable. Choose the location on the map or try again.');
 
 /** Bias radius for autocomplete, in metres. */
 const BIAS_RADIUS_M = 50_000;
@@ -114,7 +117,13 @@ const googleFetch = async <T>(
 ): Promise<T> => {
   let response: Response;
   try {
-    response = await addressFetch(url, { ...init, signal });
+    let headers = init?.headers;
+    if (Platform.OS === 'ios') {
+      const iosHeaders = new Headers(headers);
+      iosHeaders.set('X-Ios-Bundle-Identifier', env.iosBundleIdentifier);
+      headers = iosHeaders;
+    }
+    response = await addressFetch(url, { ...init, headers, signal });
   } catch {
     throw new ApiError('network', 'Could not reach the address service');
   }
@@ -322,7 +331,7 @@ const searchPlacesImpl = async (
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Goog-Api-Key': env.googleMapsApiKey,
+            'X-Goog-Api-Key': getGeocodingApiKey(),
           },
           body: JSON.stringify(body),
         },
@@ -344,7 +353,7 @@ const searchPlacesImpl = async (
           };
         });
 
-      if (suggestions.length > 0) {
+      if (suggestions.length > 0 || Platform.OS === 'ios') {
         return suggestions;
       }
     } catch (caught: any) {
@@ -354,6 +363,7 @@ const searchPlacesImpl = async (
       ) {
         throw caught;
       }
+      if (Platform.OS === 'ios') throw addressServiceUnavailable();
       if (__DEV__)
         console.warn(
           '[searchPlaces] Address provider unavailable; trying fallback.',
@@ -361,7 +371,9 @@ const searchPlacesImpl = async (
     }
   }
 
-  // Fallback: OpenStreetMap / Photon provider
+  if (Platform.OS === 'ios') throw addressServiceUnavailable();
+
+  // Fallback for existing Android clients.
   return openSearchPlaces(input, options);
 };
 
@@ -412,7 +424,7 @@ const resolvePlaceIdImpl = async (
         {
           method: 'GET',
           headers: {
-            'X-Goog-Api-Key': env.googleMapsApiKey,
+            'X-Goog-Api-Key': getGeocodingApiKey(),
             'X-Goog-FieldMask': 'id,location,formattedAddress,displayName',
           },
         },
@@ -455,7 +467,7 @@ const reverseGeocodeImpl = async (
     try {
       const params = new URLSearchParams({
         latlng: `${point.latitude},${point.longitude}`,
-        key: env.googleMapsApiKey,
+        key: getGeocodingApiKey(),
       });
 
       const data = await googleFetch<GeocodeResponse>(
@@ -475,6 +487,10 @@ const reverseGeocodeImpl = async (
           '[reverseGeocode] Address provider unavailable; trying fallback.',
         );
     }
+  }
+
+  if (Platform.OS === 'ios') {
+    return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
   }
 
   // 2. Fallback: OpenStreetMap Nominatim reverse geocode

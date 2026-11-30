@@ -1,19 +1,31 @@
 import React from 'react';
-import { TextInput, Text, Pressable } from 'react-native';
+import { TextInput, Text, Pressable, Platform } from 'react-native';
+import { appleAuth } from '@invertase/react-native-apple-authentication';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import LoginScreen from '../src/screens/auth/LoginScreen';
 import Button from '../src/components/atoms/Button';
 import * as auth from '../src/auth/authService';
 jest.mock('../src/auth/authService', () => ({
   sendPhoneOTP: jest.fn(async () => undefined), signInWithGoogle: jest.fn(async () => undefined),
+  signInWithApple: jest.fn(async () => undefined),
   mapFirebaseAuthError: (e: any) => e.message, hasActiveSession: jest.fn(() => false),
   usePhoneCooldown: jest.fn(() => ({ cooldownRemaining: 0 })),
+}));
+jest.mock('@invertase/react-native-apple-authentication', () => ({
+  appleAuth: { isSupported: false },
+  AppleButton: Object.assign(
+    (props: any) => require('react').createElement(require('react-native').Pressable, props),
+    { Type: { CONTINUE: 'Continue' }, Style: { WHITE_OUTLINE: 'WhiteOutline' } },
+  ),
 }));
 let renderer: any;
 const navigation = { navigate: jest.fn() };
 beforeEach(() => { jest.clearAllMocks(); (auth.hasActiveSession as jest.Mock).mockReturnValue(false);
   (auth.usePhoneCooldown as jest.Mock).mockReturnValue({ cooldownRemaining: 0 }); });
-afterEach(() => { act(() => renderer?.unmount()); });
+afterEach(() => {
+  act(() => renderer?.unmount());
+  jest.restoreAllMocks();
+});
 async function mount() { await act(async () => { renderer = TestRenderer.create(<LoginScreen navigation={navigation} />); }); }
 const press = (label: string): any => renderer.root.findAll((n: any) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0];
 const button = () => renderer.root.findByType(Button);
@@ -60,5 +72,15 @@ it('prevents two phone/Google operations from starting together', async () => {
 it('starts Google authentication without manually navigating to a second login', async () => {
   await mount(); await act(async () => { await press('Continue with Google').props.onPress(); });
   expect(auth.signInWithGoogle).toHaveBeenCalledTimes(1); expect(navigation.navigate).not.toHaveBeenCalled();
+});
+it('starts native Apple authentication without manually navigating around account checks', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.replaceProperty(appleAuth, 'isSupported', true);
+  await mount();
+  const appleButton = renderer.root.findByProps({ testID: 'customer-apple-sign-in' });
+  await act(async () => { appleButton.props.onPress(); });
+  expect(auth.signInWithApple).toHaveBeenCalledTimes(1);
+  expect(auth.signInWithGoogle).not.toHaveBeenCalled();
+  expect(navigation.navigate).not.toHaveBeenCalled();
 });
 

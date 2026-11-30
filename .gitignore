@@ -59,6 +59,13 @@ update*.js
 
 # Local Firebase project configuration; copy the example when setting up a clone.
 /android/app/google-services.json
+/ios/MultipleRideCustomer/GoogleService-Info.plist
+/ios/Pods/
+/ios/build/
+/ios/.xcode.env.local
+/ios/Config/Auth.local.xcconfig
+xcuserdata/
+*.xcuserstate
 .env.*
 !.env.example
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import MapCanvas from '../src/components/map/MapCanvas.native';
 const mockFit = jest.fn();
 jest.mock('react-native-maps', () => {
@@ -11,7 +11,7 @@ jest.mock('react-native-maps', () => {
       React.useImperativeHandle(ref, () => ({ fitToCoordinates: mockFit }));
       return React.createElement('NativeMap', props, props.children);
     }),
-    Marker: 'Marker', Polyline: 'Polyline',
+    Marker: 'Marker', Polyline: 'Polyline', PROVIDER_GOOGLE: 'google',
   };
 });
 jest.mock('../src/components/map/VehicleMapMarker', () => ({ VehicleMarkerBody: 'VehicleMarkerBody' }));
@@ -39,4 +39,28 @@ it('waits for native readiness, fits road bends above the panel, and preserves p
   expect(mockFit).toHaveBeenCalledTimes(3);
   expect(map().props.rotateEnabled).toBe(false);
   act(() => { renderer!.unmount(); });
+});
+
+it('chooses Google Maps on iOS and forwards native pan details for pin edits', () => {
+  const mockPlatform = jest.replaceProperty(Platform, 'OS', 'ios');
+  const onRegionChangeComplete = jest.fn();
+  const point = { latitude: 26, longitude: 73 };
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    act(() => { renderer = TestRenderer.create(<MapCanvas onRegionChangeComplete={onRegionChangeComplete} />); });
+    const map = renderer!.root.findByType('NativeMap' as any).props as {
+      provider: string;
+      onRegionChangeComplete: (region: typeof point, details: { isGesture?: boolean }) => void;
+    };
+    expect(map.provider).toBe('google');
+    act(() => { map.onRegionChangeComplete(point, { isGesture: false }); });
+    expect(onRegionChangeComplete).toHaveBeenLastCalledWith(point, { isGesture: false });
+
+    act(() => { map.onRegionChangeComplete(point, { isGesture: true }); });
+    expect(onRegionChangeComplete).toHaveBeenLastCalledWith(point, { isGesture: true });
+
+  } finally {
+    act(() => { renderer?.unmount(); });
+    mockPlatform.restore();
+  }
 });

@@ -6,6 +6,7 @@ import {
   getToken,
   deleteToken,
   hasPermission,
+  requestPermission,
   AuthorizationStatus,
 } from "@react-native-firebase/messaging";
 import { paymentsRequest } from "../api/payments";
@@ -61,6 +62,17 @@ export const stopPushSession = (epoch: number) => {
 export const pushSessionReady = () =>
   ready && !!activeUid && getAuth().currentUser?.uid === activeUid;
 const permission = async (prompt: boolean) => {
+  if (Platform.OS === "ios") {
+    const messaging = getMessaging();
+    let status = await hasPermission(messaging);
+    if (prompt && status === AuthorizationStatus.NOT_DETERMINED) {
+      status = await requestPermission(messaging);
+    }
+    return (
+      status === AuthorizationStatus.AUTHORIZED ||
+      status === AuthorizationStatus.PROVISIONAL
+    );
+  }
   if (Platform.OS !== "android") return false;
   if (Number(Platform.Version) >= 33) {
     if (
@@ -93,6 +105,7 @@ export const syncPushRegistration = (
       getAuth().currentUser?.uid === uid;
     if (!current()) return false;
     const previous = await binding();
+    if (!current()) return false;
     const allowed = await permission(prompt);
     if (!current()) return false;
     if (!allowed) {
@@ -118,19 +131,21 @@ export const syncPushRegistration = (
     const token = await bounded(getToken(getMessaging()));
     if (!current()) return false;
     if (previous?.uid === uid && previous.token !== token) {
+      ready = false;
       await paymentsRequest("/v1/notifications/tokens", {
         method: "DELETE",
         body: { token: previous.token },
         timeoutMs: 5000,
       });
     }
+    if (!current()) return false;
     const result = await paymentsRequest<{
       token: string;
       userId: string;
       role: string;
     }>("/v1/notifications/tokens", {
       method: "POST",
-      body: { token, role: "CUSTOMER", platform: "ANDROID", language: "en" },
+      body: { token, role: "CUSTOMER", platform: Platform.OS === "ios" ? "IOS" : "ANDROID", language: "en" },
       timeoutMs: 5000,
     });
     if (!current()) {
@@ -157,7 +172,7 @@ export const retirePushRegistration = (uid?: string) => {
   ready = false;
   version++;
   return serial(async () => {
-    if (!uid || Platform.OS !== "android") return;
+    if (!uid || (Platform.OS !== "android" && Platform.OS !== "ios")) return;
     const previous = await binding().catch(() => null);
     if (getAuth().currentUser?.uid !== uid) return;
     if (previous?.uid === uid)
@@ -174,8 +189,11 @@ export const retirePushRegistration = (uid?: string) => {
 };
 export const ownsPush = async (data?: Record<string, unknown>) => {
   if (!pushSessionReady() || data?.role !== "CUSTOMER") return false;
+  const checkedVersion = version;
   const stored = await binding();
   return (
+    checkedVersion === version &&
+    pushSessionReady() &&
     !!stored &&
     stored.uid === activeUid &&
     getAuth().currentUser?.uid === stored.uid &&

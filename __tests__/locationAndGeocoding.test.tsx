@@ -11,17 +11,19 @@ import { BookingProvider, useBooking } from '../src/state/BookingContext';
 import React from 'react';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import Geolocation from '@react-native-community/geolocation';
-import { PermissionsAndroid } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 jest.mock('../src/config/env', () => ({
   env: {
     apiBaseUrl: 'https://engine.test',
     paymentsApiBaseUrl: 'https://pay.test',
     googleMapsApiKey: 'mock-google-key',
+    iosBundleIdentifier: 'com.example.customer',
   },
   hasApiConfig: () => true,
   hasPaymentsConfig: () => true,
   hasGeocodingConfig: () => true,
+  getGeocodingApiKey: () => require('react-native').Platform.OS === 'ios' ? 'mock-ios-key' : 'mock-google-key',
   assertApiConfig: () => undefined,
 }));
 
@@ -37,6 +39,7 @@ describe('Location Search & Autocomplete', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('returns mapped suggestions when Google Places autocomplete succeeds', async () => {
@@ -143,6 +146,22 @@ describe('Location Search & Autocomplete', () => {
 
     const results = await searchPlaces('nonexistentplaceXYZ123');
     expect(results).toEqual([]);
+  });
+
+  it('uses the iOS key and bundle restriction header and surfaces a denied lookup', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const fetchSpy = jest.fn(async (_url: string, _init: RequestInit) => ({
+      ok: false,
+      status: 403,
+      text: async () => JSON.stringify({ error: { status: 'PERMISSION_DENIED' } }),
+    }));
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    await expect(searchPlaces('Clock Tower')).rejects.toThrow('Choose the location on the map');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const headers = new Headers(fetchSpy.mock.calls[0][1].headers);
+    expect(headers.get('X-Ios-Bundle-Identifier')).toBe('com.example.customer');
+    expect(headers.get('X-Goog-Api-Key')).toBe('mock-ios-key');
   });
 });
 

@@ -7,6 +7,8 @@ import { useSession } from '../../state/SessionContext';
 import { getAuth } from '@react-native-firebase/auth';
 import { getActivePhoneNumber, normalizePhoneNumber } from '../../auth/authService';
 import { ProfileSkeleton, useSkeletonVisibility } from '../../components/skeleton';
+import { env } from '../../config/env';
+import { openLegalPage } from '../../services/supportContact';
 
 export interface ProfileScreenProps {
   readonly onEditProfile?: () => void;
@@ -41,7 +43,8 @@ export default function ProfileScreen({ onEditProfile, onSavedAddresses, onNotif
       </View>
       <View style={styles.section}><Text style={styles.sectionLabel}>YOUR ACCOUNT</Text><View style={styles.menuCard}>
         {menuRow('Saved addresses', 'Manage your pickup and drop locations', 'map-pin', () => onSavedAddresses ? onSavedAddresses() : navigation?.navigate('SavedAddressesScreen'))}
-        {menuRow('Notifications', 'Booking updates and messages', 'bell', () => notifications ? notifications() : navigation?.navigate('NotificationCenterScreen'), true)}
+        {menuRow('Notifications', 'Booking updates and messages', 'bell', () => notifications ? notifications() : navigation?.navigate('NotificationCenterScreen'), !env.privacyPolicyUrl)}
+        {!!env.privacyPolicyUrl && menuRow('Privacy policy', 'How we use your data', 'shield', () => void openLegalPage('privacy'), true)}
       </View></View>
       <Pressable style={styles.logout} accessibilityRole="button" accessibilityLabel="Logout" onPress={() => onLogout ? onLogout() : navigation?.navigate('LogoutConfirmationScreen')}><Feather name="log-out" size={spacing.xl} color={colors.error} /><Text style={styles.logoutText}>Log out</Text></Pressable>
     </ScrollView>}

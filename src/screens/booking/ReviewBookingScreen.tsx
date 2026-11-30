@@ -16,6 +16,8 @@ import { isQuoteBookable } from '../../api/payments';
 import MapCanvas, { type MapMarker } from '../../components/map/MapCanvas';
 import { useRoadRoute } from '../../hooks/useRoute';
 import Button from '../../components/atoms/Button';
+import { env } from '../../config/env';
+import { openLegalPage } from '../../services/supportContact';
 
 export interface ReviewBookingScreenProps {
   readonly onBack?: () => void;
@@ -144,7 +146,14 @@ export default function ReviewBookingScreen({ navigation, onBack, onConfirm, onC
         <Button label="Try again" icon={<Feather name="refresh-cw" size={spacing.xl} color={colors.onPrimary} />} onPress={search.retry} disabled={search.leaving} fullWidth style={styles.bookButton} />
         <Button label="Change vehicle" icon={<Feather name="truck" size={spacing.xl} color={colors.homeAction} />} onPress={() => void search.leave('vehicle')} disabled={search.leaving} variant="outline" fullWidth style={styles.changeVehicleButton} />
         <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" disabled={search.leaving} onPress={() => void search.leave('home')} style={styles.homeLink}>{search.leaving ? <ActivityIndicator size="small" color={colors.homeAction} /> : <Text style={styles.homeLinkText}>Back to Home</Text>}</Pressable>
-      </View> : finding ? <View style={styles.footer}><Button label={search.failure ? 'Search paused' : 'Finding driver...'} onPress={() => {}} disabled fullWidth style={styles.findButton} disabledStyle={styles.findDisabled} /><Text style={styles.terms}>{search.failure ? 'Your booking reference is retained. Retry to check its status.' : 'Please keep this screen open'}</Text></View> : <View style={styles.footer}><Button label={`Book ${name.split(' /')[0]}`} trailing={<View style={styles.bookTrailing}><Text style={styles.bookAmount}>{valid && quote ? money(quote.payablePaise) : '\u2014'}</Text><Feather name="arrow-right" size={spacing.xl} color={colors.onPrimary} /></View>} onPress={confirm} disabled={!canBook} loading={submitting} fullWidth style={styles.bookButton} /><Text style={styles.terms}>By booking, you agree to our <Text style={styles.termsStrong}>Terms of Service and Safety Guidelines.</Text></Text></View>}
+      </View> : finding ? <View style={styles.footer}><Button label={search.failure ? 'Search paused' : 'Finding driver...'} onPress={() => {}} disabled fullWidth style={styles.findButton} disabledStyle={styles.findDisabled} /><Text style={styles.terms}>{search.failure ? 'Your booking reference is retained. Retry to check its status.' : 'Please keep this screen open'}</Text></View> : <View style={styles.footer}>
+        <Button label={`Book ${name.split(' /')[0]}`} trailing={<View style={styles.bookTrailing}><Text style={styles.bookAmount}>{valid && quote ? money(quote.payablePaise) : '\u2014'}</Text><Feather name="arrow-right" size={spacing.xl} color={colors.onPrimary} /></View>} onPress={confirm} disabled={!canBook} loading={submitting} fullWidth style={styles.bookButton} />
+        {!!env.termsOfServiceUrl && <Text style={styles.terms}>
+          {'By booking, you agree to our '}
+          <Text accessibilityRole="link" style={styles.termsStrong} onPress={() => void openLegalPage('terms')}>Terms of Service</Text>
+          {'.'}
+        </Text>}
+      </View>}
     </View>
 
   </SafeAreaView>;
@@ -215,7 +224,7 @@ const styles = StyleSheet.create({
   bookButton: { backgroundColor: colors.reviewAction, minHeight: spacing.rowHeightSm + spacing.xs, paddingVertical: spacing.sm, paddingHorizontal: spacing.xl },
   bookTrailing: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   bookAmount: { ...typography.bodyLg, fontWeight: '700', color: colors.onPrimary },
-  termsStrong: { color: colors.homeAction, fontWeight: '500' },
+  termsStrong: { color: colors.homeAction, fontWeight: '500', textDecorationLine: 'underline' },
   selectedCheck: { width: spacing.lg, height: spacing.lg, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paymentGreen },
   cashIcon: { width: spacing.xxl, height: spacing.lg, borderRadius: borderRadius.xs, borderWidth: 2, borderColor: colors.paymentGreen, alignItems: 'center', justifyContent: 'center' },
   upiIcon: { width: spacing.xxl, height: spacing.xxl, flexDirection: 'row', alignItems: 'center', transform: [{ skewX: '-18deg' }] },

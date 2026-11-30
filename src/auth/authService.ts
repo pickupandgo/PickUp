@@ -48,7 +48,7 @@ const configureGoogleIfNeeded = () => {
   if (!isGoogleConfigured) {
     try {
       GoogleSignin.configure({
-        webClientId: GOOGLE_WEB_CLIENT_ID,
+        ...(Platform.OS === 'android' ? { webClientId: GOOGLE_WEB_CLIENT_ID } : {}),
         offlineAccess: false,
       });
       isGoogleConfigured = true;
@@ -260,7 +260,9 @@ export const signInWithGoogle = async (): Promise<UserCredential> => {
   configureGoogleIfNeeded();
 
   try {
-    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    if (Platform.OS === 'android') {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    }
     console.log('[AUTH] Google Sign-In prompt started');
     const signInResult: any = await GoogleSignin.signIn();
     if (signInResult?.type === 'cancelled') {
@@ -317,12 +319,12 @@ export const signInWithApple = async (): Promise<UserCredential> => {
       console.log('[AUTH] Starting native Apple Sign-In request on iOS');
       const appleAuthRequestResponse = await appleAuth.performRequest({
         requestedOperation: appleAuth.Operation.LOGIN,
-        requestedScopes: [appleAuth.Scope.EMAIL, appleAuth.Scope.FULL_NAME],
+        requestedScopes: [appleAuth.Scope.FULL_NAME, appleAuth.Scope.EMAIL],
       });
 
       const { identityToken, nonce } = appleAuthRequestResponse;
-      if (!identityToken) {
-        throw new Error('Apple Sign-In failed - no identity token received.');
+      if (!identityToken || !nonce) {
+        throw new Error('Apple verification did not finish. Please try again.');
       }
 
       const appleCredential = AppleAuthProvider.credential(identityToken, nonce);

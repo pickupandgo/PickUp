@@ -1,0 +1,4 @@
+// Copy as Auth.local.xcconfig and enter the values for this Firebase iOS app.
+CUSTOMER_FIREBASE_CALLBACK_SCHEME =
+CUSTOMER_GOOGLE_CALLBACK_SCHEME =
+CUSTOMER_IOS_MAPS_SDK_KEY =

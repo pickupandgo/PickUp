@@ -66,6 +66,8 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
   const sending = useRef(false);
   const sendControllers = useRef(new Set<AbortController>());
   const [focused, setFocused] = useState(false);
+  const canCompose = !!conversationId && appActive && focused && confirmedActive && !chatClosed;
+  const canSend = canCompose && !isLoading && inputText.trim().length > 0;
   useFocusEffect(useCallback(() => {
     setFocused(true); setOpen(conversationId);
     return () => {
@@ -155,7 +157,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
     } finally { sendControllers.current.delete(controller); }
   };
   const handleSend = async () => {
-    if (sending.current || !conversationId || !appActive || !focused || chatClosed || !confirmedActive || isLoading || !inputText.trim()) return;
+    if (sending.current || !conversationId || !canSend) return;
     sending.current = true;
     const clientMessageId = newChatMessageId();
     const message: CustomerChatMessage = { id: `local:${clientMessageId}`, clientMessageId, text: inputText.trim(), sender: 'customer', timestamp: new Date().toISOString(), status: 'sending' };
@@ -222,6 +224,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.chatCanvas}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
         >
@@ -346,7 +349,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
             placeholder={`Message ${driverName}...`}
             placeholderTextColor="#94A3B8"
             maxLength={2000}
-            editable={!!conversationId && appActive && focused && confirmedActive && !chatClosed}
+            editable={canCompose}
             value={inputText}
             onChangeText={setInputText}
             onSubmitEditing={handleSend}
@@ -354,16 +357,17 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
           />
 
           <Pressable
-            style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
+            style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
             onPress={handleSend}
-            disabled={!inputText.trim() || !conversationId || !appActive || !focused || isLoading || chatClosed || !confirmedActive}
+            disabled={!canSend}
+            accessibilityState={{ disabled: !canSend }}
             accessibilityRole="button"
             accessibilityLabel="Send message"
           >
             <Feather
               name="send"
               size={16}
-              color={inputText.trim() ? '#FFFFFF' : '#94A3B8'}
+              color={canSend ? colors.onPrimary : colors.outline}
             />
           </Pressable>
         </View>

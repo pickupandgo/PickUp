@@ -148,7 +148,8 @@ jest.mock('react-native/Libraries/Utilities/Platform', () => ({
 // Native push module is unavailable in Node tests.
 jest.mock('@react-native-firebase/messaging', () => ({
  getMessaging: jest.fn(() => ({})), getToken: jest.fn(async () => 'fake-fcm-test-token'), deleteToken: jest.fn(async () => undefined),
- hasPermission: jest.fn(async () => 1), AuthorizationStatus: { AUTHORIZED: 1, DENIED: 0 },
+ hasPermission: jest.fn(async () => 1), requestPermission: jest.fn(async () => 1),
+ AuthorizationStatus: { AUTHORIZED: 1, DENIED: 0, NOT_DETERMINED: -1, PROVISIONAL: 2 },
  onMessage: jest.fn(() => jest.fn()), onNotificationOpenedApp: jest.fn(() => jest.fn()), onTokenRefresh: jest.fn(() => jest.fn()),
  getInitialNotification: jest.fn(async () => null), setBackgroundMessageHandler: jest.fn(),
 }));

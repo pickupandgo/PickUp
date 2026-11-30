@@ -1,9 +1,16 @@
 import Config from 'react-native-config';
+import { Platform } from 'react-native';
 
 declare const process: any;
 
 /** Strips any trailing slash so path joining is predictable. */
 const normalizeBaseUrl = (url: string): string => url.replace(/\/+$/, '');
+
+const publicHttpsUrl = (value: string | undefined): string => {
+  const raw = value?.trim() ?? '';
+  const valid = /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?(?:[/?#][^\s\\]*)?$/i.test(raw);
+  return valid ? raw : '';
+};
 
 /**
  * The payments backend carries the signed-in customer's Firebase token. A release build only
@@ -96,6 +103,10 @@ export const env = {
       ? (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY)
       : '') ??
     '',
+  iosGeocodingApiKey: Config.EXPO_PUBLIC_IOS_GEOCODING_API_KEY?.trim() ?? '',
+  iosBundleIdentifier: Config.EXPO_PUBLIC_IOS_BUNDLE_IDENTIFIER?.trim() ?? '',
+  privacyPolicyUrl: publicHttpsUrl(Config.EXPO_PUBLIC_PRIVACY_POLICY_URL),
+  termsOfServiceUrl: publicHttpsUrl(Config.EXPO_PUBLIC_TERMS_OF_SERVICE_URL),
 } as const;
 
 /** True when the engine base URL is configured. */
@@ -103,7 +114,10 @@ export const hasApiConfig = (): boolean => env.engineApiBaseUrl.length > 0;
 /** True when the payments backend base URL is configured (and allowed). */
 export const hasPaymentsConfig = (): boolean => env.paymentsApiBaseUrl.length > 0;
 /** True when geocoding/autocomplete can be used. */
-export const hasGeocodingConfig = (): boolean => env.googleMapsApiKey.length > 0;
+export const getGeocodingApiKey = (): string =>
+  Platform.OS === 'ios' ? env.iosGeocodingApiKey : env.googleMapsApiKey;
+export const hasGeocodingConfig = (): boolean =>
+  !!getGeocodingApiKey() && (Platform.OS !== 'ios' || !!env.iosBundleIdentifier);
 
 export const assertApiConfig = (): void => {
   if (!hasApiConfig()) {

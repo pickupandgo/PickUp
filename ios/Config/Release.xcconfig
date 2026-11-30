@@ -1,0 +1,2 @@
+#include? "../Pods/Target Support Files/Pods-MultipleRideCustomer/Pods-MultipleRideCustomer.release.xcconfig"
+#include? "Auth.local.xcconfig"

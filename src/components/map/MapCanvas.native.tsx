@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Image, Text, Pressable } from 'react-native';
+import { View, StyleSheet, Image, Text, Pressable, Platform } from 'react-native';
 import PreviewVehicleMarker from './PreviewVehicleMarker.native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { colors, shadows, spacing, typography, borderRadius } from '../../theme';
 import type { GeoPoint } from '../../api/types';
@@ -246,6 +246,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     <View style={[styles.container, style]} onLayout={e => setLayoutHeight(e.nativeEvent.layout.height)}>
       <MapView
         ref={mapRef}
+        provider={Platform.OS === 'ios' ? PROVIDER_GOOGLE : undefined}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
