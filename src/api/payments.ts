@@ -87,6 +87,7 @@ const attempt = async <T>(
     if (controller.signal.aborted)
       throw new ApiError('network', 'Request cancelled');
     const headers: Record<string, string> = { Accept: 'application/json' };
+    if (path.startsWith('/v1/notifications/inbox')) headers['X-App-Role'] = 'CUSTOMER';
     if (body) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     const currentUser = getAuth().currentUser;
