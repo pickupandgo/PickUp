@@ -173,7 +173,7 @@ export class ChatService {
             bookingId,
             clientMessageId: dto.clientMessageId ?? null,
             senderUserId: principal.userId,
-            senderRole: principal.role,
+            senderRole: authorized.isCustomer ? 'CUSTOMER' : authorized.isDriver ? 'DRIVER' : 'ADMIN',
             text: dto.text,
             imageUrl: dto.imageUrl ?? null,
             status: 'SENT',

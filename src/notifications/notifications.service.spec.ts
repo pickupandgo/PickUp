@@ -8,6 +8,8 @@ jest.mock('firebase-admin/messaging', () => ({
   getMessaging: jest.fn(() => ({ send: mockFcmSend })),
 }));
 import { NotificationsService, type NotificationPayload } from './notifications.service';
+import { NotificationsController } from './notifications.controller';
+import type { Principal } from '../auth/principal';
 import type { PrismaService } from '../prisma/prisma.service';
 
 describe('NotificationsService', () => {
@@ -353,5 +355,34 @@ describe('NotificationsService', () => {
     );
     await service.sendNotification('user-b', 'DRIVER', 'NEW_CHAT_MESSAGE', {}, event);
     expect(send).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('Driver and Customer notification scopes', () => {
+  it('selects the app inbox only for a profile the signed-in user owns', async () => {
+    const service = { getInbox: jest.fn(), readInbox: jest.fn(), registerToken: jest.fn() };
+    const controller = new NotificationsController(service as unknown as NotificationsService);
+    const account: Principal = {
+      userId: 'one-user',
+      role: 'CUSTOMER',
+      customer: { id: 'customer-profile' },
+      driver: { id: 'driver-profile', approvalStatus: 'PENDING' },
+      session: { authenticatedAt: null, signInProvider: 'phone', phoneNumber: null },
+    };
+
+    await controller.inbox(account, {}, 'DRIVER');
+    await controller.inbox(account, {});
+    await controller.readInbox(account, 'driver-notice', 'DRIVER');
+    await controller.registerToken(account, { role: 'DRIVER', token: 'synthetic' });
+
+    expect(service.getInbox.mock.calls).toEqual([
+      ['one-user', 'DRIVER', undefined],
+      ['one-user', 'CUSTOMER', undefined],
+    ]);
+    expect(service.readInbox).toHaveBeenCalledWith('one-user', 'DRIVER', 'driver-notice');
+    expect(service.registerToken).toHaveBeenCalledTimes(1);
+    await expect(controller.inbox({ ...account, driver: null }, {}, 'DRIVER'))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(controller.inbox(account, {}, 'ADMIN')).rejects.toMatchObject({ status: 403 });
   });
 });

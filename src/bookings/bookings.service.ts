@@ -247,6 +247,13 @@ export class BookingsService {
       if (booking.status !== 'CREATED' && booking.status !== 'SEARCHING_DRIVER') {
         throw closed(booking);
       }
+      if (driver.customerId === booking.customerId) {
+        throw new AppError(
+          ErrorCode.DRIVER_NOT_ELIGIBLE,
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          'A driver cannot be assigned to their own booking',
+        );
+      }
       const eligibility = await this.onboarding.eligibilityIn(driver.id, tx);
       if (!eligibility.eligible) {
         throw new AppError(
@@ -667,7 +674,7 @@ export class BookingsService {
       },
     });
     const user = identity?.user;
-    if (!user || user.role !== 'CUSTOMER' || user.status !== 'ACTIVE' || !user.customer) {
+    if (!user || user.role === 'ADMIN' || user.status !== 'ACTIVE' || !user.customer) {
       throw new AppError(
         ErrorCode.CUSTOMER_NOT_FOUND,
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -678,22 +685,30 @@ export class BookingsService {
   }
 
   /** Resolves the verified engine subject to an account, without using stale eligibility state. */
-  private async findDriverBySubject(subject: string): Promise<{ id: string }> {
+  private async findDriverBySubject(
+    subject: string,
+  ): Promise<{ id: string; customerId: string | null }> {
     const identity = await this.prisma.authIdentity.findUnique({
       where: { provider_subject: { provider: this.config.auth.provider, subject } },
       select: {
-        user: { select: { role: true, driver: { select: { id: true } } } },
+        user: {
+          select: {
+            role: true,
+            driver: { select: { id: true } },
+            customer: { select: { id: true } },
+          },
+        },
       },
     });
     const driver = identity?.user.driver;
-    if (!identity || identity.user.role !== 'DRIVER' || !driver) {
+    if (!identity || identity.user.role === 'ADMIN' || !driver) {
       throw new AppError(
         ErrorCode.DRIVER_NOT_FOUND,
         HttpStatus.UNPROCESSABLE_ENTITY,
         'No driver account is registered for this subject',
       );
     }
-    return driver;
+    return { id: driver.id, customerId: identity.user.customer?.id ?? null };
   }
 
   private async requireLockedBooking(tx: Tx, bookingId: string): Promise<Booking> {

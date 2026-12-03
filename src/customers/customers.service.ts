@@ -78,7 +78,7 @@ export class CustomersService {
         throw new AppError(
           ErrorCode.ACCOUNT_ROLE_CONFLICT,
           HttpStatus.CONFLICT,
-          'This sign-in belongs to a driver or staff account and cannot be used to book',
+          'This sign-in cannot register a customer profile. Please contact support',
         );
       case 'DISABLED':
         throw new AppError(
@@ -117,7 +117,7 @@ export class CustomersService {
     principal: Principal,
     profile: UpdateCustomerProfileRequest,
   ): Promise<CustomerAccountResponse> {
-    if (principal.role !== 'CUSTOMER') throw forbidden('This action requires a customer account');
+    if (principal.role === 'ADMIN') throw forbidden('This action requires a customer account');
     const customerId = requireCustomer(principal).id;
     // Explicit allowlist: never spread client input into a database mutation.
     const data = {
@@ -130,7 +130,7 @@ export class CustomersService {
       const ownCustomer = {
         id: customerId,
         userId: principal.userId,
-        user: { role: 'CUSTOMER' as const, status: 'ACTIVE' as const },
+        user: { role: { not: 'ADMIN' as const }, status: 'ACTIVE' as const },
       };
       // Recheck ownership and account status in the write itself, as well as in AuthGuard.
       if (Object.keys(data).length) {

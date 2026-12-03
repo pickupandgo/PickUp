@@ -1150,7 +1150,7 @@ export class OnboardingService {
         user: { select: { role: true, driver: { select: { id: true } } } },
       },
     });
-    if (!identity || identity.user.role !== 'DRIVER' || !identity.user.driver) {
+    if (!identity || identity.user.role === 'ADMIN' || !identity.user.driver) {
       throw new AppError(ErrorCode.DRIVER_NOT_FOUND, HttpStatus.NOT_FOUND, 'Driver not found');
     }
     return {

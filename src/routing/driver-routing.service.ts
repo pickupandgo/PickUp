@@ -14,7 +14,7 @@ export class DriverRoutingService {
   ) {}
 
   async route(principal: Principal, input: RoadRouteRequest & { tripId: string }) {
-    if (principal.role !== 'DRIVER' || !principal.driver) throw forbidden();
+    if (principal.role === 'ADMIN' || !principal.driver) throw forbidden();
     const trip = await this.prisma.trip.findFirst({
       where: {
         id: input.tripId,

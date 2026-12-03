@@ -89,10 +89,10 @@ export class AuthGuard implements CanActivate {
     }
     const principal = await this.principals.resolve(identity);
 
-    if (policy === 'DRIVER' && !principal.driver) {
+    if (policy === 'DRIVER' && (principal.role === 'ADMIN' || !principal.driver)) {
       throw forbidden('This action requires a driver account');
     }
-    if (policy === 'CUSTOMER' && (principal.role !== 'CUSTOMER' || !principal.customer)) {
+    if (policy === 'CUSTOMER' && (principal.role === 'ADMIN' || !principal.customer)) {
       throw forbidden('This action requires a customer account');
     }
     if (policy === 'ADMIN' && principal.role !== 'ADMIN') {

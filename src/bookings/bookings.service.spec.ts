@@ -18,9 +18,10 @@ describe('BookingsService assignment authorization', () => {
       existing?: { id: string; driverId: string } | null;
       eligible?: boolean;
       category?: string | null;
+      ownsBooking?: boolean;
     } = {},
   ) {
-    const booking = { id: BOOKING_ID, status: 'SEARCHING_DRIVER', vehicleCategory: 'MINI_TRUCK' };
+    const booking = { id: BOOKING_ID, customerId: 'booking-customer', status: 'SEARCHING_DRIVER', vehicleCategory: 'MINI_TRUCK' };
     const tx = {
       // lockBooking then lockTripOfBooking; the raw SQL itself is not under test here.
       $queryRaw: jest
@@ -39,7 +40,9 @@ describe('BookingsService assignment authorization', () => {
       },
     };
     const prisma = {
-      authIdentity: { findUnique: jest.fn().mockResolvedValue(subjectIdentity()) },
+      authIdentity: { findUnique: jest.fn().mockResolvedValue(options.ownsBooking
+        ? { user: { ...subjectIdentity().user, role: 'CUSTOMER', customer: { id: booking.customerId } } }
+        : subjectIdentity()) },
       runInTransaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     };
     const onboarding = {
@@ -63,6 +66,15 @@ describe('BookingsService assignment authorization', () => {
     );
     return { service, tx, prisma, onboarding };
   }
+
+  it('refuses to assign the customer to their own booking through their driver profile', async () => {
+    const { service, tx, onboarding } = setup({ eligible: true, ownsBooking: true });
+    await expect(service.assignDriver(BOOKING_ID, 'firebase-driver')).rejects.toMatchObject({
+      code: ErrorCode.DRIVER_NOT_ELIGIBLE,
+    });
+    expect(onboarding.eligibilityIn).not.toHaveBeenCalled();
+    expect(tx.trip.create).not.toHaveBeenCalled();
+  });
 
   it('rejects a new assignment when the current backend compliance contract is ineligible', async () => {
     const { service, tx, onboarding } = setup({ eligible: false });

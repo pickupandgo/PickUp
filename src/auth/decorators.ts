@@ -39,7 +39,7 @@ export const SignedIn = () =>
 export const DriverOnly = () =>
   applyDecorators(SetMetadata(ACCESS_POLICY_KEY, 'DRIVER' satisfies AccessPolicy), ApiBearerAuth());
 
-/** Authenticated user with the CUSTOMER role and a customer profile. */
+/** Authenticated non-staff user with a customer profile. */
 export const CustomerOnly = () =>
   applyDecorators(
     SetMetadata(ACCESS_POLICY_KEY, 'CUSTOMER' satisfies AccessPolicy),

@@ -1,5 +1,6 @@
 import {
   Body,
+  Headers,
   Param,
   ParseUUIDPipe,
   Query,
@@ -33,8 +34,16 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Get('inbox')
-  async inbox(@CurrentPrincipal() principal: Principal, @Query() query: NotificationInboxQuery) {
-    return this.notificationsService.getInbox(principal.userId, principal.role, query.cursor);
+  async inbox(
+    @CurrentPrincipal() principal: Principal,
+    @Query() query: NotificationInboxQuery,
+    @Headers('x-app-role') role?: string,
+  ) {
+    return this.notificationsService.getInbox(
+      principal.userId,
+      this.inboxRole(principal, role),
+      query.cursor,
+    );
   }
 
   @Post('inbox/:id/read')
@@ -42,8 +51,9 @@ export class NotificationsController {
   async readInbox(
     @CurrentPrincipal() principal: Principal,
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Headers('x-app-role') role?: string,
   ) {
-    return this.notificationsService.readInbox(principal.userId, principal.role, id);
+    return this.notificationsService.readInbox(principal.userId, this.inboxRole(principal, role), id);
   }
 
   @Post('tokens')
@@ -52,13 +62,25 @@ export class NotificationsController {
     @CurrentPrincipal() principal: Principal,
     @Body() dto: RegisterDeviceTokenDto,
   ): Promise<DeviceTokenResponse> {
-    if (principal.role !== dto.role)
-      throw new AppError(
-        ErrorCode.FORBIDDEN,
-        HttpStatus.FORBIDDEN,
-        'Device role must match the signed-in account',
-      );
+    this.inboxRole(principal, dto.role);
     return this.notificationsService.registerToken(principal.userId, dto);
+  }
+
+  private inboxRole(principal: Principal, requested: string | undefined): Principal['role'] {
+    // Legacy clients use the account's original role. New clients select their app's inbox.
+    const role = requested ?? principal.role;
+    if (
+      (role === 'CUSTOMER' && principal.role !== 'ADMIN' && principal.customer) ||
+      (role === 'DRIVER' && principal.role !== 'ADMIN' && principal.driver) ||
+      (role === 'ADMIN' && principal.role === 'ADMIN')
+    ) {
+      return role;
+    }
+    throw new AppError(
+      ErrorCode.FORBIDDEN,
+      HttpStatus.FORBIDDEN,
+      'Requested notification role is unavailable for this account',
+    );
   }
 
   @Delete('tokens')

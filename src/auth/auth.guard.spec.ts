@@ -120,6 +120,19 @@ describe('AuthGuard', () => {
     });
   });
 
+  it.each(['CUSTOMER', 'DRIVER'] as const)('grants the %s policy from the profile of a shared account', async (policy) => {
+    (mockReflector.getAllAndOverride as jest.Mock).mockReturnValue(policy);
+    const { context } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
+    mockVerifier.verify.mockResolvedValueOnce({ subject: 'shared-account' });
+    mockPrincipals.resolve.mockResolvedValueOnce({
+      userId: 'shared-user',
+      role: policy === 'CUSTOMER' ? 'DRIVER' : 'CUSTOMER',
+      driver: { id: 'driver-profile', approvalStatus: 'PENDING' },
+      customer: { id: 'customer-profile' },
+    });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+
   describe('CUSTOMER policy', () => {
     beforeEach(() => {
       (mockReflector.getAllAndOverride as jest.Mock).mockReturnValue('CUSTOMER');

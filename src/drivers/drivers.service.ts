@@ -110,7 +110,7 @@ export class DriversService {
         throw new AppError(
           ErrorCode.ACCOUNT_ROLE_CONFLICT,
           HttpStatus.CONFLICT,
-          'This sign-in belongs to a customer or staff account and cannot be used as a driver',
+          'This sign-in cannot register a driver profile. Please contact support',
         );
       case 'DISABLED':
         throw new AppError(

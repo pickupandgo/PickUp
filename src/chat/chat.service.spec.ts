@@ -122,7 +122,10 @@ describe('ChatService', () => {
         updatedAt: now,
       });
 
-      const customerPrincipal = makePrincipal('cust-user-1', 'CUSTOMER');
+      const customerPrincipal = {
+        ...makePrincipal('cust-user-1', 'DRIVER'),
+        customer: { id: 'c-1' },
+      };
 
       const sent = await service.sendMessage('b-123', customerPrincipal, {
         text: 'Where are you?',
@@ -130,6 +133,9 @@ describe('ChatService', () => {
 
       expect(sent.text).toBe('Where are you?');
       expect(sent.senderRole).toBe('CUSTOMER');
+      expect(mockPrisma.chatMessage.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ senderRole: 'CUSTOMER' }),
+      });
       expect(mockNotifications.sendNotification).toHaveBeenCalledWith(
         'driver-user-1',
         'DRIVER',
