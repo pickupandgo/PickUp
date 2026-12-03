@@ -126,6 +126,7 @@ export function createNotificationRequest(
               Accept: 'application/json',
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
+              ...(path.startsWith('/v1/notifications/inbox') ? { 'X-App-Role': 'DRIVER' } : {}),
             },
             ...(body ? { body: JSON.stringify(body) } : {}),
             signal: controller.signal,

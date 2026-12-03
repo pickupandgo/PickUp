@@ -1,44 +1,132 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { notificationPreferences, type NotificationPreferences as Preferences } from '../../services/notifications/NotificationApi';
-import { colors, spacing, typography } from '../../theme';
+﻿import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
+import {
+  SettingsNote,
+  SettingsSection,
+  SettingsToggleRow,
+} from '../account/SettingsLayout';
+import { SecondaryButton } from '../atoms/SecondaryButton';
+import {
+  notificationPreferences,
+  type NotificationPreferences as Preferences,
+} from '../../services/notifications/NotificationApi';
+import { colors } from '../../theme';
 
-const labels: Record<keyof Preferences, string> = { tripRequests: 'Trip requests', tripUpdates: 'Trip updates',
-  walletPayments: 'Wallet and payments', verification: 'Verification', announcements: 'Account announcements', soundEnabled: 'Notification sounds' };
+const groups: ReadonlyArray<{
+  title: string;
+  options: ReadonlyArray<[keyof Preferences, string]>;
+}> = [
+  {
+    title: 'Trips',
+    options: [
+      ['tripRequests', 'Trip requests'],
+      ['tripUpdates', 'Trip updates'],
+    ],
+  },
+  {
+    title: 'Account and wallet',
+    options: [
+      ['walletPayments', 'Wallet and payments'],
+      ['verification', 'Document verification'],
+      ['announcements', 'Account announcements'],
+    ],
+  },
+  { title: 'Sound', options: [['soundEnabled', 'Notification sounds']] },
+];
+
 export function NotificationPreferences() {
-  const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<Preferences | null>(null);
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const mounted = useRef(false);
+  const saving = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    notificationPreferences().then(value => { if (active) setPrefs(value); }).catch(() => {
-      if (active) setError('Notification preferences are currently unavailable. Please try again later.');
-    });
-    return () => { active = false; };
-  }, [open]);
+    notificationPreferences()
+      .then(value => {
+        if (active) setPrefs(value);
+      })
+      .catch(() => {
+        if (active) setLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+
   const save = async (key: keyof Preferences, value: boolean) => {
-    if (busy) return;
-    setBusy(true); setError(null);
-    try { setPrefs(await notificationPreferences({ [key]: value })); }
-    catch { setError('Your change was not confirmed. Please retry.'); }
-    finally { setBusy(false); }
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setSaveError(false);
+    try {
+      const confirmed = await notificationPreferences({ [key]: value });
+      if (mounted.current) setPrefs(confirmed);
+    } catch {
+      if (mounted.current) setSaveError(true);
+    } finally {
+      saving.current = false;
+      if (mounted.current) setBusy(false);
+    }
   };
-  return <View>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.row} onPress={() => { setError(null); setOpen(value => !value); }}>
-      <Text style={styles.action}>Notification preferences</Text>
-    </Pressable>
-    {open && <>
-      <Text style={styles.body}>These controls affect optional push alerts. Important account and security notices remain enabled. All events remain in your inbox. Android notification settings control whether alerts can appear or make sounds.</Text>
-      {prefs && (Object.keys(labels) as (keyof Preferences)[]).map(key => <View style={styles.row} key={key}>
-        <Text style={styles.label}>{labels[key]}</Text><Switch accessibilityLabel={labels[key]} value={prefs[key]} disabled={busy}
-          onValueChange={value => { save(key, value).catch(() => {}); }} />
-      </View>)}
-      {error && <Text accessibilityRole="alert" style={styles.body}>{error}</Text>}
-    </>}
-  </View>;
+
+  if (loadError)
+    return (
+      <>
+        <SettingsNote error>
+          Could not load notification preferences.
+        </SettingsNote>
+        <SecondaryButton
+          label="Retry"
+          onPress={() => {
+            setLoadError(false);
+            setRetry(value => value + 1);
+          }}
+        />
+      </>
+    );
+
+  if (!prefs)
+    return (
+      <ActivityIndicator
+        color={colors.homeGreen}
+        accessibilityLabel="Loading notification preferences"
+      />
+    );
+
+  return (
+    <>
+      {groups.map(({ title, options }) => (
+        <SettingsSection key={title} title={title}>
+          {options.map(([key, label], index) => (
+            <SettingsToggleRow
+              key={key}
+              label={label}
+              value={prefs[key]}
+              disabled={busy}
+              last={index === options.length - 1}
+              onChange={value => void save(key, value)}
+            />
+          ))}
+        </SettingsSection>
+      ))}
+      {saveError && (
+        <SettingsNote error>Your change was not saved. Try again.</SettingsNote>
+      )}
+      <SettingsNote>
+        These switches control optional push alerts. Important account and
+        security notices still come through, and updates remain in your inbox.
+      </SettingsNote>
+    </>
+  );
 }
-const styles = StyleSheet.create({ row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  body: { ...typography.bodyMd, color: colors.onSurfaceMuted }, label: { ...typography.bodyMd, color: colors.onSurface, flex: 1 },
-  action: { ...typography.bodyMd, color: colors.startupBlue } });

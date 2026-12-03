@@ -40,6 +40,7 @@ export interface AccountMenuRowProps {
 }
 export function AccountMenuRow({ title, subtitle, value, icon, mint = false, last = false, onPress, testID }: AccountMenuRowProps) {
   return <Pressable onPress={onPress} disabled={!onPress} accessibilityRole="button" accessibilityLabel={title} testID={testID}
+    accessibilityState={{ disabled: !onPress }} accessibilityValue={value ? { text: value } : undefined}
     style={({ pressed }) => [styles.row, !last && styles.divider, pressed && styles.pressed]}>
     <View style={[styles.icon, mint && styles.iconMint]}>
       <Icon name={icon} size={21} color={mint ? colors.homeGreen : colors.navigationIcon} />

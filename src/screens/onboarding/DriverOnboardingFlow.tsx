@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { requestCameraPermission } from '../../services/cameraPermission';
 import Icon from '../../components/atoms/Icon';
 import { VehicleAvatar } from '../../components/atoms/VehicleAvatar';
 import {
@@ -296,6 +297,10 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
       if (operation.current) return;
       let temporaryUri: string | undefined;
       try {
+        if (camera && !(await requestCameraPermission()))
+          throw new Error(
+            'Camera access is unavailable. Allow camera access in Android settings or choose Gallery.',
+          );
         const options = {
           mediaType: 'photo' as const,
           quality: 0.9 as const,

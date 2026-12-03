@@ -1,6 +1,10 @@
 import React from 'react';
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => true,
+}));
 import Renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Linking, Text } from 'react-native';
 import { ActiveTripScreen } from '../src/screens/trip/ActiveTripScreen';
 import { NavigationScreen } from '../src/screens/trip/NavigationScreen';
 import { MultiStopJourneyScreen } from '../src/screens/trip/MultiStopJourneyScreen';
@@ -11,6 +15,7 @@ const mockTrip = {
   ...mockActiveTrip,
   engineStatus: 'DRIVER_ASSIGNED',
   paymentTripId: 'payment-trip',
+  vehicleCategory: 'TWO_WHEELER',
   currentStopIndex: 0,
 };
 const mockRetry = jest.fn();
@@ -39,7 +44,7 @@ jest.mock('../src/hooks/useTripRoute', () => ({
 }));
 jest.mock('../src/location', () => ({
   useDriverLocation: () => ({
-    currentLocation: { latitude: 26.2, longitude: 73.02, bearing: 30 },
+    currentLocation: { latitude: 26.2, longitude: 73.02, bearing: 30, accuracy: 10, timestamp: Date.now() },
     permissionState: 'granted',
     providerEnabled: true,
     error: null,
@@ -61,6 +66,8 @@ const render = async (Screen: any) => {
     navigate: jest.fn(),
     goBack: jest.fn(),
     popToTop: jest.fn(),
+    popTo: jest.fn(),
+    isFocused: () => true,
   };
   let view!: Renderer.ReactTestRenderer;
   await act(async () => {
@@ -89,7 +96,9 @@ test.each([
     );
     const map = view.root.findByType('DriverMap' as any);
     expect(map.props.viewportPadding.bottom).toBe(280);
-    expect(map.props.cameraScopeKey).toBe(mockTrip.id);
+    expect(map.props.cameraScopeKey).toBe(Screen === ActiveTripScreen
+      ? `${mockTrip.id}:${mockTrip.stops[0].id}`
+      : mockTrip.id);
     expect(map.props.showControls).toBe(true);
     expect(map.props.heading).toBe(30);
     expect(
@@ -126,4 +135,25 @@ test('Navigation exposes real Chat, disables unsupported Call, and retries routi
   expect(mockRetry).toHaveBeenCalledTimes(1);
   expect(view.root.findAllByType('DriverMap' as any)).toHaveLength(1);
   await act(async () => view.unmount());
+});
+
+test('Navigate changes the same Active Trip map and Back exits navigation in place', async () => {
+  const link = jest.spyOn(Linking, 'openURL');
+  const { view, navigation } = await render(ActiveTripScreen);
+  const map = () => view.root.findByType('DriverMap' as any);
+  const press = (label: string) =>
+    view.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
+  const initialMap = map();
+  await act(async () => press('Navigate'));
+  expect(map()).toBe(initialMap);
+  expect(map().props.navigationMode).toBe(true);
+  expect(map().props.vehicleCategory).toBe('TWO_WHEELER');
+  expect(view.root.findByType(TripMapSheet).props.footerOnly).toBe(true);
+  expect(link).not.toHaveBeenCalled();
+  await act(async () => press('Exit navigation'));
+  expect(map().props.navigationMode).toBe(false);
+  expect(navigation.navigate).not.toHaveBeenCalled();
+  expect(navigation.popTo).not.toHaveBeenCalled();
+  await act(async () => view.unmount());
+  link.mockRestore();
 });

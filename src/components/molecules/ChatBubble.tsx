@@ -5,6 +5,14 @@ import { colors, typography, spacing, borderRadius } from '../../theme';
 
 export type BubbleSender = 'driver' | 'other';
 
+const statusIcons = {
+  sending: 'schedule',
+  sent: 'done',
+  delivered: 'done_all',
+  read: 'done_all',
+  failed: 'error_outline',
+} as const;
+
 export interface ChatBubbleProps {
   readonly text: string;
   readonly timestamp: string;
@@ -33,22 +41,41 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
       ]}
       testID={testID}
       accessibilityRole="text"
-      accessibilityLabel={`${sender}: ${text}`}
+      accessibilityLabel={[
+        `${isDriver ? 'You' : 'Customer'}: ${text}`,
+        timestamp,
+        isDriver ? status : undefined,
+      ]
+        .filter(Boolean)
+        .join(', ')}
     >
-      <View style={[styles.bubble, isDriver ? styles.driverBubble : styles.otherBubble]}>
-        <Text style={[styles.text, isDriver ? styles.driverText : styles.otherText]}>
+      <View
+        style={[
+          styles.bubble,
+          isDriver ? styles.driverBubble : styles.otherBubble,
+        ]}
+      >
+        <Text
+          style={[styles.text, isDriver ? styles.driverText : styles.otherText]}
+        >
           {text}
         </Text>
-        <View style={styles.meta}>
-          <Text style={[styles.timestamp, isDriver ? styles.driverMeta : styles.otherMeta]}>
-            {timestamp}
-          </Text>
-          {isDriver && status ? (
-            <Text style={[styles.statusIcon, styles.driverMeta]}>
-              {status === 'read' ? 'done_all' : status === 'delivered' ? 'done_all' : status === 'sent' ? 'done' : status === 'failed' ? 'error' : 'schedule'}
-            </Text>
-          ) : null}
-        </View>
+        {(timestamp || (isDriver && status)) && (
+          <View style={styles.meta}>
+            {timestamp ? (
+              <Text style={styles.timestamp}>{timestamp}</Text>
+            ) : null}
+            {isDriver && status ? (
+              <Icon
+                name={statusIcons[status]}
+                size={14}
+                color={
+                  status === 'failed' ? colors.error : colors.onSurfaceMuted
+                }
+              />
+            ) : null}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -56,8 +83,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.containerPadding,
-    paddingVertical: spacing.unit,
+    width: '100%',
   },
   driverAlign: {
     alignItems: 'flex-end',
@@ -67,23 +93,27 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '80%',
-    padding: spacing.gutter,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: borderRadius.lg,
     gap: spacing.unit,
   },
   driverBubble: {
-    backgroundColor: colors.primary,
-    borderBottomRightRadius: borderRadius.default,
+    backgroundColor: colors.homeMint,
+    borderColor: colors.homeTree,
+    borderBottomRightRadius: 4,
   },
   otherBubble: {
-    backgroundColor: colors.surfaceContainer,
-    borderBottomLeftRadius: borderRadius.default,
+    backgroundColor: colors.surfaceContainerLowest,
+    borderColor: colors.outlineSubtle,
+    borderBottomLeftRadius: 4,
   },
   text: {
     ...typography.bodyMd,
   },
   driverText: {
-    color: colors.onPrimary,
+    color: colors.primary,
   },
   otherText: {
     color: colors.onSurface,
@@ -96,16 +126,8 @@ const styles = StyleSheet.create({
   },
   timestamp: {
     ...typography.labelSm,
-    fontSize: 10,
-  },
-  driverMeta: {
-    color: colors.onPrimaryContainer,
-  },
-  otherMeta: {
-    color: colors.outline,
-  },
-  statusIcon: {
-    fontSize: 12,
+    fontSize: 11,
+    color: colors.onSurfaceMuted,
   },
 });
 

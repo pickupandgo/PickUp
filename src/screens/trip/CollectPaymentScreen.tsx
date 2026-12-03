@@ -13,6 +13,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
+  Pressable,
   Share,
   useWindowDimensions,
 } from 'react-native';
@@ -25,7 +27,7 @@ import { StatusPill } from '../../components/atoms/StatusPill';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
 import { PaymentQrCode } from '../../components/molecules/PaymentQrCode';
-import { colors, typography, spacing, borderRadius } from '../../theme';
+import { colors, typography, spacing } from '../../theme';
 import { useI18n } from '../../i18n';
 import { getPaymentsApi } from '../../services/payments';
 import {
@@ -77,6 +79,11 @@ interface ActionError {
   readonly requiredFeePaise: number | null;
 }
 
+interface CashConfirmation {
+  readonly tripId: string;
+  readonly obligation: Obligation;
+}
+
 /** Server answers after which the trip itself must be re-read (paid elsewhere, closed, ...). */
 const STALE_TRIP_CODES: ReadonlySet<string> = new Set([
   'BOOKING_ALREADY_PAID',
@@ -110,6 +117,45 @@ const timeOf = (iso: string) =>
     minute: '2-digit',
   });
 
+function PaymentAction({
+  label,
+  icon,
+  onPress,
+  disabled,
+  loading,
+  primary = false,
+}: {
+  label: string;
+  icon?: string;
+  onPress: () => void;
+  disabled: boolean;
+  loading: boolean;
+  primary?: boolean;
+}) {
+  const color = primary ? colors.onPrimary : colors.primary;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, busy: loading }}
+      style={({ pressed }) => [
+        styles.action,
+        primary && styles.actionPrimary,
+        (pressed || (disabled && !loading)) && styles.actionMuted,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={color} />
+      ) : icon ? (
+        <Icon name={icon} size={19} color={color} />
+      ) : null}
+      <Text style={[styles.actionLabel, { color }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /**
  * Collect a pay-at-pickup or pay-at-delivery fare: record cash (the platform fee is debited
  * from the wallet) or show the customer a booking-linked Razorpay QR and wait for the server
@@ -126,6 +172,9 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
   const [screen, setScreen] = useState<ScreenState>({ kind: 'loading' });
   const [qr, setQr] = useState<ShownQr | null>(null);
   const [busy, setBusy] = useState<CollectionMethodDto | null>(null);
+  const [cashConfirmation, setCashConfirmation] =
+    useState<CashConfirmation | null>(null);
+  const collecting = useRef(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
   /** Wallet balance, to show a cash-fee shortfall before the driver takes cash. */
   const [balancePaise, setBalancePaise] = useState<number | null>(null);
@@ -201,6 +250,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
 
   const collect = useCallback(
     async (trip: DriverTripDto, method: CollectionMethodDto) => {
+      if (collecting.current) return;
       const api = getPaymentsApi();
       if (!api) {
         setScreen({ kind: 'unavailable' });
@@ -217,6 +267,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
       }
       const key = keys.current[method] ?? newIdempotencyKey();
       keys.current[method] = key;
+      collecting.current = true;
       setBusy(method);
       setActionError(null);
       try {
@@ -265,6 +316,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
           loadTrip().catch(() => undefined);
         }
       } finally {
+        collecting.current = false;
         if (mounted.current) {
           setBusy(null);
         }
@@ -362,38 +414,38 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
 
   const confirmCash = useCallback(
     (trip: DriverTripDto) => {
+      if (collecting.current) return;
       const owed = obligationOf(trip);
       if (!owed) {
         loadTrip().catch(() => undefined);
         return;
       }
-      const fee = owed.cashFeePaise ?? 0;
-      const short = cashShortfallPaise(owed.cashFeePaise, balancePaise);
-      const amountText = t('collect.confirmCashMsg', {
-        amount: money(owed.amountPaise),
-      });
-      const feeText =
-        fee > 0 ? ` ${t('collect.confirmCashFee', { fee: money(fee) })}` : '';
-      const shortText =
-        short !== null && balancePaise !== null
-          ? ` ${t('collect.walletShort', {
-              balance: money(balancePaise),
-              fee: money(fee),
-            })}`
-          : '';
-      const message = `${amountText}${feeText}${shortText}`;
-      Alert.alert(t('collect.confirmCashTitle'), message, [
-        { text: t('common.cancel'), style: 'cancel' },
-        {
-          text: t('collect.confirm'),
-          onPress: () => {
-            collect(trip, 'CASH').catch(() => undefined);
-          },
-        },
-      ]);
+      setCashConfirmation({ tripId: trip.tripId, obligation: owed });
     },
-    [collect, loadTrip, balancePaise, t],
+    [loadTrip],
   );
+
+  const cashTrip = screen.kind === 'trip' ? qr?.trip ?? screen.trip : null;
+  const liveObligation =
+    cashConfirmation && cashTrip ? obligationOf(cashTrip) : null;
+  const quotedObligation = cashConfirmation?.obligation;
+  const cashDue =
+    cashTrip &&
+    cashConfirmation?.tripId === cashTrip.tripId &&
+    liveObligation &&
+    quotedObligation &&
+    liveObligation.stage === quotedObligation.stage &&
+    liveObligation.stopSequence === quotedObligation.stopSequence &&
+    liveObligation.amountPaise === quotedObligation.amountPaise &&
+    liveObligation.cashFeePaise === quotedObligation.cashFeePaise
+      ? quotedObligation
+      : null;
+  useEffect(() => {
+    if (cashConfirmation && !cashDue) setCashConfirmation(null);
+  }, [cashConfirmation, cashDue]);
+  const cashFeeShortfall =
+    cashDue && cashShortfallPaise(cashDue.cashFeePaise, balancePaise);
+  const closeCashConfirmation = () => setCashConfirmation(null);
 
   const shareLink = useCallback(
     (shown: ShownQr) => {
@@ -456,31 +508,50 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
     }
     if (screen.kind === 'paid') {
       const { collection } = screen;
+      const cash = collection.method === 'CASH';
+      const cashFee = cash ? collection.platformFeePaise ?? 0 : 0;
       return (
-        <View style={styles.card}>
-          <View style={styles.paidIcon}>
-            <Icon name="check_circle" size={48} color={colors.success} />
+        <>
+          <View style={styles.card}>
+            <View style={styles.paidHeader}>
+              <View style={styles.paidIcon}>
+                <Icon name="check" size={24} color={colors.homeGreen} />
+              </View>
+              <View style={styles.paidCopy}>
+                <Text style={styles.paidTitle} accessibilityLiveRegion="polite">
+                  {t('collect.paidTitle')}
+                </Text>
+                <Text style={styles.walletNote}>
+                  {t(cash ? 'collect.paidCash' : 'collect.paidOnline')}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.amountLarge}>
+              {money(collection.amountPaise)}
+            </Text>
+            {cashFee > 0 && (
+              <>
+                <View style={styles.divider} />
+                <View style={styles.row}>
+                  <Text style={styles.confirmRowLabel}>
+                    {t('collect.platformFee')}
+                  </Text>
+                  <Text style={styles.rowValue}>{money(cashFee)}</Text>
+                </View>
+                <Text style={styles.walletNote}>
+                  {t('collect.walletFeeDeducted')}
+                </Text>
+              </>
+            )}
           </View>
-          <Text style={styles.paidTitle} accessibilityLiveRegion="polite">
-            {t('collect.paidTitle')}
-          </Text>
-          <Text style={[styles.amountLarge, styles.textCenter]}>
-            {money(collection.amountPaise)}
-          </Text>
-          <Text style={[styles.note, styles.textCenter]}>
-            {collection.method === 'CASH'
-              ? collection.platformFeePaise
-                ? t('collect.paidCashFee', {
-                    fee: money(collection.platformFeePaise),
-                  })
-                : t('collect.paidCash')
-              : t('collect.paidOnline')}
-          </Text>
-          <PrimaryButton
+          <PaymentAction
+            primary
             label={t('collect.done')}
+            disabled={false}
+            loading={false}
             onPress={() => navigation.goBack()}
           />
-        </View>
+        </>
       );
     }
 
@@ -509,13 +580,22 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
                 : t('collect.fare')}
             </Text>
             {trip.payment.collectionStage ? (
-              <StatusPill label={stageLabel} variant="info" />
+              <StatusPill
+                label={stageLabel}
+                variant="success"
+                style={styles.stage}
+              />
             ) : null}
           </View>
           <Text style={styles.amountLarge}>
             {money(owed ? owed.amountPaise : trip.payment.farePaise)}
           </Text>
-          <Text style={styles.reference}>
+          <Text
+            style={styles.reference}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            selectable
+          >
             {t('collect.booking', { ref: trip.externalRef })}
           </Text>
           <View style={styles.divider} />
@@ -634,40 +714,41 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
                 <Text style={styles.waitingText}>{t('collect.waiting')}</Text>
               </View>
             ) : (
-              <PrimaryButton
+              <PaymentAction
                 label={t('collect.qr')}
+                icon="qr_code"
                 onPress={() => {
                   collect(trip, 'ONLINE_QR').catch(() => undefined);
                 }}
                 loading={busy === 'ONLINE_QR'}
                 disabled={busy !== null}
+                primary
               />
             )}
-            <SecondaryButton
+            <PaymentAction
               label={
                 availability.kind === 'processing'
                   ? t('collect.switchToCash')
                   : t('collect.cash')
               }
               onPress={() => confirmCash(trip)}
+              icon="payments"
               disabled={busy !== null}
+              loading={busy === 'CASH'}
             />
-            {busy === 'CASH' ? (
-              <ActivityIndicator
-                color={colors.primary}
-                accessibilityLabel={t('collect.pleaseWait')}
-              />
-            ) : null}
-            {/* The cash fee due, against the wallet balance, before the driver takes cash */}
             {cashFee > 0 ? (
-              <Text style={styles.noteCenter}>
-                {balancePaise !== null
-                  ? t('collect.cashFeeDue', {
-                      fee: money(cashFee),
+              <View style={styles.walletNotice}>
+                <Text style={styles.walletNote}>
+                  {t('collect.cashFeeNote', { fee: money(cashFee) })}
+                </Text>
+                {balancePaise !== null ? (
+                  <Text style={[styles.walletNote, styles.walletBalance]}>
+                    {t('collect.walletBalance', {
                       balance: money(balancePaise),
-                    })
-                  : t('collect.cashFeeNote', { fee: money(cashFee) })}
-              </Text>
+                    })}
+                  </Text>
+                ) : null}
+              </View>
             ) : null}
             {shortfall !== null && balancePaise !== null ? (
               <>
@@ -727,13 +808,102 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
         title={t('collect.title')}
         onBackPress={() => navigation.goBack()}
         showDivider
+        titleAlign="left"
       />
       <ScrollView
+        style={styles.body}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         {renderBody()}
       </ScrollView>
+      {cashDue && cashTrip && (
+        <Modal
+          transparent
+          animationType="fade"
+          onRequestClose={closeCashConfirmation}
+        >
+          <SafeAreaView style={styles.confirmOverlay}>
+            <View accessibilityViewIsModal style={styles.confirmDialog}>
+              <ScrollView
+                bounces={false}
+                style={styles.confirmScroll}
+                contentContainerStyle={styles.confirmContent}
+              >
+                <View style={styles.confirmHeader}>
+                  <View style={styles.confirmIcon}>
+                    <Icon name="payments" size={20} color={colors.homeGreen} />
+                  </View>
+                  <Text style={styles.confirmTitle} accessibilityRole="header">
+                    {t('collect.confirmCashTitle')}
+                  </Text>
+                </View>
+                <View style={styles.confirmSummary}>
+                  <View style={styles.row}>
+                    <Text style={styles.confirmRowLabel}>
+                      {t('collect.cash')}
+                    </Text>
+                    <Text style={styles.confirmAmount}>
+                      {money(cashDue.amountPaise)}
+                    </Text>
+                  </View>
+                  {cashDue.cashFeePaise !== null &&
+                    cashDue.cashFeePaise > 0 && (
+                      <>
+                        <View style={styles.divider} />
+                        <View style={styles.row}>
+                          <Text style={styles.confirmRowLabel}>
+                            {t('collect.walletDeduction')}
+                          </Text>
+                          <Text style={styles.rowValue}>
+                            {money(cashDue.cashFeePaise)}
+                          </Text>
+                        </View>
+                      </>
+                    )}
+                </View>
+                {cashDue.cashFeePaise !== null && cashDue.cashFeePaise > 0 && (
+                  <Text style={styles.walletNote}>
+                    {t('collect.confirmWalletFee')}
+                  </Text>
+                )}
+                {cashFeeShortfall !== null &&
+                  balancePaise !== null &&
+                  cashDue.cashFeePaise !== null && (
+                    <Text style={styles.note}>
+                      {t('collect.walletShort', {
+                        balance: money(balancePaise),
+                        fee: money(cashDue.cashFeePaise),
+                      })}
+                    </Text>
+                  )}
+                <View style={styles.confirmActions}>
+                  <View style={styles.confirmCancel}>
+                    <PaymentAction
+                      label={t('common.cancel')}
+                      onPress={closeCashConfirmation}
+                      disabled={busy !== null}
+                      loading={false}
+                    />
+                  </View>
+                  <View style={styles.confirmSubmit}>
+                    <PaymentAction
+                      label={t('collect.confirmCash')}
+                      onPress={() => {
+                        closeCashConfirmation();
+                        collect(cashTrip, 'CASH').catch(() => undefined);
+                      }}
+                      disabled={busy !== null}
+                      loading={false}
+                      primary
+                    />
+                  </View>
+                </View>
+              </ScrollView>
+            </View>
+          </SafeAreaView>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 };
@@ -741,12 +911,13 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
+  body: { backgroundColor: colors.background },
   content: {
     padding: spacing.containerPadding,
     paddingBottom: spacing.xxl,
-    gap: spacing.containerPadding,
+    gap: 14,
   },
   center: {
     paddingVertical: spacing.xxl,
@@ -755,22 +926,28 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surfaceContainerLowest,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.xl,
+    borderColor: colors.homeBorder,
+    borderRadius: 14,
     padding: spacing.containerPadding,
-    gap: spacing.gutter,
+    gap: 10,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
   },
+  stage: { backgroundColor: colors.homeMint },
   label: {
-    ...typography.labelCaps,
+    ...typography.bodyMd,
     color: colors.onSurfaceVariant,
   },
   amountLarge: {
     ...typography.displaySm,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '600',
     color: colors.primary,
   },
   reference: {
@@ -778,8 +955,8 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
   },
   divider: {
-    height: 1,
-    backgroundColor: colors.outlineVariant,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.homeBorder,
   },
   row: {
     flexDirection: 'row',
@@ -801,6 +978,85 @@ const styles = StyleSheet.create({
   actions: {
     gap: spacing.gutter,
   },
+  action: {
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+  },
+  actionPrimary: { backgroundColor: '#087A51', borderColor: '#087A51' },
+  actionMuted: { opacity: 0.58 },
+  actionLabel: {
+    ...typography.bodyMd,
+    fontWeight: '600',
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  walletNotice: {
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: 10,
+    padding: spacing.gutter,
+    gap: 4,
+  },
+  walletNote: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  walletBalance: { fontWeight: '600' },
+  confirmOverlay: {
+    flex: 1,
+    padding: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(3, 7, 29, 0.42)',
+  },
+  confirmDialog: {
+    width: '100%',
+    maxWidth: 380,
+    maxHeight: '100%',
+    flexShrink: 1,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  confirmContent: { padding: 18, gap: 14 },
+  confirmScroll: { flexGrow: 0, flexShrink: 1 },
+  confirmHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  confirmIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.homeMint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmTitle: {
+    ...typography.headlineSm,
+    color: colors.primary,
+    flexShrink: 1,
+  },
+  confirmSummary: {
+    padding: 12,
+    gap: 10,
+    backgroundColor: colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: colors.homeBorder,
+    borderRadius: 12,
+  },
+  confirmRowLabel: {
+    ...typography.bodyMd,
+    color: colors.primary,
+    flexShrink: 1,
+    marginRight: 8,
+  },
+  confirmAmount: { ...typography.headlineSm, color: colors.primary },
+  confirmActions: { flexDirection: 'row', gap: 10 },
+  confirmCancel: { flex: 2 },
+  confirmSubmit: { flex: 3 },
   errorBlock: {
     gap: spacing.xs,
   },
@@ -831,16 +1087,19 @@ const styles = StyleSheet.create({
     ...typography.bodyMd,
     color: colors.onSurfaceVariant,
   },
+  paidHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  paidCopy: { flex: 1, minWidth: 0, gap: 4 },
   paidIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.homeMint,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   paidTitle: {
-    ...typography.headlineMd,
-    color: colors.onSurface,
-    textAlign: 'center',
-  },
-  textCenter: {
-    textAlign: 'center',
+    ...typography.headlineSm,
+    color: colors.primary,
   },
 });
 

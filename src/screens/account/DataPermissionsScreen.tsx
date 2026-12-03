@@ -1,36 +1,106 @@
-import React, { useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+﻿import React, { useState } from 'react';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import Icon from '../../components/atoms/Icon';
-import { AppHeader } from '../../components/molecules/AppHeader';
-import { PrimaryButton } from '../../components/atoms/PrimaryButton';
-import { borderRadius, colors, spacing, typography } from '../../theme';
-import type { AccountScreenProps } from '../../types/navigation';
+import {
+  SettingsNote,
+  SettingsPage,
+  SettingsSection,
+} from '../../components/account/SettingsLayout';
+import { SettingsRow } from '../../components/molecules/SettingsRow';
+import { colors, typography } from '../../theme';
+import type {
+  AccountScreenProps,
+  RootScreenProps,
+} from '../../types/navigation';
 
 const permissions = [
-  { title: 'Location', icon: 'location_on', text: 'Location supports nearby trips, navigation and trip tracking. Review the access granted to this app in Android settings.' },
-  { title: 'Camera and document uploads', icon: 'photo_camera', text: 'Taking or selecting a document image uses the existing document upload and verification flow. Camera and photo permissions appear in Android settings when applicable.' },
-  { title: 'Notifications and device data', icon: 'notifications', text: 'Notifications support trip and account updates. Push registration uses a device notification token. Notification access can be managed in Android settings.' },
+  {
+    title: 'Location',
+    icon: 'location_on',
+    text: 'Used for nearby trip requests, navigation and live tracking.',
+  },
+  {
+    title: 'Camera and document uploads',
+    icon: 'photo_camera',
+    text: 'Used to capture verification documents and delivery photos.',
+  },
+  {
+    title: 'Notifications',
+    icon: 'notifications_none',
+    text: 'Used for trip requests, trip updates and account alerts.',
+  },
 ];
-export function DataPermissionsScreen({ navigation }: AccountScreenProps<'DataPermissions'>) {
-  const [error, setError] = useState<string | null>(null);
-  return <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
-    <AppHeader title="Data and Permissions" onBackPress={() => navigation.goBack()} />
-    <ScrollView contentContainerStyle={styles.content}>
-      {permissions.map(item => <View key={item.title} style={styles.card}>
-        <Icon name={item.icon} size={22} color={colors.navigationIcon} />
-        <Text style={styles.title}>{item.title}</Text><Text style={styles.body}>{item.text}</Text>
-      </View>)}
-      <Text style={styles.body}>These are app permission controls. See the Privacy Policy for the published rules on data use, retention and rights.</Text>
-      <PrimaryButton label="Open Android app settings" onPress={() => {
-        setError(null); Linking.openSettings().catch(() => setError('Could not open app settings. Open Settings on your device and select MultipleRide Partner.'));
-      }} />
-      {error ? <Text accessibilityRole="alert" style={styles.body}>{error}</Text> : null}
-    </ScrollView>
-  </SafeAreaView>;
+
+export function DataPermissionsScreen({
+  navigation,
+}: AccountScreenProps<'DataPermissions'> | RootScreenProps<'DataPermissions'>) {
+  const [error, setError] = useState(false);
+  return (
+    <SettingsPage title="Data and permissions" onBack={navigation.goBack}>
+      <SettingsSection title="How Partner uses permissions">
+        {permissions.map(({ title, icon, text }, index) => (
+          <View
+            key={title}
+            style={[
+              styles.row,
+              index < permissions.length - 1 && styles.divider,
+            ]}
+          >
+            <View style={styles.icon}>
+              <Icon name={icon} size={20} color={colors.homeGreen} />
+            </View>
+            <View style={styles.copy}>
+              <Text style={styles.title}>{title}</Text>
+              <SettingsNote>{text}</SettingsNote>
+            </View>
+          </View>
+        ))}
+      </SettingsSection>
+      <SettingsSection title="Manage device access">
+        <SettingsRow
+          compact
+          last
+          label={
+            Platform.OS === 'android'
+              ? 'Open Android app settings'
+              : 'Open app settings'
+          }
+          iconName="settings"
+          onPress={() => {
+            setError(false);
+            Linking.openSettings().catch(() => setError(true));
+          }}
+        />
+      </SettingsSection>
+      {error && (
+        <SettingsNote error>
+          Could not open app settings. Open Settings on your device and select
+          MultipleRide Partner.
+        </SettingsNote>
+      )}
+    </SettingsPage>
+  );
 }
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.surface }, content: { padding: spacing.containerPadding, gap: spacing.containerPadding, width: '100%', maxWidth: 720, alignSelf: 'center', paddingBottom: spacing.xl },
-  card: { padding: spacing.containerPadding, gap: spacing.xs, borderRadius: borderRadius.xl, backgroundColor: colors.surfaceContainerLowest, borderWidth: 1, borderColor: colors.outlineSubtle },
-  title: { ...typography.headlineSm, color: colors.onSurface }, body: { ...typography.bodyMd, color: colors.onSurfaceMuted },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  divider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.homeBorder,
+  },
+  icon: {
+    height: 34,
+    width: 34,
+    borderRadius: 9,
+    backgroundColor: colors.homeMint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  copy: { flex: 1, minWidth: 0, gap: 4 },
+  title: { ...typography.bodyMd, fontWeight: '500', color: colors.primary },
 });

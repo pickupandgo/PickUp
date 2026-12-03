@@ -6,6 +6,8 @@ import { IncomingTripOffer } from '../src/components/trips/IncomingTripOffer';
 import type { TripOffer } from '../src/types/trip';
 
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
+jest.mock('../src/map', () => ({ DriverMap: 'DriverMap' }));
+jest.mock('../src/components/molecules/HomeArtwork', () => ({ HomeBrandMark: 'HomeBrandMark' }));
 let mockDimensions = { width: 390, height: 844, scale: 1, fontScale: 1 };
 jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(jest.requireActual('react-native')),
   Pressable: { value: 'Pressable' }, useWindowDimensions: { value: () => mockDimensions } }));
@@ -35,11 +37,11 @@ beforeEach(() => {
 afterEach(async () => { if (view) await act(() => view.unmount()); jest.restoreAllMocks(); jest.useRealTimers(); });
 test('renders two truthful distances, real cargo, expiry and unavailable Partner amount', async () => {
   await act(() => { view = Renderer.create(<TripOfferSheet offer={offer} now={100000} onAccept={jest.fn()} onDecline={jest.fn()} />); });
-  expect(text()).toContain('30s remaining'); expect(text()).toContain('Not supplied');
+  expect(text()).toContain('00:30'); expect(text()).toContain('Not supplied');
   expect(text()).not.toContain('99999'); expect(text()).not.toContain('999 km');
-  expect(text()).toContain('Pickup road distance unavailable'); expect(text()).toContain('Delivery road distance unavailable');
+  expect(text()).toContain('Pickup road distance unavailable'); expect(text()).toContain('Delivery road distance');
   expect(text()).not.toContain('Straight-line'); expect(text()).toContain('10 kg');
-  for (const label of ['Accept', 'Decline']) {
+  for (const label of ['Accept trip', 'Decline']) {
     const button = view.root.findAllByType(Pressable).find(node => node.findAllByType(Text).some(child => child.props.children === label))!;
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(48);
   }
@@ -47,11 +49,35 @@ test('renders two truthful distances, real cargo, expiry and unavailable Partner
 test('collapsed request stays accessible and expiry/busy disable both actions', async () => {
   const collapse = jest.fn();
   await act(() => { view = Renderer.create(<TripOfferSheet offer={offer} now={100000} collapsed onCollapse={collapse} onAccept={jest.fn()} onDecline={jest.fn()} />); });
-  expect(text()).toContain('NEW TRIP REQUEST'); expect(text()).not.toContain('Not supplied');
+  expect(text()).toContain('New trip'); expect(text()).not.toContain('Partner offer amount');
   await act(() => view.root.findByType(Pressable).props.onPress()); expect(collapse).toHaveBeenCalled();
   await act(() => view.update(<TripOfferSheet offer={offer} now={140000} onAccept={jest.fn()} onDecline={jest.fn()} />));
   const actions = view.root.findAllByType(Pressable).filter(node => node.props.accessibilityState?.disabled === true);
   expect(actions).toHaveLength(2);
+});
+
+test('shows server customer fare in paise and all real stop markers without fabricated road geometry', async () => {
+  await act(() => { view = Renderer.create(<TripOfferSheet offer={{ ...offer, customerFarePaise: 29590 }} now={100000}
+    mapHeight={220} onAccept={jest.fn()} onDecline={jest.fn()} />); });
+  expect(text()).toContain('Customer fare'); expect(text()).toContain('₹295.90');
+  expect(text()).not.toContain('99999');
+  const map = view.root.findByType('DriverMap' as any);
+  expect(map.props.routeData.stops.map((stop: any) => stop.coordinate)).toEqual([
+    { latitude: 26.29, longitude: 73.02 }, { latitude: 26.3, longitude: 73.03 },
+  ]);
+  expect(map.props.routeData.polylinePoints).toEqual([]);
+  expect(map.props.currentLocation).toBeUndefined();
+});
+
+test('countdown keeps the same baseline across polling and disables actions at the real deadline', async () => {
+  const render = (now: number) => <TripOfferSheet offer={{ ...offer }} now={now} onAccept={jest.fn()} onDecline={jest.fn()} />;
+  await act(() => { view = Renderer.create(render(100000)); });
+  await act(() => view.update(render(115000)));
+  expect(view.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityValue.now).toBe(50);
+  expect(text()).toContain('00:15');
+  await act(() => view.update(render(130000)));
+  expect(view.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityValue.now).toBe(0);
+  expect(view.root.findAllByType(Pressable).filter(node => node.props.accessibilityState?.disabled)).toHaveLength(2);
 });
 test('new offer does not navigate; only explicit confirmed Accept opens ActiveTrip once', async () => {
   const onHeight = jest.fn();
@@ -86,7 +112,8 @@ test.each([[320, 640, 1], [390, 844, 2], [800, 1280, 1], [844, 390, 1.5]])(
     const host = view.root.find(node => node.props.pointerEvents === 'box-none');
     const style = StyleSheet.flatten(host.props.style);
     expect(style.bottom).toBeGreaterThanOrEqual(56);
-    expect(style.maxHeight).toBeLessThan(height - 56);
+    expect(style.maxHeight).toBeLessThanOrEqual(height - 56);
+    expect(view.root.findByType(TripOfferSheet).props.mapHeight).toBeLessThanOrEqual(style.maxHeight * 0.32);
     host.props.onLayout({ nativeEvent: { layout: { height: 240 } } });
     expect(onHeight).toHaveBeenLastCalledWith(240);
   },

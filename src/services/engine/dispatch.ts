@@ -282,6 +282,7 @@ export function parseEngineTrip(value: unknown): EngineTrip {
 
 /** What an engine action answered: the trip as it is now, and whether this request changed it. */
 export interface EngineActionResult {
+  readonly paymentSync?: 'DELIVERED' | 'PENDING' | 'REFUSED' | 'NONE';
   readonly trip: EngineTrip;
   /** False when the step had already been done (a repeat changes nothing). */
   readonly changed: boolean;
@@ -297,9 +298,12 @@ function parseActionResult(value: unknown): EngineActionResult {
     json.completion === 'COMPLETED' || json.completion === 'PENDING'
       ? json.completion
       : undefined;
+  if (json.paymentSync !== undefined && !['DELIVERED', 'PENDING', 'REFUSED', 'NONE'].includes(String(json.paymentSync))) invalid('payment synchronization status');
   return {
     trip: parseEngineTrip(json.trip),
     changed: json.changed === true,
+    paymentSync: ['DELIVERED', 'PENDING', 'REFUSED', 'NONE'].includes(String(json.paymentSync))
+      ? json.paymentSync as EngineActionResult['paymentSync'] : undefined,
     completion,
     waitingFor:
       completion === undefined
@@ -516,6 +520,13 @@ export const verifyPickupOtp = (tripId: string, otp: string) =>
 
 /** POST /trips/:id/start: only after a verified pickup. */
 export const startTrip = (tripId: string) => tripAction(tripId, 'start');
+
+/** Server authorizes controlled test pairs; the app never receives an internal key. */
+export const cancelTrip = (tripId: string, reason: string, testOnly = false) => {
+  const trimmed = reason.trim();
+  if (trimmed.length < 3 || trimmed.length > 200) throw new RangeError('Enter a cancellation reason (3-200 characters).');
+  return tripAction(tripId, testOnly ? 'test-cancel' : 'cancel', { reason: trimmed });
+};
 
 /** POST /trips/:id/stop/arrive: at the current drop, or a retry of a failed delivery there. */
 export const arriveAtStop = async (tripId: string, stopId: string) =>

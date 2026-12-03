@@ -31,9 +31,9 @@ export type HomeStackParamList = {
   TripCompleted: { readonly tripId: string; readonly notificationTrip?: ActiveTrip };
   /** Pickup / delivery payment. `tripId` is the payments backend's trip id (not the engine's). */
   CollectPayment: { readonly tripId: string };
-  CancellationReason: { readonly tripId: string };
-  CancellationProcessing: { readonly tripId: string; readonly reason: string };
-  CancellationResult: { readonly tripId: string; readonly success: boolean };
+  CancellationReason: { readonly tripId: string; readonly testOnly?: boolean };
+  CancellationProcessing: { readonly tripId: string; readonly reason: string; readonly testOnly?: boolean };
+  CancellationResult: { readonly tripId: string; readonly success: boolean; readonly message?: string; readonly syncPending?: boolean };
   ActiveTripChat: ChatRouteParams;
   TripOffer: { readonly offer: TripOffer; readonly driverId: string };
 };
@@ -116,10 +116,14 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   Support: undefined;
   Privacy: undefined;
+  LegalInformation: AccountStackParamList['LegalInformation'];
+  DataPermissions: AccountStackParamList['DataPermissions'];
+  HelpSupport: AccountStackParamList['HelpSupport'];
   Auth: NavigatorScreenParams<AuthStackParamList>;
   Onboarding: NavigatorScreenParams<AuthStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
   Notifications: { readonly notificationId?: string } | undefined;
+  NotificationSettings: undefined;
   TripChat: ChatRouteParams;
 };
 

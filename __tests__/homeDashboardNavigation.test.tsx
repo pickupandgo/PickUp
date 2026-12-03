@@ -4,6 +4,7 @@ import { DriverHomeScreen } from '../src/screens/home/DriverHomeScreen';
 import { EarningsCard } from '../src/components/molecules/EarningsCard';
 import { WalletCard } from '../src/components/molecules/WalletCard';
 import { CurrentVehicleCard } from '../src/components/molecules/CurrentVehicleCard';
+import { CollectPaymentBanner } from '../src/components/molecules/CollectPaymentBanner';
 import { StyleSheet, Text } from 'react-native';
 import { mockActiveTrip } from '../src/data/mockData';
 import type { TripResource } from '../src/services/trip/TripController';
@@ -12,6 +13,7 @@ import { EngineApiError } from '../src/services/engine/engineClient';
 
 
 let mockRecovery: TripResource = { sessionUid: 'fixture-driver', trip: null, status: 'ready', error: null };
+let mockCollections: Array<{ tripId: string; externalRef: string }> = [];
 const mockDispatch = jest.fn((_config: unknown) => ({ resume: jest.fn() }));
 const mockAvailability = jest.fn(async (_id: string, _available: boolean) => {});
 const mockNativePermission = jest.fn(async () => 'granted');
@@ -36,6 +38,7 @@ jest.mock('../src/location/LocationService', () => ({ LocationService: {
 jest.mock('../src/services/tracking/TrackingService', () => ({ TrackingService: { getInstance: () => ({ setOnline: mockTrackingOnline, getOnline: () => mockOnline, subscribeOnline: (listener: () => void) => { mockOnlineListeners.add(listener); return () => { mockOnlineListeners.delete(listener); }; } }) } }));
 afterEach(() => {
   mockRecovery = { sessionUid: 'fixture-driver', trip: null, status: 'ready', error: null };
+  mockCollections = [];
   mockDispatch.mockClear();
 });
 
@@ -56,7 +59,7 @@ jest.mock('../src/hooks/useActiveTrip', () => ({ useActiveTrip: () => mockRecove
 jest.mock('../src/hooks/useIncomingDriverDispatch', () => ({ useIncomingDriverDispatch: (config: unknown) => mockDispatch(config) }));
 jest.mock('../src/hooks/useConnectionHealth', () => ({ useConnectionHealth: () => 'CONNECTED' }));
 jest.mock('../src/services/trip/incomingOfferRuntime', () => { const state = { error: null }; return { incomingOffers: { subscribe: () => () => {}, getSnapshot: () => state, refresh: jest.fn() } }; });
-jest.mock('../src/hooks/useCollectableTrips', () => ({ useCollectableTrips: () => [] }));
+jest.mock('../src/hooks/useCollectableTrips', () => ({ useCollectableTrips: () => mockCollections }));
 jest.mock('../src/hooks/useHomeDashboard', () => ({ useHomeDashboard: () => ({
   vehicle: { data: null, loading: false, error: null }, today: { data: null, loading: false, error: 'unavailable' },
   wallet: { data: null, loading: false, error: 'unavailable' }, refresh: jest.fn(async () => {}),
@@ -85,16 +88,23 @@ test('home actions navigate to the existing earnings, recharge and vehicle regis
 });
 
 test('a recovered active trip is resumable without Go Live and cannot start offer polling', async () => {
-  mockRecovery = { ...mockRecovery, trip: mockActiveTrip };
+  mockRecovery = { ...mockRecovery, trip: { ...mockActiveTrip, paymentTripId: 'current-payment', externalRef: 'ENG-current' } };
+  const olderPayment = { tripId: 'older-payment', externalRef: 'ENG-older' };
+  mockCollections = [{ tripId: 'current-payment', externalRef: 'ENG-current' }, olderPayment];
   const navigation = { navigate: jest.fn(), getParent: jest.fn() };
   let view!: Renderer.ReactTestRenderer;
   await act(() => { view = Renderer.create(<DriverHomeScreen navigation={navigation as any} />); });
   const resume = view.root.findAll(node => node.props.accessibilityRole === 'button' &&
     node.findAll(child => child.type === Text && child.props.children === 'home.openTrip').length > 0)[0];
   expect(resume).toBeDefined();
+  expect(view.root.findAllByProps({ testID: 'home-availability-toggle' })).toHaveLength(0);
+  expect(view.root.findByType(CollectPaymentBanner).props.trips).toEqual([olderPayment]);
   await act(() => resume.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('ActiveTrip', { tripId: mockActiveTrip.id });
   expect(mockDispatch).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  const help = view.root.findAll(node => node.props.accessibilityLabel === 'Help & support' && typeof node.props.onPress === 'function')[0];
+  await act(() => help.props.onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('Support');
   await act(() => view.unmount());
 });
 test.each([[320, 1, 'row'], [390, 1, 'row'], [800, 1, 'row'], [390, 1.5, 'row']])(

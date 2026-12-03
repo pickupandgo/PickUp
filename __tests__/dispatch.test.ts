@@ -400,7 +400,7 @@ describe('engine trip -> app trip', () => {
     expect(offer.expiresAt).toBe(Date.parse('2026-10-02T08:00:30.000Z'));
     expect(offer.dropStops.map(d => d.address)).toEqual(['Ratanada', 'Paota']);
     expect(offer.partnerAmount).toBeUndefined();
-    expect(offer.distanceKind).toBe('approximate');
+    expect(offer.distanceKind).toBe('straight_line');
   });
 
   it('does not invent an offer expiry, Partner earnings or category', () => {

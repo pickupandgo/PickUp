@@ -14,39 +14,52 @@ export function TripMapSheet({
   children,
   footer,
   onHeightChange,
+  footerOnly = false,
 }: {
-  title: string;
+  title?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   onHeightChange: (height: number) => void;
+  /** The navigation view keeps only the summary and current action. */
+  footerOnly?: boolean;
 }) {
   const { height } = useWindowDimensions();
   const [expanded, setExpanded] = useState(true);
   return (
     <SafeAreaView
       edges={['bottom']}
-      style={[styles.sheet, { maxHeight: height * 0.55 }]}
+      style={[
+        styles.sheet,
+        !title && styles.compactSheet,
+        { maxHeight: height * 0.55 },
+      ]}
       onLayout={event => onHeightChange(event.nativeEvent.layout.height)}
     >
-      <Pressable
-        style={styles.header}
-        accessibilityRole="button"
-        accessibilityLabel={expanded ? 'Show more map' : 'Show trip details'}
-        accessibilityState={{ expanded }}
-        onPress={() => setExpanded(value => !value)}
-      >
-        <View style={styles.handle} />
-        <View style={styles.titleRow}>
-          <Text style={styles.title} numberOfLines={1}>
-            {title}
-          </Text>
-          <Text style={styles.toggle}>{expanded ? 'More map' : 'Details'}</Text>
-        </View>
-      </Pressable>
-      {expanded ? (
+      {!footerOnly && (
+        <Pressable
+          style={styles.header}
+          accessibilityRole="button"
+          accessibilityLabel={expanded ? 'Show more map' : 'Show trip details'}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(value => !value)}
+        >
+          <View style={styles.handle} />
+          {title ? (
+            <View style={styles.titleRow}>
+              <Text style={styles.title} numberOfLines={1}>
+                {title}
+              </Text>
+              <Text style={styles.toggle}>
+                {expanded ? 'More map' : 'Details'}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      )}
+      {!footerOnly && expanded ? (
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={styles.body}
+          contentContainerStyle={[styles.body, !title && styles.compactBody]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator
           nestedScrollEnabled
@@ -76,6 +89,11 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 12,
   },
+  compactSheet: {
+    backgroundColor: colors.surfaceContainerLowest,
+    borderColor: colors.homeBorder,
+  },
+  compactBody: { gap: 4, paddingBottom: 6 },
   handle: {
     width: 36,
     height: 4,

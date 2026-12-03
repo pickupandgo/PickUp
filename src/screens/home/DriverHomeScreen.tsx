@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect, useSyncExternalStore } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, RefreshControl, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, typography, spacing, borderRadius, shadows } from '../../theme';
+import { colors, typography, spacing } from '../../theme';
 import { EarningsCard } from '../../components/molecules/EarningsCard';
 import { WalletCard } from '../../components/molecules/WalletCard';
 import Icon from '../../components/atoms/Icon';
@@ -40,100 +40,145 @@ export interface DriverHomeScreenProps {
 
 interface TimelineRowProps {
   readonly stop: TripStop;
-  readonly subLabel: string;
+  readonly dropNumber: number;
   readonly isLast: boolean;
 }
 
-const TimelineRow: React.FC<TimelineRowProps> = ({ stop, subLabel, isLast }) => {
+const TimelineRow: React.FC<TimelineRowProps> = ({
+  stop,
+  dropNumber,
+  isLast,
+}) => {
+  const { t } = useI18n();
   const isCompleted = stop.status === 'completed';
   const isCurrent = stop.status === 'current';
+  const failureLabel =
+    stop.engineStatus === 'CANCELLED'
+      ? 'common.cancelled'
+      : stop.engineStatus === 'UNDELIVERED'
+      ? 'trip.undeliveredStatus'
+      : stop.engineStatus === 'DELIVERY_FAILED'
+      ? 'trip.deliveryFailureStatus'
+      : null;
+  const markerColor = failureLabel
+    ? colors.error
+    : isCompleted
+    ? colors.homeGreen
+    : isCurrent
+    ? colors.onPrimary
+    : colors.onSurfaceVariant;
 
   return (
-    <View style={[styles.tlRow, !isLast && styles.tlRowSpacing]}>
+    <View style={styles.tlRow}>
       <View style={styles.tlDotCol}>
-        {isCurrent ? (
-          <View style={styles.tlDotCurrentRing}>
-            <View style={styles.tlDotCurrent} />
-          </View>
-        ) : isCompleted ? (
-          <View style={styles.tlDotDone} />
-        ) : (
-          <View style={styles.tlDotPending} />
-        )}
-      </View>
-      <View style={styles.tlTextCol}>
-        <Text style={[styles.tlSubLabel, isCurrent && styles.tlSubLabelCurrent]}>{subLabel}</Text>
-        <Text
+        <View
           style={[
-            styles.tlName,
-            isCurrent && styles.tlNameCurrent,
-            isCompleted && styles.tlNameDone,
+            styles.tlMarker,
+            isCurrent && styles.tlMarkerCurrent,
+            isCompleted && styles.tlMarkerDone,
+            failureLabel && styles.tlMarkerFailed,
           ]}
-          numberOfLines={1}
+        >
+          {failureLabel || isCompleted || stop.type === 'pickup' ? (
+            <Icon
+              name={
+                failureLabel ? 'outlined_flag' : isCompleted ? 'check' : 'place'
+              }
+              color={markerColor}
+              size={16}
+            />
+          ) : (
+            <Text
+              style={[styles.tlNumber, isCurrent && styles.tlNumberCurrent]}
+            >
+              {dropNumber}
+            </Text>
+          )}
+        </View>
+        {!isLast && <View style={styles.timelineLine} />}
+      </View>
+      <View style={[styles.tlTextCol, !isLast && styles.tlRowSpacing]}>
+        <Text
+          style={[styles.tlName, isCurrent && styles.tlNameCurrent]}
+          numberOfLines={2}
         >
           {stop.label}
         </Text>
+        {failureLabel && (
+          <Text style={styles.tlFailure}>{t(failureLabel)}</Text>
+        )}
       </View>
     </View>
   );
 };
 
-const ActiveTripHero: React.FC<{ trip: ActiveTrip; onOpen: () => void }> = ({ trip, onOpen }) => {
+const ActiveTripHero: React.FC<{ trip: ActiveTrip; onOpen: () => void }> = ({
+  trip,
+  onOpen,
+}) => {
   const { t } = useI18n();
   const stops = trip.stops;
-  const currentStop = stops[trip.currentStopIndex] ?? stops.find((s) => s.status === 'current') ?? stops[0];
-  const totalDrops = stops.filter((s) => s.type !== 'pickup').length;
+  const currentStop =
+    stops[trip.currentStopIndex] ??
+    stops.find(s => s.status === 'current') ??
+    stops[0];
+  const pickup = stops.find(stop => stop.type === 'pickup');
+  const drops = stops.filter(stop => stop.type !== 'pickup');
+  const drop =
+    currentStop && currentStop.type !== 'pickup' ? currentStop : drops[0];
+  const preview = [pickup, drop].filter((stop): stop is TripStop => !!stop);
 
   const distanceKm = currentStop?.distanceKm ?? trip.totalDistanceKm;
   const etaMinutes = currentStop?.etaMinutes;
-
-  let dropCounter = 0;
+  const title =
+    trip.engineStatus === 'DELIVERED'
+      ? t('home.allStopsFinished')
+      : currentStop?.label ?? t('trip.currentStopStatus');
 
   return (
     <View style={styles.heroCard}>
       <View style={styles.heroHeader}>
-        <View style={styles.heroHeaderLeft}>
-          <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeText}>{t('home.activeTrip')}</Text>
-          </View>
-          <Text style={styles.heroTitle} numberOfLines={1}>
-            {currentStop?.label ?? 'Current Stop'}
-          </Text>
-          <Text style={styles.heroSubtitle}>
+        <View style={styles.availabilityStatus}>
+          <View style={[styles.statusDot, styles.statusDotOnline]} />
+          <Text style={styles.statusLabel}>{t('home.onTrip')}</Text>
+        </View>
+        {distanceKm != null || etaMinutes != null ? (
+          <Text style={styles.heroDistance}>
             {distanceKm != null ? `${distanceKm} km` : ''}
-            {etaMinutes != null ? `${distanceKm != null ? ' · ' : ''}${etaMinutes} min away` : ''}
+            {etaMinutes != null
+              ? `${distanceKm != null ? ' · ' : ''}${etaMinutes} min away`
+              : ''}
           </Text>
-        </View>
-        <View style={styles.earningBox}>
-          <Text style={styles.earningAmount}>
-            {fareText(trip.payablePaise)}
-          </Text>
-          <Text style={styles.earningLabel}>Customer fare</Text>
-        </View>
+        ) : null}
       </View>
-
-      <View style={styles.timeline}>
-        <View style={styles.timelineLine} />
-        {stops.map((stop, index) => {
-          const isPickup = stop.type === 'pickup';
-          if (!isPickup) dropCounter += 1;
-          const subLabel = isPickup
-            ? 'Pickup'
-            : stop.status === 'current'
-              ? `Drop ${dropCounter} of ${totalDrops}`
-              : `Drop ${dropCounter}`;
-          return (
+      <Text style={styles.heroTitle} numberOfLines={2}>
+        {title}
+      </Text>
+      {preview.length > 0 && (
+        <View>
+          {preview.map((stop, index) => (
             <TimelineRow
               key={stop.id}
               stop={stop}
-              subLabel={subLabel}
-              isLast={index === stops.length - 1}
+              dropNumber={stop.sequence ?? drops.indexOf(stop) + 1}
+              isLast={index === preview.length - 1}
             />
-          );
-        })}
+          ))}
+        </View>
+      )}
+      <View style={styles.fareRow}>
+        <Text style={styles.earningLabel}>{t('home.customerFare')}</Text>
+        <Text style={styles.earningAmount}>{fareText(trip.payablePaise)}</Text>
       </View>
-
-      <Pressable style={styles.openTripBtn} onPress={onOpen} accessibilityRole="button">
+      <Pressable
+        style={({ pressed }) => [
+          styles.openTripBtn,
+          pressed && styles.buttonPressed,
+        ]}
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.openTrip')}
+      >
         <Text style={styles.openTripText}>{t('home.openTrip')}</Text>
         <Icon name="arrow_forward" size={16} color={colors.onPrimary} />
       </Pressable>
@@ -150,6 +195,12 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
   const activeTrip = recovery.trip;
   const dashboard = useHomeDashboard(`${activeTrip?.id ?? ''}:${activeTrip?.status ?? ''}`);
   const collectable = useCollectableTrips();
+  const otherCollections = activeTrip
+    ? collectable.filter(payment =>
+      payment.tripId !== activeTrip.paymentTripId &&
+      (!activeTrip.externalRef || payment.externalRef !== activeTrip.externalRef),
+    )
+    : collectable;
   const tracking = TrackingService.getInstance();
   const online = useSyncExternalStore(tracking.subscribeOnline, tracking.getOnline);
   const connectionHealth = useConnectionHealth();
@@ -248,7 +299,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
   const resumeDispatch = () => { void incomingOffers.refresh(); };
 
   const statusLabel = availabilityBusy ? 'Updating...' : !activeTrip && !availabilityConfirmed ? 'Unconfirmed' :
-    mode === 'active_trip' ? 'On a trip' : mode === 'searching' ? "You're online" : "You're offline";
+    mode === 'searching' ? "You're online" : "You're offline";
   const canToggle = mode !== 'active_trip' && recovery.status === 'ready' && !availabilityBusy;
 
   return (
@@ -272,8 +323,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
           onRefresh={() => { dashboard.refresh().catch(() => undefined); }} />}>
         <View style={styles.content}>
           {online && connectionHealth !== 'CONNECTED' ? <Text style={styles.heroSubtitle} accessibilityLiveRegion="polite">{connectionHealth === 'STALE' ? 'Location connection stale' : connectionHealth === 'RECONNECTING' ? 'Reconnecting' : 'Waiting for location connection'}</Text> : null}
-          {/* Payment the driver can collect right now (payments backend) */}
-          <CollectPaymentBanner trips={collectable} onPress={handleCollect} />
+          <CollectPaymentBanner trips={otherCollections} onPress={handleCollect} />
 
           {availabilityError || dispatchError ? (
             <Pressable accessibilityRole="button" disabled={availabilityBusy} onPress={() => {
@@ -296,31 +346,32 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             </Pressable>
           ) : null}
 
-          <View>
-            <View style={styles.availabilityRow}>
-              <View style={styles.availabilityStatus}>
-                <View style={[styles.statusDot, mode !== 'offline' && styles.statusDotOnline]} />
-                <Text style={styles.statusLabel} accessibilityLiveRegion="polite">{statusLabel}</Text>
-              </View>
-              <View style={styles.availabilityDivider} />
-              <Pressable testID="home-availability-toggle" accessibilityRole="button"
-                accessibilityLabel={isLive ? 'Go offline' : 'Go online'}
-                accessibilityState={{ disabled: !canToggle, busy: availabilityBusy }}
-                onPress={canToggle ? () => handleToggleLive(!isLive) : undefined}
-                disabled={!canToggle}
-                style={({ pressed }) => [styles.onlineButton, !canToggle && styles.buttonDisabled, pressed && styles.buttonPressed]}>
-                <Icon name="power_settings_new" size={17} color={colors.onPrimary} />
-                <Text style={styles.onlineButtonText}>{availabilityBusy ? 'Updating...' : mode === 'active_trip' ? 'On trip' : isLive ? 'Go offline' : 'Go online'}</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.availabilityCaption}>
-              {mode === 'active_trip' ? 'Your active delivery is ready to resume.' : mode === 'searching' ? t('home.availableNearby') : 'Go online to receive trip requests.'}
-            </Text>
-          </View>
-
-          {mode === 'active_trip' && activeTrip ? (
+          {activeTrip ? (
             <ActiveTripHero trip={activeTrip} onOpen={handleOpenTrip} />
-          ) : recovery.status !== 'ready' ? <TripLoadNotice /> : null}
+          ) : (
+            <View>
+              <View style={styles.availabilityRow}>
+                <View style={styles.availabilityStatus}>
+                  <View style={[styles.statusDot, mode !== 'offline' && styles.statusDotOnline]} />
+                  <Text style={styles.statusLabel} accessibilityLiveRegion="polite">{statusLabel}</Text>
+                </View>
+                <View style={styles.availabilityDivider} />
+                <Pressable testID="home-availability-toggle" accessibilityRole="button"
+                  accessibilityLabel={isLive ? 'Go offline' : 'Go online'}
+                  accessibilityState={{ disabled: !canToggle, busy: availabilityBusy }}
+                  onPress={canToggle ? () => handleToggleLive(!isLive) : undefined}
+                  disabled={!canToggle}
+                  style={({ pressed }) => [styles.onlineButton, !canToggle && styles.buttonDisabled, pressed && styles.buttonPressed]}>
+                  <Icon name="power_settings_new" size={17} color={colors.onPrimary} />
+                  <Text style={styles.onlineButtonText}>{availabilityBusy ? 'Updating...' : isLive ? 'Go offline' : 'Go online'}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.availabilityCaption}>
+                {mode === 'searching' ? t('home.availableNearby') : 'Go online to receive trip requests.'}
+              </Text>
+            </View>
+          )}
+          {!activeTrip && recovery.status !== 'ready' && <TripLoadNotice />}
           {!activeTrip && <HomeDeliveryArtwork />}
 
           {/* Vehicle */}
@@ -341,7 +392,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             />
             <WalletCard compact
               label="Wallet balance"
-              rechargeLabel="Recharge +"
+              rechargeLabel={activeTrip ? 'Recharge' : 'Recharge +'}
               balance={dashboard.wallet.data?.balance ?? null}
               currency={dashboard.wallet.data?.currency ?? '₹'}
               minimumBalance={dashboard.wallet.data?.minimumBalance ?? null}
@@ -353,7 +404,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
 
           <Pressable onPress={() => navigation.navigate('Support')} accessibilityRole="button"
             accessibilityLabel="Help & support" style={({ pressed }) => [styles.supportRow, pressed && styles.buttonPressed]}>
-            <Icon name="headset_mic" size={20} color={colors.onSurfaceMuted} />
+            <Icon name="headset_mic" size={20} color={colors.primary} />
             <Text style={styles.supportLabel}>Help & support</Text>
             <Icon name="chevron_right" size={20} color={colors.onSurfaceMuted} />
           </Pressable>
@@ -407,44 +458,28 @@ const styles = StyleSheet.create({
   buttonPressed: { opacity: 0.75 },
   availabilityCaption: { fontSize: 11, lineHeight: 16, color: colors.homeMuted, marginTop: 5 },
   dashboardRow: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  supportRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.homeBorder, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10 },
+  supportRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.homeBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
   supportLabel: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.primary },
-  // Active trip hero
   heroCard: {
     backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.xl,
-    padding: spacing.lg,
+    borderRadius: 14,
+    padding: spacing.containerPadding,
+    gap: spacing.gutter,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    ...shadows.md,
+    borderColor: colors.homeBorder,
   },
   heroHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.lg,
-    gap: spacing.sm,
-  },
-  heroHeaderLeft: {
-    flex: 1,
-  },
-  heroBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(3,7,29,0.05)',
-    borderRadius: borderRadius.full,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    marginBottom: spacing.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(3,7,29,0.10)',
-  },
-  heroBadgeText: {
-    ...typography.labelCaps,
-    fontSize: 10,
-    color: colors.primary,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    paddingBottom: spacing.gutter,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.homeBorder,
   },
   heroTitle: {
-    ...typography.displaySm,
+    ...typography.headlineMd,
     color: colors.primary,
   },
   heroSubtitle: {
@@ -452,120 +487,78 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
     marginTop: 2,
   },
-  earningBox: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.gutter,
-    paddingVertical: spacing.xs,
+  heroDistance: {
+    ...typography.labelSm,
+    color: colors.onSurfaceVariant,
+  },
+  fareRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    paddingTop: spacing.gutter,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.homeBorder,
   },
   earningAmount: {
     ...typography.headlineSm,
     color: colors.primary,
   },
   earningLabel: {
-    ...typography.labelCaps,
-    fontSize: 10,
+    ...typography.bodyMd,
     color: colors.onSurfaceVariant,
   },
-  // Timeline
-  timeline: {
-    position: 'relative',
-    paddingLeft: spacing.xs,
-    marginBottom: spacing.lg,
-  },
   timelineLine: {
-    position: 'absolute',
-    left: 13,
-    top: 6,
-    bottom: 6,
-    width: 2,
-    backgroundColor: colors.surfaceVariant,
+    flex: 1,
+    width: 1,
+    marginVertical: 3,
+    backgroundColor: colors.outlineVariant,
   },
   tlRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
     gap: spacing.gutter,
-    position: 'relative',
-    zIndex: 1,
   },
-  tlRowSpacing: {
-    marginBottom: spacing.gutter,
-  },
+  tlRowSpacing: { paddingBottom: spacing.xs },
   tlDotCol: {
-    width: 18,
+    width: 24,
     alignItems: 'center',
-    paddingTop: 2,
   },
-  tlDotDone: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: colors.primary,
-    borderWidth: 3,
-    borderColor: colors.surfaceContainerLowest,
-  },
-  tlDotCurrentRing: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(3,7,29,0.20)',
+  tlMarker: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tlDotCurrent: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.primary,
-  },
-  tlDotPending: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: colors.outline,
-    backgroundColor: colors.surfaceContainerLowest,
-  },
-  tlTextCol: {
-    flex: 1,
-  },
-  tlSubLabel: {
-    ...typography.labelSm,
-    color: colors.onSurfaceVariant,
-  },
-  tlSubLabelCurrent: {
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  tlName: {
-    ...typography.bodyMd,
-    color: colors.onSurface,
-  },
-  tlNameCurrent: {
-    ...typography.headlineSm,
-    color: colors.onSurface,
-  },
-  tlNameDone: {
-    textDecorationLine: 'line-through',
-    opacity: 0.6,
-  },
+  tlMarkerCurrent: { backgroundColor: colors.primary },
+  tlMarkerDone: { backgroundColor: colors.homeMint },
+  tlMarkerFailed: { backgroundColor: colors.historyCancelledSurface },
+  tlNumber: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  tlNumberCurrent: { color: colors.onPrimary },
+  tlTextCol: { flex: 1, paddingTop: 2 },
+  tlName: { ...typography.bodyMd, color: colors.primary },
+  tlNameCurrent: { fontWeight: '600' },
+  tlFailure: { ...typography.labelSm, color: colors.error },
   openTripBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.primary,
-    borderRadius: borderRadius.full,
-    paddingVertical: spacing.sm,
+    minHeight: 44,
+    backgroundColor: '#087A51',
+    borderRadius: 10,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: spacing.xs,
   },
   openTripText: {
-    ...typography.labelSm,
+    ...typography.bodyMd,
     color: colors.onPrimary,
     fontWeight: '600',
-    letterSpacing: 1,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.primary, opacity: 0.4 },
   modalContent: { flex: 1, justifyContent: 'flex-end' },

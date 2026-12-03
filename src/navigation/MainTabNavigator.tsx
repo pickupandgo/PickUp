@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { NotificationBanner } from '../components/notifications/NotificationRuntime';
 import Icon from '../components/atoms/Icon';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { MainTabParamList } from '../types/navigation';
 import { colors, typography } from '../theme';
@@ -18,6 +19,12 @@ import { incomingOffers } from '../services/trip/incomingOfferRuntime';
 import { TripController } from '../services/trip/TripController';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
+
+const TRIP_SCREENS_WITHOUT_TABS = new Set([
+  'ActiveTrip', 'ActiveTripChat', 'CollectPayment', 'DeliveryProofCamera',
+  'DeliveryProofPreview', 'TripCompleted', 'CancellationReason', 'CancellationProcessing',
+  'CancellationResult',
+]);
 
 const TAB_ICONS: Record<keyof MainTabParamList, string> = {
   HomeTab: 'home',
@@ -74,7 +81,11 @@ export const MainTabNavigator: React.FC = () => {
         sceneStyle: { paddingBottom: offerHeight },
       })}
     >
-      <Tab.Screen name="HomeTab" component={HomeStack} />
+      <Tab.Screen name="HomeTab" component={HomeStack} options={({ route }) =>
+        TRIP_SCREENS_WITHOUT_TABS.has(getFocusedRouteNameFromRoute(route) ?? '')
+          ? { tabBarStyle: styles.hiddenTabBar }
+          : {}
+      } />
       <Tab.Screen name="TripsTab" component={TripsStack} />
       <Tab.Screen name="EarningsTab" component={EarningsStack} />
       <Tab.Screen name="WalletTab" component={WalletStack} />
@@ -105,6 +116,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0,
   },
   tabItem: { paddingTop: 4, paddingBottom: 2 },
+  hiddenTabBar: { display: 'none' },
   labelWrap: { alignItems: 'center', gap: 3 },
   indicator: { width: 17, height: 3, borderRadius: 2, backgroundColor: colors.homeTabIndicator },
   indicatorHidden: { opacity: 0 },

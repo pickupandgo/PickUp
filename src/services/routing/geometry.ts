@@ -54,6 +54,24 @@ export function pointToPolylineDistance(point: Coordinate, polyline: Coordinate[
   return minDistance;
 }
 
+/** Direction of the nearby road segment, useful before GPS has a reliable moving bearing. */
+export function nearbyRouteBearing(point: Coordinate, polyline: readonly Coordinate[]): number | undefined {
+  let nearest = 45;
+  let bearing: number | undefined;
+  for (let i = 1; i < polyline.length; i++) {
+    const from = polyline[i - 1];
+    const to = polyline[i];
+    if (from.latitude === to.latitude && from.longitude === to.longitude) continue;
+    const distance = pointToSegmentDistance(point, from, to);
+    if (!Number.isFinite(distance) || distance >= nearest) continue;
+    nearest = distance;
+    const east = (to.longitude - from.longitude) * Math.cos(point.latitude * Math.PI / 180);
+    const north = to.latitude - from.latitude;
+    bearing = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+  }
+  return bearing;
+}
+
 export function getRouteBounds(points: Coordinate[]): RouteBounds | null {
   if (!points || points.length === 0) return null;
   let minLat = points[0].latitude;

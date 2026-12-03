@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, FlatList, Pressable, TextInput, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, typography, spacing, borderRadius, shadows } from '../../theme';
+import { colors, typography, spacing, borderRadius } from '../../theme';
 import { cancellationReasons, cancellationLabels } from '../../data/mockData';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
@@ -22,17 +22,21 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
   route,
   testID,
 }) => {
-  const { tripId } = route.params;
+  const { tripId, testOnly = false } = route.params;
   const [selectedReason, setSelectedReason] = useState<string | null>(null);
   const [otherDetails, setOtherDetails] = useState('');
 
+  const reason = (selectedReason === 'other' ? otherDetails : cancellationReasons.find(item => item.id === selectedReason)?.label ?? '').trim();
+  const validReason = reason.length >= 3 && reason.length <= 200;
+
   const handleConfirm = useCallback(() => {
-    if (!selectedReason) return;
+    if (!validReason) return;
     navigation.navigate('CancellationProcessing', {
       tripId,
-      reason: selectedReason,
+      reason,
+      testOnly,
     });
-  }, [navigation, tripId, selectedReason]);
+  }, [navigation, tripId, reason, testOnly, validReason]);
 
   const renderItem = ({ item }: { item: { readonly id: string; readonly label: string } }) => {
     const isSelected = item.id === selectedReason;
@@ -56,7 +60,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
       <AppHeader
-        title={cancellationLabels.title}
+        title={testOnly ? 'Test cancel trip' : cancellationLabels.title}
         onBackPress={() => navigation.goBack()}
         showBackButton
       />
@@ -79,14 +83,16 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
             value={otherDetails}
             onChangeText={setOtherDetails}
             multiline
+            maxLength={200}
+            accessibilityLabel="Cancellation details"
             numberOfLines={3}
           />
         ) : null}
 
         <PrimaryButton
-          label={cancellationLabels.confirmLabel}
+          label={testOnly ? 'CONFIRM TEST CANCELLATION' : cancellationLabels.confirmLabel}
           onPress={handleConfirm}
-          disabled={!selectedReason}
+          disabled={!validReason}
           style={styles.confirmButton}
         />
       </View>

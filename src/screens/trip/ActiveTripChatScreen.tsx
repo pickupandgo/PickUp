@@ -1,23 +1,43 @@
-import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Platform, ActivityIndicator, KeyboardAvoidingView, FlatList } from 'react-native';
+import React, {
+  useState,
+  useCallback,
+  useRef,
+  useMemo,
+  useEffect,
+} from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  TextInput,
+  Platform,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  FlatList,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius } from '../../theme';
 import { chatLabels } from '../../data/mockData';
+import Icon from '../../components/atoms/Icon';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { ChatBubble } from '../../components/molecules/ChatBubble';
 import type { ChatMessage } from '../../types/chat';
 import type { ChatRouteParams } from '../../types/navigation';
 import { useActiveTrip } from '../../hooks/useActiveTrip';
 import { useChat } from '../../hooks/useChat';
-import { chatUuid, type ChatConversation } from '../../services/chat/ChatService';
+import {
+  chatUuid,
+  type ChatConversation,
+} from '../../services/chat/ChatService';
 
 /**
  * ActiveTripChatScreen
  * Customer conversation for the authenticated driver's confirmed assignment.
  */
 export interface ActiveTripChatScreenProps {
-  readonly navigation: {goBack(): void};
-  readonly route: {params: ChatRouteParams};
+  readonly navigation: { goBack(): void };
+  readonly route: { params: ChatRouteParams };
   readonly testID?: string;
 }
 
@@ -27,18 +47,41 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
   testID,
 }) => {
   const trip = useActiveTrip(route.params.tripId);
-  const paymentTripId = route.params.paymentTripId ?? (trip?.id === route.params.tripId ? trip?.paymentTripId : undefined);
+  const paymentTripId =
+    route.params.paymentTripId ??
+    (trip?.id === route.params.tripId ? trip?.paymentTripId : undefined);
   const conversation = useMemo<ChatConversation | undefined>(() => {
-    if (route.params.bookingId && chatUuid.test(route.params.bookingId)) return {kind: 'BOOKING', id: route.params.bookingId};
-    if (paymentTripId && chatUuid.test(paymentTripId)) return {kind: 'TRIP', id: paymentTripId};
+    if (route.params.bookingId && chatUuid.test(route.params.bookingId))
+      return { kind: 'BOOKING', id: route.params.bookingId };
+    if (paymentTripId && chatUuid.test(paymentTripId))
+      return { kind: 'TRIP', id: paymentTripId };
     return undefined;
   }, [route.params.bookingId, paymentTripId]);
-  const matchesTrip = trip && ((route.params.tripId && trip.id === route.params.tripId) || (paymentTripId && trip.paymentTripId === paymentTripId));
-  const ended = !!matchesTrip && [trip?.status, trip?.engineStatus].some(value => ['COMPLETED','CANCELLED'].includes(String(value).toUpperCase()));
-  const {messages, isLoading, error, closed, ready, sendMessage, retryMessage, fetchMessages} = useChat(conversation, ended);
+  const matchesTrip =
+    trip &&
+    ((route.params.tripId && trip.id === route.params.tripId) ||
+      (paymentTripId && trip.paymentTripId === paymentTripId));
+  const ended =
+    !!matchesTrip &&
+    [trip?.status, trip?.engineStatus].some(value =>
+      ['COMPLETED', 'CANCELLED'].includes(String(value).toUpperCase()),
+    );
+  const {
+    messages,
+    isLoading,
+    error,
+    closed,
+    ready,
+    sendMessage,
+    retryMessage,
+    fetchMessages,
+  } = useChat(conversation, ended);
   const [inputText, setInputText] = useState('');
+  const canSend = ready && inputText.trim().length > 0;
   const flatListRef = useRef<FlatList>(null);
-  useEffect(() => { setInputText(''); }, [conversation?.kind, conversation?.id, closed]);
+  useEffect(() => {
+    setInputText('');
+  }, [conversation?.kind, conversation?.id, closed]);
 
   const handleSend = useCallback(() => {
     if (!ready || !inputText.trim()) return;
@@ -50,13 +93,40 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     return (
       <View>
-      <ChatBubble
-        text={item.text ?? ''}
-        timestamp={Number.isFinite(Date.parse(item.timestamp)) ? new Date(item.timestamp).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}
-        sender={item.sender === 'driver' ? 'driver' : 'other'}
-        status={item.status === 'error' ? 'failed' : item.status}
-      />
-      {item.status === 'error' && <Pressable accessibilityRole="button" accessibilityLabel="Retry message" disabled={!ready} onPress={() => { retryMessage(item).catch(() => undefined); }}><Text style={styles.notice}>Send not confirmed — tap to retry</Text></Pressable>}
+        <ChatBubble
+          text={item.text ?? ''}
+          timestamp={
+            Number.isFinite(Date.parse(item.timestamp))
+              ? new Date(item.timestamp).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : ''
+          }
+          sender={item.sender === 'driver' ? 'driver' : 'other'}
+          status={item.status === 'error' ? 'failed' : item.status}
+        />
+        {item.status === 'error' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry message"
+            accessibilityState={{ disabled: !ready }}
+            disabled={!ready}
+            onPress={() => {
+              retryMessage(item).catch(() => undefined);
+            }}
+            style={styles.messageRetry}
+          >
+            <Icon
+              name="refresh"
+              size={16}
+              color={ready ? colors.error : colors.outline}
+            />
+            <Text style={[styles.retryLabel, !ready && styles.disabledLabel]}>
+              Retry message
+            </Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -66,30 +136,91 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
       <AppHeader
         title="Customer chat"
         onBackPress={() => navigation.goBack()}
+        titleAlign="left"
         showBackButton
+        style={styles.header}
       />
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}
       >
         <FlatList
           ref={flatListRef}
           data={messages}
-          keyExtractor={(item) => item.id}
+          keyExtractor={item => item.id}
           renderItem={renderMessage}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.messageList}
-          ListHeaderComponent={isLoading ? <ActivityIndicator accessibilityLabel="Loading chat" /> : undefined}
-          ListEmptyComponent={<Text style={styles.notice}>{closed ? 'This trip has ended. Chat is closed.' : conversation ? 'No messages yet.' : 'Chat becomes available after assignment is confirmed.'}</Text>}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          ListHeaderComponent={
+            isLoading ? (
+              <ActivityIndicator
+                style={styles.listLoading}
+                accessibilityLabel="Loading chat"
+              />
+            ) : ready ? (
+              <View style={styles.tripNotice}>
+                <Icon
+                  name="lock_outline"
+                  size={15}
+                  color={colors.onSurfaceMuted}
+                />
+                <Text style={styles.supportingText}>
+                  Chat is available only during this trip.
+                </Text>
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={
+            isLoading ? undefined : (
+              <View style={styles.empty}>
+                <View style={styles.emptyIcon}>
+                  <Icon
+                    name={closed ? 'lock_outline' : 'chat_bubble_outline'}
+                    size={23}
+                    color={colors.success}
+                  />
+                </View>
+                <Text style={styles.emptyText}>
+                  {closed
+                    ? 'This trip has ended. Chat is closed.'
+                    : !conversation
+                    ? 'Chat opens after assignment is confirmed.'
+                    : ready
+                    ? 'No messages yet'
+                    : 'Waiting for chat access…'}
+                </Text>
+              </View>
+            )
+          }
+          onContentSizeChange={() =>
+            flatListRef.current?.scrollToEnd({ animated: true })
+          }
         />
 
-        {error ? <View><Text accessibilityRole="alert" style={styles.notice}>{error}</Text>{!closed && <Pressable accessibilityRole="button" accessibilityLabel="Refresh chat" onPress={fetchMessages}><Text style={styles.notice}>Retry</Text></Pressable>}</View> : null}
-        <Text style={styles.notice}>Chat is available only during this assigned trip.</Text>
+        {error ? (
+          <View style={styles.errorNotice}>
+            <Icon name="error_outline" size={18} color={colors.error} />
+            <Text accessibilityRole="alert" style={styles.errorMessage}>
+              {error}
+            </Text>
+            {!closed && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Refresh chat"
+                onPress={fetchMessages}
+                style={styles.retryAction}
+              >
+                <Text style={styles.retryLabel}>Retry</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : null}
         <View style={styles.inputBar}>
           <TextInput
             style={styles.textInput}
             placeholder={chatLabels.inputPlaceholder}
+            accessibilityLabel="Message"
             placeholderTextColor={colors.outline}
             value={inputText}
             editable={ready}
@@ -99,15 +230,22 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
             returnKeyType="send"
           />
           <Pressable
-            style={[styles.sendButton, (!ready || !inputText.trim()) && styles.sendButtonDisabled]}
+            style={({ pressed }) => [
+              styles.sendButton,
+              !canSend && styles.sendButtonDisabled,
+              pressed && canSend && styles.sendButtonPressed,
+            ]}
             onPress={handleSend}
-            disabled={!ready || !inputText.trim()}
+            disabled={!canSend}
             accessibilityRole="button"
             accessibilityLabel={chatLabels.sendLabel}
+            accessibilityState={{ disabled: !canSend }}
           >
-            <Text style={[styles.sendIcon, !inputText.trim() && styles.sendIconDisabled]}>
-              send
-            </Text>
+            <Icon
+              name="send"
+              size={21}
+              color={canSend ? colors.onPrimary : colors.onSurfaceMuted}
+            />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -116,18 +254,98 @@ export const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  notice: { color: colors.onSurface, paddingHorizontal: spacing.containerPadding, paddingVertical: spacing.unit, ...typography.bodyMd },
   safeArea: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  header: {
+    backgroundColor: colors.surfaceContainerLowest,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.outlineSubtle,
   },
   container: {
     flex: 1,
+    backgroundColor: colors.surface,
   },
   messageList: {
     paddingHorizontal: spacing.containerPadding,
     paddingVertical: spacing.gutter,
     gap: spacing.xs,
+  },
+  listLoading: {
+    marginVertical: spacing.xs,
+  },
+  tripNotice: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.unit,
+    maxWidth: '100%',
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: 6,
+    borderRadius: borderRadius.lg,
+    backgroundColor: colors.surfaceContainerLow,
+  },
+  supportingText: {
+    ...typography.labelSm,
+    color: colors.onSurfaceMuted,
+    flexShrink: 1,
+  },
+  empty: {
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xl,
+  },
+  emptyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.homeMint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyText: {
+    ...typography.bodyMd,
+    color: colors.onSurfaceMuted,
+    textAlign: 'center',
+  },
+  errorNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginHorizontal: spacing.containerPadding,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: spacing.unit,
+    minHeight: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.historyCancelledSurface,
+  },
+  errorMessage: {
+    ...typography.bodyMd,
+    color: colors.onErrorContainer,
+    flex: 1,
+  },
+  retryLabel: {
+    ...typography.labelSm,
+    color: colors.error,
+  },
+  disabledLabel: {
+    color: colors.outline,
+  },
+  retryAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  messageRetry: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: spacing.unit,
+    paddingHorizontal: spacing.xs,
   },
   inputBar: {
     flexDirection: 'row',
@@ -135,37 +353,36 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: spacing.containerPadding,
     paddingVertical: spacing.gutter,
-    borderTopWidth: 1,
-    borderTopColor: colors.outlineVariant,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineSubtle,
     backgroundColor: colors.surfaceContainerLowest,
   },
   textInput: {
     flex: 1,
-    backgroundColor: colors.surfaceContainerLow,
+    minWidth: 0,
+    minHeight: 44,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.outlineSubtle,
     borderRadius: borderRadius.full,
     paddingHorizontal: spacing.containerPadding,
-    paddingVertical: spacing.gutter,
+    paddingVertical: spacing.xs,
     ...typography.bodyMd,
     color: colors.onSurface,
-    maxHeight: 100,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.primary,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#087748',
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendButtonDisabled: {
-    backgroundColor: colors.surfaceContainerHigh,
+    backgroundColor: colors.surfaceContainerLow,
   },
-  sendIcon: {
-    fontSize: 20,
-    color: colors.onPrimary,
-  },
-  sendIconDisabled: {
-    color: colors.outline,
+  sendButtonPressed: {
+    opacity: 0.82,
   },
 });
 

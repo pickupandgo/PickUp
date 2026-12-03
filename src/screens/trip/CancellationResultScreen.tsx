@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import Icon from '../../components/atoms/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
+import { TripController } from '../../services/trip/TripController';
 import { cancellationLabels } from '../../data/mockData';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import type { HomeScreenProps } from '../../types/navigation';
@@ -22,25 +23,24 @@ export const CancellationResultScreen: React.FC<CancellationResultScreenProps> =
   route,
   testID,
 }) => {
-  const { success } = route.params;
+  const { tripId, success, message, syncPending = false } = route.params;
 
   const handleDone = useCallback(() => {
+    if (success) TripController.getInstance().clearTrip(tripId);
     navigation.popToTop();
-  }, [navigation]);
+  }, [navigation, success, tripId]);
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
       <View style={styles.container}>
         <View style={[styles.icon, success ? styles.iconSuccess : styles.iconError]}>
-          <Text style={styles.iconText}>
-            {success ? 'check_circle' : 'error'}
-          </Text>
+          <Icon name={syncPending ? 'schedule' : success ? 'check_circle' : 'error'} size={40} color={success && !syncPending ? colors.homeGreen : colors.error} />
         </View>
         <Text style={styles.title}>
-          {success ? cancellationLabels.successTitle : cancellationLabels.failureTitle}
+          {syncPending ? 'Cancellation needs confirmation' : success ? cancellationLabels.successTitle : cancellationLabels.failureTitle}
         </Text>
         <Text style={styles.subtitle}>
-          {success ? cancellationLabels.successSubtitle : cancellationLabels.failureSubtitle}
+          {message ?? (success ? cancellationLabels.successSubtitle : cancellationLabels.failureSubtitle)}
         </Text>
       </View>
 

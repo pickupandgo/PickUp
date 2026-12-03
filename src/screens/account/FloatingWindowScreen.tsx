@@ -1,37 +1,125 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader } from '../../components/molecules/AppHeader';
-import { PrimaryButton } from '../../components/atoms/PrimaryButton';
+﻿import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, AppState } from 'react-native';
+import {
+  SettingsNote,
+  SettingsPage,
+  SettingsSection,
+  SettingsToggleRow,
+} from '../../components/account/SettingsLayout';
+import { SettingsRow } from '../../components/molecules/SettingsRow';
+import { SecondaryButton } from '../../components/atoms/SecondaryButton';
 import { floatingPanel } from '../../services/tracking/FloatingPanel';
-import { colors, spacing, typography } from '../../theme';
+import { colors } from '../../theme';
 import type { AccountScreenProps } from '../../types/navigation';
 
-export function FloatingWindowScreen({ navigation }: AccountScreenProps<'FloatingWindow'>) {
-  const [state, setState] = useState({ enabled: false, permission: false });
+export function FloatingWindowScreen({
+  navigation,
+}: AccountScreenProps<'FloatingWindow'>) {
+  const [state, setState] = useState<Awaited<
+    ReturnType<typeof floatingPanel.status>
+  > | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => floatingPanel.status().then(setState).catch(() => setError('Could not read floating window settings.'));
+  const available = floatingPanel.isAvailable();
+
+  const refresh = useCallback(async () => {
+    if (!available) return;
+    try {
+      setState(await floatingPanel.status());
+      setError(null);
+    } catch {
+      setError('Could not read floating window settings.');
+    }
+  }, [available]);
+
   useEffect(() => {
-    refresh(); const app = AppState.addEventListener('change', next => { if (next === 'active') refresh(); });
+    void refresh();
+    const app = AppState.addEventListener('change', next => {
+      if (next === 'active') void refresh();
+    });
     return () => app.remove();
-  }, []);
-  const permission = () => Alert.alert('Floating window permission',
-    'Allow MultipleRide Partner to show a small draggable panel over other apps while you are Online. It displays trip status and lets you reopen Partner. Android notifications and Online sharing still work without this permission.',
-    [{ text: 'Not now', style: 'cancel' }, { text: 'Open Android settings', onPress: () => { floatingPanel.permission().catch(() => setError('Open Android settings manually to grant display-over-other-apps permission.')); } }]);
-  return <SafeAreaView edges={['top', 'left', 'right']} style={styles.root}>
-    <AppHeader title="Floating window" showBackButton onBackPress={() => navigation.goBack()} />
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Stay aware while using other apps</Text>
-      <Text style={styles.body}>An optional compact panel appears when Partner is minimized and your user-started Online location service is running. Drag its header, collapse it, hide it, or tap Open to return. Trip actions reopen Partner and use the same authenticated backend checks.</Text>
-      <View style={styles.row}><Text style={styles.body}>Enable floating window</Text><Switch accessibilityLabel="Enable floating window" value={state.enabled} onValueChange={value => {
-        floatingPanel.enable(value).then(refresh).then(() => { if (value && !state.permission) permission(); }).catch(() => setError('Could not update the floating window.'));
-      }} /></View>
-      <Text style={styles.body}>Android overlay permission: {state.permission ? 'Allowed' : 'Not allowed'}</Text>
-      {!state.permission && <PrimaryButton label="Allow display over other apps" onPress={permission} />}
-      <Text style={styles.body}>Disabling or denying this permission does not disable normal notifications. The panel hides while the phone is locked and when you go Offline or sign out.</Text>
-      {error && <Text accessibilityLiveRegion="polite" style={styles.body}>{error}</Text>}
-    </ScrollView>
-  </SafeAreaView>;
+  }, [refresh]);
+
+  const requestPermission = () =>
+    Alert.alert(
+      'Floating window permission',
+      'Allow MultipleRide Partner to display the trip panel over other apps while you are online.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Open Android settings',
+          onPress: () => {
+            floatingPanel
+              .permission()
+              .catch(() =>
+                setError('Could not open Android overlay settings.'),
+              );
+          },
+        },
+      ],
+    );
+
+  const change = async (enabled: boolean) => {
+    if (busy || !state) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await floatingPanel.enable(enabled);
+      await refresh();
+      if (enabled && !state.permission) requestPermission();
+    } catch {
+      setError('Could not update the floating window.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsPage title="Floating window" onBack={navigation.goBack}>
+      {!available ? (
+        <SettingsNote>
+          The floating window is unavailable on this device.
+        </SettingsNote>
+      ) : state ? (
+        <>
+          <SettingsSection title="On the road">
+            <SettingsToggleRow
+              label="Enable floating window"
+              description="See trip updates over other apps while online."
+              value={state.enabled}
+              disabled={busy}
+              onChange={value => void change(value)}
+              last
+            />
+          </SettingsSection>
+          <SettingsSection title="Android permission">
+            <SettingsRow
+              compact
+              mint
+              last
+              label="Display over other apps"
+              iconName="picture_in_picture_alt"
+              value={state.permission ? 'Allowed' : 'Not allowed'}
+              onPress={requestPermission}
+            />
+          </SettingsSection>
+          <SettingsNote>
+            The panel hides when the phone is locked, when you go offline, or
+            when you sign out.
+          </SettingsNote>
+        </>
+      ) : !error ? (
+        <ActivityIndicator
+          color={colors.homeGreen}
+          accessibilityLabel="Loading floating window settings"
+        />
+      ) : null}
+      {error && (
+        <>
+          <SettingsNote error>{error}</SettingsNote>
+          <SecondaryButton label="Retry" onPress={() => void refresh()} />
+        </>
+      )}
+    </SettingsPage>
+  );
 }
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: colors.surface }, content: { padding: spacing.containerPadding, gap: spacing.md },
-  title: { ...typography.headlineMd, color: colors.onSurface }, body: { ...typography.bodyMd, color: colors.onSurfaceVariant }, row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm } });

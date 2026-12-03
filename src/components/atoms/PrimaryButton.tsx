@@ -1,12 +1,27 @@
 import React from 'react';
-import { Pressable, Text, StyleSheet, ActivityIndicator, ViewStyle } from 'react-native';
-import { colors, typography, borderRadius, spacing, shadows } from '../../theme';
+import {
+  Pressable,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  ViewStyle,
+} from 'react-native';
+import {
+  colors,
+  typography,
+  borderRadius,
+  spacing,
+  shadows,
+} from '../../theme';
+import Icon from './Icon';
 
 export interface PrimaryButtonProps {
   readonly label: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly loading?: boolean;
+  readonly compact?: boolean;
+  readonly iconName?: string;
   readonly style?: ViewStyle;
   readonly testID?: string;
 }
@@ -16,6 +31,8 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
   onPress,
   disabled = false,
   loading = false,
+  compact = false,
+  iconName,
   style,
   testID,
 }) => {
@@ -27,6 +44,9 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
         styles.container,
         isDisabled && styles.disabled,
         pressed && !isDisabled && styles.pressed,
+        compact && styles.compact,
+        compact && isDisabled && styles.compactDisabled,
+        iconName && styles.iconRow,
         style,
       ]}
       onPress={onPress}
@@ -39,9 +59,25 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
       {loading ? (
         <ActivityIndicator color={colors.onPrimary} size="small" />
       ) : (
-        <Text style={[styles.label, isDisabled && styles.labelDisabled]}>
-          {label}
-        </Text>
+        <>
+          {iconName && (
+            <Icon
+              name={iconName}
+              size={19}
+              color={isDisabled ? colors.outline : colors.onPrimary}
+            />
+          )}
+          <Text
+            style={[
+              styles.label,
+              compact && styles.compactLabel,
+              iconName && styles.iconLabel,
+              isDisabled && styles.labelDisabled,
+            ]}
+          >
+            {label}
+          </Text>
+        </>
       )}
     </Pressable>
   );
@@ -61,6 +97,16 @@ const styles = StyleSheet.create({
   disabled: {
     backgroundColor: colors.outlineVariant,
   },
+  compact: {
+    minHeight: 44,
+    paddingVertical: 9,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
+  compactDisabled: { backgroundColor: '#E0E4EB' },
+  compactLabel: { ...typography.bodyMd, fontWeight: '600' },
+  iconRow: { flexDirection: 'row', gap: 8 },
+  iconLabel: { flexShrink: 1 },
   pressed: {
     opacity: 0.88,
   },

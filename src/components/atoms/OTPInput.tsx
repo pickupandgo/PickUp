@@ -11,6 +11,7 @@ export interface OTPInputProps {
   readonly onComplete?: (value: string) => void;
   readonly hasError?: boolean;
   readonly disabled?: boolean;
+  readonly compact?: boolean;
   readonly style?: ViewStyle;
   readonly testID?: string;
 }
@@ -22,6 +23,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   onComplete,
   hasError = false,
   disabled = false,
+  compact = false,
   style,
   testID,
 }) => {
@@ -66,8 +68,11 @@ export const OTPInput: React.FC<OTPInputProps> = ({
     const current = latestValue.current;
     const position = Math.min(index, current.length);
     const joined = (
-      current.slice(0, position) + sanitized +
-      current.slice(position + (sanitized && insertionIndex.current === position ? 0 : 1))
+      current.slice(0, position) +
+      sanitized +
+      current.slice(
+        position + (sanitized && insertionIndex.current === position ? 0 : 1),
+      )
     ).slice(0, length);
     insertionIndex.current = sanitized ? null : position;
     latestValue.current = joined;
@@ -82,7 +87,8 @@ export const OTPInput: React.FC<OTPInputProps> = ({
     const current = latestValue.current;
     if (key === 'Backspace' && !current[index] && current.length > 0) {
       const previousIndex = Math.min(index, current.length) - 1;
-      const next = current.slice(0, previousIndex) + current.slice(previousIndex + 1);
+      const next =
+        current.slice(0, previousIndex) + current.slice(previousIndex + 1);
       latestValue.current = next;
       insertionIndex.current = previousIndex;
       onChange(next);
@@ -91,21 +97,29 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   };
 
   return (
-    <View style={[styles.container, style]} testID={testID} accessibilityRole="none">
+    <View
+      style={[styles.container, style]}
+      testID={testID}
+      accessibilityRole="none"
+    >
       {Array.from({ length }, (_, index) => (
         <TextInput
           key={index}
-          ref={(ref) => {
+          ref={ref => {
             inputRefs.current[index] = ref;
           }}
           style={[
             styles.cell,
+            compact && styles.compactCell,
             focusedIndex === index ? styles.cellFocused : null,
             hasError ? styles.cellError : null,
+            compact && disabled && styles.compactLocked,
           ]}
           value={value[index] || ''}
-          onChangeText={(text) => handleChange(text, index)}
-          onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, index)}
+          onChangeText={text => handleChange(text, index)}
+          onKeyPress={({ nativeEvent }) =>
+            handleKeyPress(nativeEvent.key, index)
+          }
           onFocus={() => {
             setFocusedIndex(index);
             if (insertionIndex.current !== index) insertionIndex.current = null;
@@ -150,6 +164,16 @@ const styles = StyleSheet.create({
   cellFocused: {
     borderColor: colors.primary,
     backgroundColor: colors.surfaceContainerLowest,
+  },
+  compactCell: {
+    maxWidth: 44,
+    height: 44,
+    fontSize: 18,
+    borderColor: colors.homeBorder,
+  },
+  compactLocked: {
+    backgroundColor: colors.surfaceContainerLow,
+    borderColor: colors.homeBorder,
   },
   cellError: {
     borderColor: colors.error,

@@ -1,10 +1,12 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+﻿import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import Icon from '../../components/atoms/Icon';
-import { colors, typography, spacing, borderRadius } from '../../theme';
-import { AppHeader } from '../../components/molecules/AppHeader';
+import {
+  SettingsPage,
+  SettingsSection,
+} from '../../components/account/SettingsLayout';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
+import { colors, typography } from '../../theme';
 import { useI18n, type Locale } from '../../i18n';
 import type { AccountScreenProps } from '../../types/navigation';
 
@@ -13,134 +15,79 @@ export interface SettingsLanguageScreenProps {
   readonly testID?: string;
 }
 
-export const SettingsLanguageScreen: React.FC<SettingsLanguageScreenProps> = ({ navigation, testID }) => {
+const options = [
+  { id: 'en', name: 'English' },
+  { id: 'hi', name: 'हिन्दी' },
+] as const;
+
+export function SettingsLanguageScreen({
+  navigation,
+  testID,
+}: SettingsLanguageScreenProps) {
   const { t, locale, setLocale } = useI18n();
   const [selected, setSelected] = useState<Locale>(locale);
 
-  const options: { id: Locale; label: string; initial: string }[] = [
-    { id: 'en', label: t('language.english'), initial: 'E' },
-    { id: 'hi', label: t('language.hindi'), initial: 'H' },
-  ];
-
-  const handleConfirm = useCallback(() => {
-    setLocale(selected);
-    navigation.goBack();
-  }, [selected, setLocale, navigation]);
-
   return (
-    <SafeAreaView style={styles.safeArea} testID={testID}>
-      <AppHeader
-        title={t('language.title')}
-        onBackPress={() => navigation.goBack()}
-        showBackButton
-        showDivider
+    <SettingsPage
+      title={t('language.title')}
+      onBack={navigation.goBack}
+      testID={testID}
+    >
+      <SettingsSection title={t('language.appLanguage')}>
+        {options.map(({ id, name }, index) => {
+          const checked = selected === id;
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+              accessibilityLabel={name}
+              onPress={() => setSelected(id)}
+              style={({ pressed }) => [
+                styles.row,
+                index < options.length - 1 && styles.divider,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.label}>{name}</Text>
+              <Icon
+                name={
+                  checked ? 'radio_button_checked' : 'radio_button_unchecked'
+                }
+                color={checked ? colors.homeGreen : colors.outline}
+                size={22}
+              />
+            </Pressable>
+          );
+        })}
+      </SettingsSection>
+      <PrimaryButton
+        compact
+        label={t('language.confirm')}
+        disabled={selected === locale}
+        onPress={() => {
+          setLocale(selected);
+          navigation.goBack();
+        }}
       />
-      <View style={styles.container}>
-        <Text style={styles.subtitle}>{t('language.subtitle')}</Text>
-
-        <View style={styles.list}>
-          {options.map((item) => {
-            const isSelected = item.id === selected;
-            return (
-              <Pressable
-                key={item.id}
-                style={[styles.row, isSelected ? styles.rowSelected : styles.rowUnselected]}
-                onPress={() => setSelected(item.id)}
-                accessibilityRole="radio"
-                accessibilityLabel={item.label}
-                accessibilityState={{ selected: isSelected }}
-              >
-                <View style={[styles.initialCircle, isSelected && styles.initialCircleSelected]}>
-                  <Text style={[styles.initialText, isSelected && styles.initialTextSelected]}>
-                    {item.initial}
-                  </Text>
-                </View>
-                <Text style={styles.rowName}>{item.label}</Text>
-                <Icon
-                  name={isSelected ? 'check_circle' : 'radio_button_unchecked'}
-                  size={24}
-                  color={isSelected ? colors.primary : colors.outline}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.footer}>
-          <PrimaryButton label={t('language.confirm')} onPress={handleConfirm} />
-        </View>
-      </View>
-    </SafeAreaView>
+    </SettingsPage>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: spacing.containerPadding,
-  },
-  subtitle: {
-    ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
-    marginTop: spacing.xl,
-    marginBottom: spacing.xl,
-    textAlign: 'center',
-    paddingHorizontal: spacing.lg,
-  },
-  list: {
-    flex: 1,
-    gap: spacing.gutter,
-  },
   row: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.containerPadding,
-    paddingHorizontal: spacing.containerPadding,
-    borderRadius: borderRadius.lg,
+    gap: 12,
+    paddingVertical: 12,
   },
-  rowUnselected: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
+  divider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.homeBorder,
   },
-  rowSelected: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  rowName: {
-    flex: 1,
-    ...typography.bodyMd,
-    fontWeight: '500',
-    color: colors.onSurface,
-  },
-  initialCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surfaceVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.gutter,
-  },
-  initialCircleSelected: {
-    backgroundColor: colors.primary,
-  },
-  initialText: {
-    ...typography.bodyMd,
-    fontWeight: '600',
-    color: colors.onSurfaceVariant,
-  },
-  initialTextSelected: {
-    color: colors.onPrimary,
-  },
-  footer: {
-    paddingBottom: spacing.lg,
-  },
+  pressed: { backgroundColor: colors.surfaceContainerLow },
+  label: { ...typography.bodyLg, color: colors.primary, flex: 1 },
 });
 
 export default SettingsLanguageScreen;

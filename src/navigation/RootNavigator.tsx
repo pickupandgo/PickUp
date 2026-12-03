@@ -15,6 +15,10 @@ import { NotificationsScreen } from '../screens/notifications/NotificationsScree
 import { ActiveTripChatScreen } from '../screens/trip/ActiveTripChatScreen';
 import { SupportScreen } from '../screens/account/SupportScreen';
 import { PrivacyScreen } from '../screens/account/PrivacyScreen';
+import { LegalInformationScreen } from '../screens/account/LegalInformationScreen';
+import { DataPermissionsScreen } from '../screens/account/DataPermissionsScreen';
+import { HelpSupportScreen } from '../screens/account/HelpSupportScreen';
+import { NotificationSettingsScreen } from '../screens/notifications/NotificationSettingsScreen';
 import { SupportContactPanel } from '../components/account/SupportContactPanel';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -210,7 +214,11 @@ export const RootNavigator: React.FC<{
           <Stack.Screen name="Main" component={MainTabNavigator} />
           <Stack.Screen name="Support" component={SupportScreen} />
           <Stack.Screen name="Privacy" component={PrivacyScreen} />
+          <Stack.Screen name="LegalInformation" component={LegalInformationScreen} />
+          <Stack.Screen name="DataPermissions" component={DataPermissionsScreen} />
+          <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
           <Stack.Screen name="TripChat" component={ActiveTripChatScreen} />
+          <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
           <Stack.Screen
             name="Notifications"
             component={NotificationsScreen}

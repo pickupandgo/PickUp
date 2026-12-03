@@ -18,7 +18,7 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
-  const available = Math.max(0, height - insets.top - insets.bottom - 112);
+  const available = Math.max(0, height - insets.top - insets.bottom - 56);
   const { currentLocation } = useDriverLocation();
   useEffect(() => {
     const publish = () => floatingPanel.update(incomingOffers.getSnapshot().offer, TripController.getInstance().getTrip());
@@ -58,14 +58,19 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
       if (trip) navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
     } finally { responding.current = false; }
   };
-  return <View pointerEvents="box-none" style={[styles.host, { bottom: 56 + insets.bottom, maxHeight: Math.min(available, Math.max(available * 0.65, 180 * fontScale)) }]}
+  const mapHeight = available / fontScale < 360 ? 0 : Math.min(250, available * 0.32);
+  return <View pointerEvents="box-none" style={[styles.host, { bottom: 56 + insets.bottom, maxHeight: available },
+    state.collapsed ? styles.collapsed : { height: available }]}
     onLayout={event => onHeight(event.nativeEvent.layout.height)}>
-    <TripOfferSheet style={styles.sheet} key={state.offer.id} offer={state.offer} now={now} currentLocation={currentLocation}
+    <TripOfferSheet style={state.collapsed ? styles.compactSheet : styles.sheet} mapHeight={mapHeight}
+      key={state.offer.id} offer={state.offer} now={now} currentLocation={currentLocation}
       collapsed={state.collapsed} onCollapse={incomingOffers.collapse} busy={state.busy} error={state.error}
       onAccept={() => { respond(true); }} onDecline={() => { respond(false); }} testID="incoming-trip-offer" />
   </View>;
 }
 const styles = StyleSheet.create({
-  host: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 12, alignItems: 'center', elevation: 6 },
-  sheet: { width: '100%', maxWidth: 560 },
+  host: { position: 'absolute', left: 0, right: 0, alignItems: 'center', elevation: 6 },
+  collapsed: { paddingHorizontal: 12 },
+  sheet: { width: '100%', height: '100%' },
+  compactSheet: { width: '100%', maxWidth: 560, borderRadius: 16 },
 });

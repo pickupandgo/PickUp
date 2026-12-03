@@ -6,7 +6,6 @@ import { NotificationCard } from '../src/components/molecules/NotificationCard';
 import { AppHeader } from '../src/components/molecules/AppHeader';
 import { notificationInbox, type NotificationHistory } from '../src/services/notifications/NotificationInbox';
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
-jest.mock('../src/components/notifications/NotificationRuntime', () => ({ enablePushAlerts: jest.fn(async () => true) }));
 const navigation = { goBack: jest.fn(), navigate: jest.fn() };
 let renderer: Renderer.ReactTestRenderer;
 let session = 0;
@@ -17,6 +16,8 @@ test('missing history renders an honest unavailable state and back goes to the o
   const text = renderer.root.findAllByType(Text).map(node => node.props.children);
   expect(text).toContain('Notifications unavailable'); expect(text).toContain('Unread count unavailable');
   expect(renderer.root.findAllByType(NotificationCard)).toHaveLength(0);
+  await act(() => renderer.root.findByType(AppHeader).props.onTrailingPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('NotificationSettings');
   await act(() => renderer.root.findByType(AppHeader).props.onBackPress()); expect(navigation.goBack).toHaveBeenCalled();
 }, 15000); // The first FlatList render may cold-load native host components on Windows.
 test('renders only backend records; exposes pagination, refresh, individual and all-read actions', async () => {

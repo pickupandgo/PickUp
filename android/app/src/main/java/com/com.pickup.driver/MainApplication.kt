@@ -23,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
           add(LocationPackage())
           add(OnboardingFilesPackage())
           add(PrivateDocumentsPackage())
+          add(DeliveryCameraPackage())
         },
     )
   }

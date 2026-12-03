@@ -9,9 +9,11 @@ export interface AppHeaderProps {
   readonly onBackPress?: () => void;
   readonly onTrailingPress?: () => void;
   readonly trailingIconName?: string;
+  readonly trailingAccessibilityLabel?: string;
   readonly showNotificationDot?: boolean;
   readonly showBackButton?: boolean;
   readonly showDivider?: boolean;
+  readonly titleAlign?: 'center' | 'left';
   readonly style?: ViewStyle;
   readonly testID?: string;
 }
@@ -21,14 +23,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onBackPress,
   onTrailingPress,
   trailingIconName,
+  trailingAccessibilityLabel,
   showNotificationDot = false,
   showBackButton = true,
   showDivider = false,
+  titleAlign = 'center',
   style,
   testID,
 }) => {
   return (
-    <View style={[styles.container, showDivider && styles.containerDivider, style]} testID={testID} accessibilityRole="header">
+    <View
+      style={[styles.container, showDivider && styles.containerDivider, style]}
+      testID={testID}
+      accessibilityRole="header"
+    >
       <View style={styles.leadingContainer}>
         {showBackButton && onBackPress ? (
           <Pressable
@@ -44,7 +52,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         )}
       </View>
 
-      <Text style={styles.title} numberOfLines={1}>
+      <Text
+        style={[styles.title, titleAlign === 'left' && styles.titleLeft]}
+        numberOfLines={1}
+      >
         {title}
       </Text>
 
@@ -54,7 +65,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             onPress={onTrailingPress}
             style={styles.iconButton}
             accessibilityRole="button"
-            accessibilityLabel={trailingIconName}
+            accessibilityLabel={trailingAccessibilityLabel ?? trailingIconName}
           >
             <Icon name={trailingIconName} style={styles.icon} />
             <NotificationDot visible={showNotificationDot} />
@@ -105,6 +116,11 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'center',
   },
+  titleLeft: {
+    textAlign: 'left',
+    paddingLeft: spacing.xs,
+    fontWeight: '600',
+  },
   icon: {
     fontSize: 24,
     color: colors.onSurface,
@@ -112,4 +128,3 @@ const styles = StyleSheet.create({
 });
 
 export default AppHeader;
-

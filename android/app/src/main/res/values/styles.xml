@@ -7,6 +7,13 @@
         <item name="android:windowBackground">@color/partner_startup_background</item>
     </style>
 
+    <style name="DeliveryCameraTheme" parent="AppTheme">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
     <style name="PartnerLaunchTheme" parent="AppTheme">
         <item name="android:windowBackground">@drawable/partner_launch_frame</item>
         <item name="android:statusBarColor">@color/partner_startup_background</item>

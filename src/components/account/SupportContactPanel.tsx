@@ -1,17 +1,16 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Alert, View, Text, Pressable, StyleSheet } from 'react-native';
 import Icon from '../atoms/Icon';
 import { colors, spacing, typography, borderRadius } from '../../theme';
 import { SUPPORT_EMAIL, SUPPORT_PHONE_LABEL } from '../../config/support';
 import { openSupportContact } from '../../services/supportContact';
+import { legalLinks, openApprovedLink } from '../../config/legal';
+import { AccountGroup, AccountMenuRow } from './AccountLayout';
 
 export function SupportContactPanel() {
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>How can we help?</Text>
-      <Text style={styles.body}>
-        Account review, documents, trips or payments.
-      </Text>
+      <Text style={styles.title}>Partner support</Text>
       {(['call', 'email'] as const).map(channel => (
         <Pressable
           key={channel}
@@ -40,32 +39,45 @@ export function SupportContactPanel() {
           <Icon name="arrow_outward" size={18} color={colors.primary} />
         </Pressable>
       ))}
+      {legalLinks.support && (
+        <AccountGroup>
+          <AccountMenuRow
+            title="Support website"
+            icon="language"
+            last
+            onPress={() => {
+              openApprovedLink(legalLinks.support).catch(error =>
+                Alert.alert('Could not open support', error.message),
+              );
+            }}
+          />
+        </AccountGroup>
+      )}
       <Text style={styles.body}>
-        Do not share OTPs, passwords or bank PINs. Support chat is not available
-        yet.
+        Keep OTPs, passwords and bank PINs private.
       </Text>
     </View>
   );
 }
 const styles = StyleSheet.create({
   panel: { gap: spacing.gutter },
-  title: { ...typography.headlineMd, color: colors.onSurface },
-  body: { ...typography.bodyMd, color: colors.onSurfaceVariant },
+  title: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  body: { ...typography.labelSm, color: colors.onSurfaceVariant },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.gutter,
-    padding: spacing.containerPadding,
+    padding: spacing.gutter,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
+    borderColor: colors.homeBorder,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  icon: {
-    padding: 10,
-    borderRadius: borderRadius.full,
     backgroundColor: colors.surface,
   },
+  icon: {
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: colors.homeMint,
+  },
   copy: { flex: 1, gap: 4 },
-  label: { ...typography.headlineSm, color: colors.onSurface },
+  label: { ...typography.bodyMd, fontWeight: '500', color: colors.primary },
 });

@@ -7,22 +7,39 @@ export interface RoutePolylineProps {
   coordinates: Coordinate[];
   color?: string;
   width?: number;
+  outlined?: boolean;
+  outlineWidth?: number;
 }
 
-export const RoutePolyline: React.FC<RoutePolylineProps> = ({ 
-  coordinates, 
+export const RoutePolyline: React.FC<RoutePolylineProps> = ({
+  coordinates,
   color = colors.primary,
-  width = 4 
+  width = 4,
+  outlined = false,
+  outlineWidth = 8,
 }) => {
-  if (!coordinates || coordinates.length === 0) return null;
+  if (coordinates.length < 2) return null;
 
   return (
-    <Polyline
-      coordinates={coordinates}
-      strokeColor={color}
-      strokeWidth={width}
-      lineCap="round"
-      lineJoin="round"
-    />
+    <>
+      {outlined && (
+        <Polyline
+          coordinates={coordinates}
+          strokeColor={colors.surface}
+          strokeWidth={outlineWidth}
+          lineCap="round"
+          lineJoin="round"
+          zIndex={1}
+        />
+      )}
+      <Polyline
+        coordinates={coordinates}
+        strokeColor={color}
+        strokeWidth={width}
+        lineCap="round"
+        lineJoin="round"
+        zIndex={outlined ? 2 : undefined}
+      />
+    </>
   );
 };

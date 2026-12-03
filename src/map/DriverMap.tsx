@@ -1,17 +1,24 @@
 import React, { useRef, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
-import { DriverMarker } from './DriverMarker';
+import { DriverMarker, NavigationVehicleMarker } from './DriverMarker';
 import { PickupMarker } from './PickupMarker';
 import { DropMarker } from './DropMarker';
+import {
+  TripStopMarker,
+  navigationMapStyle,
+  tripMapStyle,
+} from './TripMapStyle';
 import { RoutePolyline } from './RoutePolyline';
 import { MapControls } from './MapControls';
 import { colors } from '../theme';
+import { nearbyRouteBearing } from '../services/routing/geometry';
 import type { Coordinate, RouteData, MapRegion } from './types';
 import {
   validCoordinate,
   routeCameraPoints,
   geometryKey,
+  navigationViewportInsets,
   viewportInsets,
   type MapInsets,
 } from './mapViewport';
@@ -21,7 +28,13 @@ export interface DriverMapProps {
   routeData?: RouteData;
   /** Allow the explicit Follow driver control; route overview remains the initial mode. */
   followDriver?: boolean;
+  /** Start in follow mode and use the driver's reported bearing for the camera. */
+  navigationMode?: boolean;
+  activeTripStyle?: boolean;
+  vehicleCategory?: string;
   showControls?: boolean;
+  showOverview?: boolean;
+  fitCurrentStop?: boolean;
   cameraScopeKey?: string;
   viewportPadding?: Partial<MapInsets>;
   onMapReady?: () => void;
@@ -30,12 +43,19 @@ export interface DriverMapProps {
   testID?: string;
 }
 type CameraMode = 'overview' | 'follow' | 'center' | 'free';
+const NAVIGATION_ZOOM = 17.5;
+const clampZoom = (zoom: number) => Math.min(21, Math.max(3, zoom));
 export const DriverMap: React.FC<DriverMapProps> = ({
   currentLocation,
   heading,
   routeData,
   followDriver = false,
+  navigationMode = false,
+  activeTripStyle = false,
+  vehicleCategory,
   showControls = true,
+  showOverview = true,
+  fitCurrentStop = false,
   cameraScopeKey,
   viewportPadding,
   onMapReady,
@@ -46,32 +66,61 @@ export const DriverMap: React.FC<DriverMapProps> = ({
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const [layout, setLayout] = useState({ width: 0, height: 0 });
-  const [mode, setMode] = useState<CameraMode>('overview');
-  const [intent, setIntent] = useState(0);
-  const driver = validCoordinate(currentLocation) ? currentLocation : undefined;
-  const points = useMemo(() => routeCameraPoints(routeData), [routeData]);
-  const geometry = geometryKey(points);
-  const padding = useMemo(
-    () => viewportInsets(layout.width, layout.height, viewportPadding),
-    [
-      layout.width,
-      layout.height,
-      viewportPadding,
-    ],
+  const [mode, setMode] = useState<CameraMode>(
+    navigationMode ? 'follow' : 'overview',
   );
+  const [intent, setIntent] = useState(0);
+  const [followZoom, setFollowZoom] = useState(NAVIGATION_ZOOM);
+  const zoomCommand = useRef(0);
+  const manualZoom = useRef<number | undefined>(undefined);
+  const driver = validCoordinate(currentLocation) ? currentLocation : undefined;
+  const points = useMemo(() => {
+    if (!routeData || !fitCurrentStop) return routeCameraPoints(routeData);
+    return routeCameraPoints({
+      ...routeData,
+      stops: routeData.stops.filter(stop => stop.isCurrent),
+    });
+  }, [routeData, fitCurrentStop]);
+  const geometry = geometryKey(points);
+  const navigationFollowing = navigationMode && mode === 'follow';
+  const navigationStyle =
+    activeTripStyle && navigationMode && mode !== 'overview';
+  const customStyle = activeTripStyle ? tripMapStyle : mapStyle;
+  const navigationPitch = navigationStyle ? 24 : 38;
+  const padding = useMemo(() => {
+    const insets = viewportInsets(layout.width, layout.height, viewportPadding);
+    return navigationFollowing
+      ? navigationViewportInsets(insets, layout.height)
+      : insets;
+  }, [layout.width, layout.height, viewportPadding, navigationFollowing]);
   const initialRegion = useRef({
     ...(driver ?? points[0] ?? { latitude: 26.2389, longitude: 73.0243 }),
     latitudeDelta: 0.02,
     longitudeDelta: 0.02,
   }).current;
   const last = useRef('');
-  const scope = useRef(cameraScopeKey);
+  const scope = useRef({ cameraScopeKey, navigationMode });
+  const canFollow = followDriver || navigationMode;
+  const navigationHeading = useMemo(() => {
+    if (!navigationFollowing || !driver) return 0;
+    const bearing =
+      heading !== undefined && Number.isFinite(heading) && heading >= 0
+        ? heading
+        : nearbyRouteBearing(driver, routeData?.polylinePoints ?? []) ?? 0;
+    return (Math.round(bearing / 5) * 5) % 360;
+  }, [navigationFollowing, driver, heading, routeData?.polylinePoints]);
   useEffect(() => {
-    if (scope.current !== cameraScopeKey) {
-      scope.current = cameraScopeKey;
+    if (
+      scope.current.cameraScopeKey !== cameraScopeKey ||
+      scope.current.navigationMode !== navigationMode
+    ) {
+      scope.current = { cameraScopeKey, navigationMode };
       last.current = '';
-      if (mode !== 'overview') {
-        setMode('overview');
+      zoomCommand.current += 1;
+      manualZoom.current = undefined;
+      const nextMode = navigationMode ? 'follow' : 'overview';
+      if (mode !== nextMode) {
+        setMode(nextMode);
         return;
       }
     }
@@ -83,16 +132,18 @@ export const DriverMap: React.FC<DriverMapProps> = ({
       mode === 'free'
     )
       return;
-    const following = mode === 'follow' && followDriver;
+    const following = mode === 'follow' && canFollow;
     const key = JSON.stringify([
       cameraScopeKey,
       mode,
       intent,
-      geometry,
+      mode === 'overview' ? geometry : null,
       padding,
       layout,
       !!driver,
-      following ? [driver?.latitude, driver?.longitude] : null,
+      following
+        ? [driver?.latitude, driver?.longitude, navigationHeading, followZoom]
+        : null,
     ]);
     if (last.current === key) return;
     last.current = key;
@@ -119,7 +170,12 @@ export const DriverMap: React.FC<DriverMapProps> = ({
         );
     } else if (driver) {
       mapRef.current.animateCamera(
-        { center: driver, heading: 0, pitch: 0, zoom: 16 },
+        {
+          center: driver,
+          heading: following ? navigationHeading : 0,
+          pitch: navigationFollowing ? navigationPitch : 0,
+          zoom: navigationFollowing ? followZoom : 16,
+        },
         { duration: 400 },
       );
     }
@@ -134,10 +190,43 @@ export const DriverMap: React.FC<DriverMapProps> = ({
     cameraScopeKey,
     driver?.latitude,
     driver?.longitude,
-    followDriver,
+    canFollow,
+    navigationMode,
+    navigationFollowing,
+    navigationPitch,
+    navigationHeading,
+    followZoom,
     points,
   ]);
-  const pause = () => setMode('free');
+  const resetZoom = () => {
+    zoomCommand.current += 1;
+    manualZoom.current = undefined;
+  };
+  const pause = () => {
+    resetZoom();
+    setMode('free');
+  };
+  const zoomBy = async (step: number) => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    if (navigationFollowing && driver) {
+      setFollowZoom(value => clampZoom(value + step));
+      return;
+    }
+    const command = ++zoomCommand.current;
+    try {
+      const camera = await map.getCamera();
+      if (mapRef.current !== map || command !== zoomCommand.current) return;
+      const currentZoom = manualZoom.current ?? camera.zoom;
+      if (currentZoom === undefined) return;
+      const zoom = clampZoom(currentZoom + step);
+      manualZoom.current = zoom;
+      setMode('free');
+      map.animateCamera({ ...camera, zoom }, { duration: 200 });
+    } catch {
+      // The native map can be detached while a camera query is pending.
+    }
+  };
   return (
     <View
       style={[styles.container, style]}
@@ -164,7 +253,7 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           onMapReady?.();
         }}
         onPanDrag={pause}
-        onTouchStart={pause}
+        onTouchStart={activeTripStyle ? undefined : pause}
         onRegionChangeComplete={(region, details) => {
           if (details?.isGesture) pause();
           onRegionChangeComplete?.(region);
@@ -172,21 +261,37 @@ export const DriverMap: React.FC<DriverMapProps> = ({
         showsUserLocation={false}
         showsMyLocationButton={false}
         showsCompass={false}
+        {...(activeTripStyle
+          ? {
+              zoomControlEnabled: false,
+              toolbarEnabled: false,
+              showsBuildings: false,
+            }
+          : {})}
         mapType="standard"
         userInterfaceStyle="light"
-        customMapStyle={mapStyle}
+        customMapStyle={navigationStyle ? navigationMapStyle : customStyle}
       >
         {/* Route Polyline */}
         {routeData?.polylinePoints && (
           <RoutePolyline
             coordinates={routeData.polylinePoints.filter(validCoordinate)}
+            outlined={activeTripStyle}
+            width={navigationStyle ? 7 : activeTripStyle ? 5 : 4}
+            outlineWidth={navigationStyle ? 12 : 8}
           />
         )}
 
         {/* Stops */}
         {routeData?.stops
-          .filter(stop => validCoordinate(stop.coordinate))
+          .filter(
+            stop =>
+              validCoordinate(stop.coordinate) &&
+              (!navigationStyle || stop.isCurrent),
+          )
           .map(stop => {
+            if (activeTripStyle)
+              return <TripStopMarker key={stop.id} stop={stop} />;
             if (stop.type === 'pickup') {
               return (
                 <PickupMarker
@@ -209,13 +314,23 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           })}
 
         {/* Driver location */}
-        {driver && <DriverMarker coordinate={driver} heading={heading} />}
+        {driver &&
+          (navigationMode || activeTripStyle ? (
+            <NavigationVehicleMarker
+              key={vehicleCategory ?? 'unknown'}
+              coordinate={driver}
+              vehicleCategory={vehicleCategory}
+            />
+          ) : (
+            <DriverMarker coordinate={driver} heading={heading} />
+          ))}
       </MapView>
       {showControls ? (
         <MapControls
           onOverview={
-            points.length
+            showOverview && points.length
               ? () => {
+                  resetZoom();
                   last.current = '';
                   setMode('overview');
                   setIntent(value => value + 1);
@@ -225,13 +340,19 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           onRecenter={
             driver
               ? () => {
+                  resetZoom();
                   last.current = '';
-                  setMode(followDriver ? 'follow' : 'center');
+                  setMode(canFollow ? 'follow' : 'center');
                   setIntent(value => value + 1);
                 }
               : undefined
           }
-          recenterLabel={followDriver ? 'Follow driver' : 'Recenter map'}
+          recenterLabel={canFollow ? 'Follow driver' : 'Recenter map'}
+          overviewIcon={activeTripStyle ? 'center_focus_strong' : undefined}
+          onZoomIn={activeTripStyle && ready ? () => void zoomBy(1) : undefined}
+          onZoomOut={
+            activeTripStyle && ready ? () => void zoomBy(-1) : undefined
+          }
           style={{ bottom: padding.bottom + 16 }}
         />
       ) : null}

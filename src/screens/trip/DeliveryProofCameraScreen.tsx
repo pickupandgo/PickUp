@@ -1,93 +1,173 @@
-import React, { useCallback, useRef, useEffect } from 'react';
-import { View, StyleSheet, Alert } from 'react-native';
-import { launchCamera } from 'react-native-image-picker';
-import { env } from '../../config/env';
-import { getCurrentDriverId } from '../../services/engine/dispatch';
-import { deliveryProofLabels } from '../../data/mockData';
+﻿import React from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from '../../components/atoms/Icon';
+import { PrimaryButton } from '../../components/atoms/PrimaryButton';
+import { SecondaryButton } from '../../components/atoms/SecondaryButton';
+import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
+import { useLiveTrip } from '../../hooks/useActiveTrip';
+import {
+  canTakeDeliveryPhoto,
+  useDeliveryPhotoCapture,
+} from '../../hooks/useDeliveryPhotoCapture';
 import { useI18n } from '../../i18n';
-import { CameraOverlay } from '../../components/organisms/CameraOverlay';
+import { openDeviceSettings } from '../../services/supportContact';
+import { colors, spacing, typography } from '../../theme';
 import type { HomeScreenProps } from '../../types/navigation';
 
-/**
- * DeliveryProofCameraScreen
- * Camera UI for capturing delivery proof photo.
- * Captures a local photo for preview. Upload and server verification happen before delivery.
- */
 export interface DeliveryProofCameraScreenProps {
   readonly navigation: HomeScreenProps<'DeliveryProofCamera'>['navigation'];
   readonly route: HomeScreenProps<'DeliveryProofCamera'>['route'];
   readonly testID?: string;
 }
 
-export const DeliveryProofCameraScreen: React.FC<
-  DeliveryProofCameraScreenProps
-> = ({ navigation, route, testID }) => {
+export function DeliveryProofCameraScreen({
+  navigation,
+  route,
+  testID,
+}: DeliveryProofCameraScreenProps) {
   const { tripId, stopId } = route.params;
   const { t } = useI18n();
-  const capturing = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-
-  const handleCapture = useCallback(async () => {
-    if (capturing.current) return;
-    capturing.current = true;
-    const uid = getCurrentDriverId();
-    try {
-    // Mock mode only (no trip engine): a placeholder photo for the local demo trip.
-    const placeholder = env.IS_MOCK_MODE
-      ? 'mock://delivery-proof-photo.jpg'
-      : null;
-    let uri: string | null = null;
-    let photoType: string | undefined;
-    try {
-      const result = await launchCamera({
-        mediaType: 'photo',
-        quality: 0.7,
-        saveToPhotos: false,
-        cameraType: 'back',
-        maxWidth: 1920,
-        maxHeight: 1920,
-      });
-
-      if (result.didCancel) {
-        return; // Driver backed out of the camera; stay on this screen.
-      }
-      uri = result.assets?.[0]?.uri ?? placeholder;
-      photoType = result.assets?.[0]?.type;
-    } catch {
-      uri = placeholder;
-    }
-    if (!mounted.current || navigation.isFocused?.() === false || (!env.IS_MOCK_MODE && (!uid || getCurrentDriverId() !== uid))) return;
-    if (!uri) {
-      // A delivery is never confirmed without a real photo.
-      Alert.alert(deliveryProofLabels.cameraTitle, t('trip.cameraFailed'));
-      return;
-    }
-    navigation.navigate('DeliveryProofPreview', {
-      tripId,
-      stopId,
-      photoUri: uri,
-      photoType,
-    });
-    } finally { capturing.current = false; }
-  }, [navigation, tripId, stopId, t]);
+  const trip = useLiveTrip(tripId);
+  const ready = canTakeDeliveryPhoto(trip, tripId, stopId);
+  const dismiss = () => navigation.goBack();
+  const photo = useDeliveryPhotoCapture({
+    scope: `${tripId}:${stopId}`,
+    enabled: ready,
+    isFocused: navigation.isFocused,
+    onPhoto: ({ uri, type }) =>
+      navigation.replace('DeliveryProofPreview', {
+        tripId,
+        stopId,
+        photoUri: uri,
+        photoType: type,
+      }),
+  });
 
   return (
-    <View style={styles.container} testID={testID}>
-      <CameraOverlay
-        title={deliveryProofLabels.cameraTitle}
-        instructions={deliveryProofLabels.cameraInstructions}
-        onCapture={handleCapture}
-      />
+    <View style={styles.overlay} testID={testID}>
+      <SafeAreaView
+        edges={['bottom', 'left', 'right']}
+        style={styles.sheet}
+        accessibilityViewIsModal
+      >
+        <View style={styles.handle} />
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.body}
+          bounces={false}
+        >
+          <View style={styles.statusRow}>
+            {ready && (
+              <>
+                <View style={styles.statusIcon}>
+                  <Icon name="check" size={18} color={colors.homeGreen} />
+                </View>
+                <Text style={styles.status}>{t('trip.otpVerifiedStatus')}</Text>
+              </>
+            )}
+            <Pressable
+              style={styles.close}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+              disabled={photo.capturing}
+              onPress={dismiss}
+            >
+              <Icon name="close" size={21} color={colors.primary} />
+            </Pressable>
+          </View>
+          <Text style={styles.title} accessibilityRole="header">
+            {t('trip.takePhotoTitle')}
+          </Text>
+          <Text style={styles.subtitle}>
+            {ready
+              ? t('trip.takePhotoHint')
+              : t(
+                  trip ? 'trip.photoStopUnavailable' : 'trip.photoCheckingStop',
+                )}
+          </Text>
+          {photo.error && (
+            <InlineErrorBanner
+              message={t(
+                photo.error === 'permission'
+                  ? 'trip.photoCameraPermission'
+                  : 'trip.cameraFailed',
+              )}
+            />
+          )}
+          {photo.error === 'permission' && (
+            <SecondaryButton
+              label={t('trip.photoOpenSettings')}
+              onPress={() => void openDeviceSettings()}
+            />
+          )}
+          <PrimaryButton
+            compact
+            iconName="photo_camera"
+            label={t('trip.photoCapture')}
+            disabled={!ready}
+            loading={photo.capturing}
+            style={ready ? styles.capture : undefined}
+            onPress={() => void photo.capture()}
+          />
+          <Pressable
+            style={styles.notNow}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.notNow')}
+            disabled={photo.capturing}
+            onPress={dismiss}
+          >
+            <Text style={styles.status}>{t('common.notNow')}</Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
+  overlay: {
     flex: 1,
-    backgroundColor: '#000',
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(3, 7, 29, 0.32)',
   },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '88%',
+  },
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 10,
+    backgroundColor: colors.outlineVariant,
+  },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  body: { padding: spacing.containerPadding, gap: 12 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  close: {
+    marginLeft: 'auto',
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notNow: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  statusIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.homeMint,
+  },
+  status: { ...typography.bodyMd, fontWeight: '600', color: colors.primary },
+  title: { ...typography.headlineMd, color: colors.primary },
+  subtitle: { ...typography.bodyMd, color: colors.onSurfaceVariant },
+  capture: { backgroundColor: '#087A51' },
 });
 
 export default DeliveryProofCameraScreen;

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   TextInput,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius } from '../../theme';
@@ -15,10 +16,12 @@ import { AppHeader } from '../../components/molecules/AppHeader';
 import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
 import { PaymentGateNotice } from '../../components/molecules/PaymentGateNotice';
 import { OTPInput } from '../../components/atoms/OTPInput';
+import Icon from '../../components/atoms/Icon';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { SecondaryButton } from '../../components/atoms/SecondaryButton';
 import { useLiveTrip } from '../../hooks/useActiveTrip';
 import { usePaymentGate } from '../../hooks/usePaymentGate';
+import { canTakeDeliveryPhoto } from '../../hooks/useDeliveryPhotoCapture';
 import { useI18n } from '../../i18n';
 import {
   dropHandoverAllowed,
@@ -31,6 +34,7 @@ import {
   engineStatusOf,
 } from '../../services/trip/tripErrors';
 import type { HomeScreenProps } from '../../types/navigation';
+import type { ActiveTrip } from '../../types/trip';
 
 /** Receiver code length. */
 const OTP_LENGTH = 4;
@@ -66,8 +70,55 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   testID,
 }) => {
   const { tripId, stopId } = route.params;
-  const { t } = useI18n();
   const trip = useLiveTrip(tripId);
+  return (
+    <SafeAreaView style={styles.safeArea} testID={testID}>
+      <AppHeader
+        title={otpVerificationLabels.dropOtpTitle}
+        onBackPress={() => navigation.goBack()}
+        showBackButton
+      />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <DropOTPContent
+            key={`${tripId}:${stopId}`}
+            trip={trip}
+            tripId={tripId}
+            stopId={stopId}
+            navigation={navigation}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+};
+
+export function DropOTPContent({
+  trip,
+  tripId,
+  stopId,
+  navigation,
+  onLeave,
+  onCollect,
+}: {
+  trip: ActiveTrip | null;
+  tripId: string;
+  stopId: string;
+  navigation: Pick<
+    HomeScreenProps<'DropOTP'>['navigation'],
+    'navigate' | 'popToTop'
+  >;
+  onLeave?: () => void;
+  onCollect?: (backendTripId: string) => void;
+}) {
+  const { t } = useI18n();
   const status = trip ? engineStatusOf(trip) : null;
   const stop = trip?.stops.find(s => s.id === stopId && s.type !== 'pickup');
   const current = trip ? trip.stops[trip.currentStopIndex] : undefined;
@@ -86,9 +137,19 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   const [showFail, setShowFail] = useState(false);
   const [reason, setReason] = useState('');
   const [completionPending, setCompletionPending] = useState(false);
+  const running = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const run = useCallback(
     async (kind: Exclude<Busy, null>, action: () => Promise<unknown>) => {
+      if (running.current) return false;
+      running.current = true;
       setBusy(kind);
       setError(null);
       try {
@@ -98,6 +159,7 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
         setError(describeTripError(e, t));
         return false;
       } finally {
+        running.current = false;
         setBusy(null);
       }
     },
@@ -111,16 +173,22 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   }, [run, tripId, stopId]);
 
   const handleVerify = useCallback(async () => {
-    const ok = await run('otp', () =>
-      TripController.getInstance().verifyDropOTP(tripId, stopId, otp),
-    );
+    const ok = await run('otp', async () => {
+      const { trip: verifiedTrip } =
+        await TripController.getInstance().verifyDropOTP(tripId, stopId, otp);
+      if (!canTakeDeliveryPhoto(verifiedTrip, tripId, stopId)) {
+        throw new Error(t('trip.photoStopUnavailable'));
+      }
+    });
     if (ok) {
+      if (!mounted.current) return;
       setOtp('');
+      onLeave?.();
       navigation.navigate('DeliveryProofCamera', { tripId, stopId });
     } else {
       gate.refresh();
     }
-  }, [run, tripId, stopId, otp, navigation, gate]);
+  }, [run, tripId, stopId, otp, navigation, gate, onLeave, t]);
 
   const handleReportFailure = useCallback(async () => {
     const ok = await run('fail', () =>
@@ -144,7 +212,10 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
     setError(null);
     try {
       const result = await TripController.getInstance().completeTrip(tripId);
-      if (result.completion === 'PENDING' || result.trip.engineStatus !== 'COMPLETED') {
+      if (
+        result.completion === 'PENDING' ||
+        result.trip.engineStatus !== 'COMPLETED'
+      ) {
         setCompletionPending(true);
       } else {
         setCompletionPending(false);
@@ -159,9 +230,15 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   }, [tripId, navigation, t, gate]);
 
   const handleCollect = useCallback(
-    (backendTripId: string) =>
-      navigation.navigate('CollectPayment', { tripId: backendTripId }),
-    [navigation],
+    (backendTripId: string) => {
+      if (onCollect) {
+        onCollect(backendTripId);
+        return;
+      }
+      onLeave?.();
+      navigation.navigate('CollectPayment', { tripId: backendTripId });
+    },
+    [navigation, onLeave, onCollect],
   );
 
   const reasonOk =
@@ -200,11 +277,20 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
         />
       </View>
     ) : (
-      <SecondaryButton
-        label={t('trip.deliveryFailed')}
+      <Pressable
         onPress={() => setShowFail(true)}
         disabled={busy !== null}
-      />
+        accessibilityRole="button"
+        accessibilityLabel={t('trip.deliveryFailed')}
+        accessibilityState={{ disabled: busy !== null }}
+        style={({ pressed }) => [
+          styles.failAction,
+          (pressed || busy !== null) && styles.actionMuted,
+        ]}
+      >
+        <Icon name="outlined_flag" size={17} color={colors.error} />
+        <Text style={styles.failActionLabel}>{t('trip.deliveryFailed')}</Text>
+      </Pressable>
     );
 
   const renderBody = () => {
@@ -333,9 +419,13 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
               <Text style={styles.title}>{t('trip.otpVerified')}</Text>
               <PrimaryButton
                 label={t('trip.takePhoto')}
-                onPress={() =>
-                  navigation.navigate('DeliveryProofCamera', { tripId, stopId })
-                }
+                onPress={() => {
+                  onLeave?.();
+                  navigation.navigate('DeliveryProofCamera', {
+                    tripId,
+                    stopId,
+                  });
+                }}
                 disabled={busy !== null}
               />
               {failForm()}
@@ -344,7 +434,6 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
         }
         return (
           <>
-            <Text style={styles.badge}>{t('trip.atDrop', { n })}</Text>
             <PaymentGateNotice
               view={gate.view}
               error={gate.error}
@@ -352,28 +441,38 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
               stage="DROP"
               sequence={sequence}
               onCollect={handleCollect}
+              dropVerification
+              disabled={busy !== null}
             />
-            <Text style={styles.title}>
-              {otpVerificationLabels.dropOtpTitle}
-            </Text>
-            <Text style={styles.subtitle}>
-              {otpAllowed
-                ? otpVerificationLabels.dropOtpSubtitle
-                : t('trip.otpLocked')}
-            </Text>
+            <View style={styles.otpSection}>
+              <View style={styles.otpHeadingRow}>
+                <Icon
+                  name={otpAllowed ? 'verified_user' : 'lock_outline'}
+                  size={17}
+                  color={colors.onSurfaceVariant}
+                />
+                <Text style={styles.otpHeading}>{t('trip.dropOtpLabel')}</Text>
+              </View>
+              <Text style={styles.otpHint}>
+                {t(otpAllowed ? 'trip.dropOtpHint' : 'trip.dropOtpLocked')}
+              </Text>
+            </View>
             <OTPInput
               length={OTP_LENGTH}
               value={otp}
               onChange={setOtp}
               onComplete={setOtp}
               hasError={error !== null}
+              disabled={!otpAllowed || busy !== null}
+              compact
               style={styles.otpInput}
             />
             <PrimaryButton
-              label={otpVerificationLabels.verifyLabel}
+              label={t('trip.verifyDropOtp')}
               onPress={handleVerify}
               disabled={otp.length < OTP_LENGTH || !otpAllowed || busy !== null}
               loading={busy === 'otp'}
+              compact
             />
             {failForm()}
           </>
@@ -412,36 +511,21 @@ export const DropOTPScreen: React.FC<DropOTPScreenProps> = ({
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} testID={testID}>
-      <AppHeader
-        title={otpVerificationLabels.dropOtpTitle}
-        onBackPress={() => navigation.goBack()}
-        showBackButton
-      />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
-          {error ? (
-            <InlineErrorBanner
-              message={error}
-              onRetry={handleRefresh}
-              retryLabel={t('trip.refresh')}
-            />
-          ) : null}
-          {renderBody()}
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    <View style={styles.form}>
+      {error ? (
+        <InlineErrorBanner
+          message={error}
+          onRetry={handleRefresh}
+          retryLabel={t('trip.refresh')}
+        />
+      ) : null}
+      {renderBody()}
+    </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
+  form: { gap: spacing.md },
   safeArea: {
     flex: 1,
     backgroundColor: colors.surface,
@@ -459,10 +543,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     paddingVertical: spacing.xxl,
   },
-  badge: {
-    ...typography.labelCaps,
-    color: colors.onSurfaceVariant,
-  },
   title: {
     ...typography.headlineMd,
     color: colors.onSurface,
@@ -477,7 +557,42 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
   },
   otpInput: {
-    marginTop: spacing.md,
+    marginVertical: 2,
+  },
+  otpSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.homeBorder,
+    paddingTop: 14,
+    gap: 4,
+  },
+  otpHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  otpHeading: {
+    ...typography.bodyMd,
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  otpHint: {
+    ...typography.labelSm,
+    color: colors.onSurfaceVariant,
+    paddingLeft: 25,
+  },
+  failAction: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#E8AAA7',
+    borderRadius: 10,
+    backgroundColor: '#FFF1F0',
+  },
+  actionMuted: { opacity: 0.65 },
+  failActionLabel: {
+    ...typography.bodyMd,
+    color: colors.error,
+    fontWeight: '600',
   },
   errorText: {
     ...typography.bodyMd,

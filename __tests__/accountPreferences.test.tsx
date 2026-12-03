@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Linking, Alert, Text } from 'react-native';
+import { Linking, Alert, Switch, Text } from 'react-native';
 import { SettingsScreen } from '../src/screens/account/SettingsScreen';
 import { SettingsRow } from '../src/components/molecules/SettingsRow';
 import { SupportContactPanel } from '../src/components/account/SupportContactPanel';
@@ -12,6 +12,9 @@ import { SubscriptionResultScreen } from '../src/screens/account/SubscriptionRes
 import { SubscriptionService } from '../src/services/subscription/SubscriptionService';
 import { openSupportContact } from '../src/services/supportContact';
 import { SUPPORT_EMAIL, SUPPORT_PHONE_LABEL } from '../src/config/support';
+import { NotificationPreferences } from '../src/components/notifications/NotificationPreferences';
+import * as notificationApi from '../src/services/notifications/NotificationApi';
+import { floatingPanel } from '../src/services/tracking/FloatingPanel';
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
 jest.mock('../src/i18n', () => ({
   useI18n: () => ({ locale: 'hi', t: (key: string) => key }),
@@ -48,6 +51,7 @@ afterEach(() => {
 });
 test('Settings has unique working destinations and the actual selected language', async () => {
   const navigation = nav();
+  jest.spyOn(floatingPanel, 'isAvailable').mockReturnValue(false);
   const view = await mount(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
   expect(rows).toHaveLength(4);
@@ -57,9 +61,9 @@ test('Settings has unique working destinations and the actual selected language'
   });
   expect(navigation.navigate.mock.calls).toEqual([
     ['LanguageSelection'],
-    ['Notifications'],
-    ['Support'],
+    ['NotificationSettings'],
     ['Privacy'],
+    ['Support'],
   ]);
   expect(text(view)).not.toContain('Subscriptions');
   expect(text(view)).not.toContain('Logout');
@@ -86,17 +90,38 @@ test('support opens the dialer/mail composer only on a tap and exposes a failure
   );
   await act(async () => view.unmount());
 });
-test('Privacy opens OS settings and does not invent a published policy or completed deletion', async () => {
-  const settings = jest
-    .spyOn(Linking, 'openSettings')
-    .mockResolvedValue(undefined);
+test('Privacy links to the permission page and routes privacy requests to support', async () => {
+  const navigation = nav();
   const view = await mount(
-    <PrivacyScreen navigation={nav() as never} route={{} as never} />,
+    <PrivacyScreen navigation={navigation as never} route={{} as never} />,
   );
-  expect(text(view)).toContain('has not been configured');
-  expect(text(view)).toContain('deletion is not connected');
-  await act(async () => view.root.findByType(SettingsRow).props.onPress());
-  expect(settings).toHaveBeenCalledTimes(1);
+  const rows = view.root.findAllByType(SettingsRow);
+  await act(async () => {
+    rows[0].props.onPress();
+    rows[1].props.onPress();
+  });
+  expect(navigation.navigate.mock.calls).toEqual([
+    ['DataPermissions'],
+    ['HelpSupport', { topic: 'privacy' }],
+  ]);
+  await act(async () => view.unmount());
+});
+test('notification switches keep the confirmed value when saving fails', async () => {
+  const initial = { tripRequests: true, tripUpdates: true, walletPayments: true,
+    verification: true, announcements: true, soundEnabled: true };
+  const api = jest.spyOn(notificationApi, 'notificationPreferences')
+    .mockResolvedValueOnce(initial)
+    .mockRejectedValueOnce(new Error('Network unavailable'))
+    .mockResolvedValueOnce({ ...initial, tripRequests: false });
+  const view = await mount(<NotificationPreferences />);
+  const toggle = () => view.root.findAllByType(Switch).find(node => node.props.accessibilityLabel === 'Trip requests')!;
+  expect(toggle().props.value).toBe(true);
+  await act(async () => toggle().props.onValueChange(false));
+  expect(text(view)).toContain('Your change was not saved');
+  expect(toggle().props.value).toBe(true);
+  await act(async () => toggle().props.onValueChange(false));
+  expect(api).toHaveBeenLastCalledWith({ tripRequests: false });
+  expect(toggle().props.value).toBe(false);
   await act(async () => view.unmount());
 });
 test('account review uses actual status and connects support/privacy/refresh without a fabricated reason', async () => {

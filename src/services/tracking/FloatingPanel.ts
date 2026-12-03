@@ -5,6 +5,7 @@ import type { OfferRoadRoutes } from '../trip/OfferRoadRoutes';
 const native = () => Platform.OS === 'android' ? NativeModules.PartnerFloatingPanel : null;
 let routeState: { offer: string; expiry: number; at: number; routes: OfferRoadRoutes } | null = null;
 export const floatingPanel = {
+  isAvailable: () => !!native(),
   status: async (): Promise<{ enabled: boolean; permission: boolean }> => native()?.status() ?? { enabled: false, permission: false },
   enable: async (enabled: boolean) => { await native()?.enable(enabled); },
   permission: async () => { await native()?.permission(); },

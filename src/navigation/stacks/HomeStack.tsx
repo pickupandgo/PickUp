@@ -37,7 +37,8 @@ export const HomeStack: React.FC = () => {
 
       {/* Active Trip Flow */}
       <Stack.Screen name="TripOffer" component={NewTripOfferScreen} />
-      <Stack.Screen name="ActiveTrip" component={ActiveTripScreen} />
+      <Stack.Screen name="ActiveTrip" component={ActiveTripScreen} getId={({ params }) => params.tripId} />
+      {/* Compatibility for existing navigation state. New trips use the ActiveTrip dock. */}
       <Stack.Screen name="Navigation" component={NavigationScreen} />
       <Stack.Screen name="MultiStopJourney" component={MultiStopJourneyScreen} />
 
@@ -50,7 +51,7 @@ export const HomeStack: React.FC = () => {
       <Stack.Screen
         name="DeliveryProofCamera"
         component={DeliveryProofCameraScreen}
-        options={{ animation: 'fade' }}
+        options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }}
       />
       <Stack.Screen name="DeliveryProofPreview" component={DeliveryProofPreviewScreen} />
 

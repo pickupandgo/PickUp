@@ -19,12 +19,18 @@ export class TripRoutePlanner {
   private busy = false;
   private lastAttempt = -Infinity;
   private fetchedAt = -Infinity;
-  constructor(private readonly provider: RoutingProvider, private readonly deviation = 50, private readonly staleMs = 60000) {}
+  constructor(
+    private readonly provider: RoutingProvider,
+    private readonly deviation = 50,
+    private readonly staleMs = 60000,
+    private readonly currentStopOnly = false,
+  ) {}
 
   invalidate() { ++this.version; this.key = ''; this.state = { route: null, isLoading: false, error: null }; }
 
   async update(trip: ActiveTrip | null, fix: LocationResult | null, now = Date.now()): Promise<RouteState> {
-    const stops = navigationStops(trip);
+    const remaining = navigationStops(trip);
+    const stops = this.currentStopOnly ? remaining.slice(0, 1) : remaining;
     const key = JSON.stringify([trip?.id, trip?.paymentTripId, stops.map(s => [s.id, s.latitude, s.longitude])]);
     if (key !== this.key) {
       ++this.version; this.key = key; this.lastAttempt = -Infinity;

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import Icon from '../atoms/Icon';
 import { SecondaryButton } from '../atoms/SecondaryButton';
+import { SwipeToCollect } from '../atoms/SwipeToCollect';
 import { colors, typography, spacing, borderRadius } from '../../theme';
 import { useI18n } from '../../i18n';
 import type { PaymentGateView } from '../../hooks/usePaymentGate';
@@ -22,6 +23,8 @@ export interface PaymentGateNoticeProps {
   readonly sequence?: number;
   /** Opens the collect screen for the payment backend's trip id. */
   readonly onCollect: (backendTripId: string) => void;
+  readonly dropVerification?: boolean;
+  readonly disabled?: boolean;
   readonly testID?: string;
 }
 
@@ -39,6 +42,8 @@ export const PaymentGateNotice: React.FC<PaymentGateNoticeProps> = ({
   stage,
   sequence,
   onCollect,
+  dropVerification = false,
+  disabled = false,
   testID,
 }) => {
   const { t } = useI18n();
@@ -84,6 +89,7 @@ export const PaymentGateNotice: React.FC<PaymentGateNoticeProps> = ({
   );
 
   let body: React.ReactNode;
+  let showPaymentSlider = false;
   if (view.kind === 'loading') {
     body = line(
       error ? t('trip.gateRetrying') : t('trip.gateChecking'),
@@ -132,24 +138,44 @@ export const PaymentGateNotice: React.FC<PaymentGateNoticeProps> = ({
       gate.paymentState === 'PAYMENT_REQUIRED' ||
       gate.paymentState === 'PAYMENT_FAILED'
     ) {
+      showPaymentSlider = dropVerification;
       body = (
         <>
-          {line(
-            stage === 'DROP' && gate.stopSequence !== null
-              ? t('trip.dropPaymentRequired', { amount, n })
-              : t('trip.paymentRequired', { amount }),
-            'owed',
+          {showPaymentSlider ? (
+            <View style={styles.amountRow}>
+              <Icon name="payments" size={19} color={colors.homeGreen} />
+              <Text style={styles.amountLabel}>{t('trip.paymentDue')}</Text>
+              {amount ? <Text style={styles.amount}>{amount}</Text> : null}
+            </View>
+          ) : (
+            line(
+              stage === 'DROP' && gate.stopSequence !== null
+                ? t('trip.dropPaymentRequired', { amount, n })
+                : t('trip.paymentRequired', { amount }),
+              'owed',
+            )
           )}
           {gate.paymentState === 'PAYMENT_FAILED' && gate.lastFailure ? (
             <Text style={styles.note}>
               {t('trip.lastFailure', { reason: gate.lastFailure })}
             </Text>
           ) : null}
-          <Text style={styles.note}>{t('trip.handoverLocked')}</Text>
-          <SecondaryButton
-            label={t('trip.collectPayment')}
-            onPress={() => onCollect(view.trip.tripId)}
-          />
+          {showPaymentSlider ? (
+            <SwipeToCollect
+              label={t('trip.slideToCollect')}
+              actionLabel={t('trip.collectPayment')}
+              disabled={disabled}
+              onCollect={() => onCollect(view.trip.tripId)}
+            />
+          ) : (
+            <>
+              <Text style={styles.note}>{t('trip.handoverLocked')}</Text>
+              <SecondaryButton
+                label={t('trip.collectPayment')}
+                onPress={() => onCollect(view.trip.tripId)}
+              />
+            </>
+          )}
         </>
       );
     } else if (gate.paymentState === 'PAYMENT_PROCESSING') {
@@ -160,6 +186,7 @@ export const PaymentGateNotice: React.FC<PaymentGateNoticeProps> = ({
           <SecondaryButton
             label={t('trip.openQr')}
             onPress={() => onCollect(view.trip.tripId)}
+            disabled={disabled}
           />
         </>
       );
@@ -171,7 +198,14 @@ export const PaymentGateNotice: React.FC<PaymentGateNoticeProps> = ({
   }
 
   return (
-    <View style={styles.card} testID={testID}>
+    <View
+      style={[
+        styles.card,
+        dropVerification && styles.compactCard,
+        showPaymentSlider && styles.sliderCard,
+      ]}
+      testID={testID}
+    >
       {body}
       {error && view.kind === 'ready' ? (
         <Text style={styles.note}>{t('trip.gateRetrying')}</Text>
@@ -188,6 +222,25 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     marginBottom: spacing.md,
   },
+  compactCard: { marginBottom: 0, padding: spacing.gutter },
+  sliderCard: { backgroundColor: colors.transparent, padding: 0, gap: 12 },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 54,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.homeBorder,
+    backgroundColor: colors.surface,
+  },
+  amountLabel: {
+    ...typography.bodyMd,
+    color: colors.primary,
+    flex: 1,
+  },
+  amount: { fontSize: 19, fontWeight: '600', color: colors.primary },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

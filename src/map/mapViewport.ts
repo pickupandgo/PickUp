@@ -59,3 +59,10 @@ export function viewportInsets(
     right: Math.round(right * horizontalScale),
   };
 }
+
+/** Keep the GPS marker below the middle of the visible map so the road ahead has room. */
+export function navigationViewportInsets(padding: MapInsets, height: number): MapInsets {
+  const visibleHeight = Math.max(0, height - padding.top - padding.bottom);
+  const lookAhead = Math.min(Math.round(visibleHeight / 3), Math.max(0, visibleHeight - 80));
+  return { ...padding, top: padding.top + lookAhead };
+}

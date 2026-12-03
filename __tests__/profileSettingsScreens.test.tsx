@@ -1,10 +1,9 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Image, Linking, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
+import { Image, Linking, Platform, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
 import { PartnerAppHeader } from '../src/components/molecules/PartnerAppHeader';
 import { PrimaryButton } from '../src/components/atoms/PrimaryButton';
 import { AppHeader } from '../src/components/molecules/AppHeader';
-import { AccountHeader } from '../src/components/account/AccountLayout';
 import { SettingsRow } from '../src/components/molecules/SettingsRow';
 import { DocumentNavigationCard } from '../src/components/documents/DocumentNavigationCard';
 import { ProfileScreen } from '../src/screens/account/ProfileScreen';
@@ -15,6 +14,7 @@ import { DataPermissionsScreen } from '../src/screens/account/DataPermissionsScr
 import { HelpSupportScreen } from '../src/screens/account/HelpSupportScreen';
 import { EditProfileScreen } from '../src/screens/account/EditProfileScreen';
 import { legalLinks, approvedHttpsUrl, openApprovedLink } from '../src/config/legal';
+import { floatingPanel } from '../src/services/tracking/FloatingPanel';
 
 jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(jest.requireActual('react-native')), Pressable: { value: 'Pressable' } }));
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
@@ -49,20 +49,21 @@ test('Profile displays server name/photo and routes both clear edit entry points
   await act(() => view.root.findByType(SettingsRow).props.onPress()); expect(navigation.navigate).toHaveBeenLastCalledWith('Settings');
 }, 15000); // Allow the first Profile render to cold-load React Native Image on Windows.
 test('Settings retains preferences and privacy once; documents and logout remain on Account', async () => {
+  jest.spyOn(floatingPanel, 'isAvailable').mockReturnValue(true);
   await render(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
-  expect(rows.map(row => row.props.label)).toEqual(['Language', 'Floating window', 'Notifications', 'Help & support', 'Privacy & permissions']);
+  expect(rows.map(row => row.props.label)).toEqual(['Language', 'Notification settings', 'Floating window', 'Privacy & permissions', 'Help & support']);
   for (const row of rows) await act(() => row.props.onPress());
-  expect(navigation.navigate.mock.calls).toEqual([['LanguageSelection'], ['FloatingWindow'], ['Notifications'], ['Support'], ['Privacy']]);
+  expect(navigation.navigate.mock.calls).toEqual([['LanguageSelection'], ['NotificationSettings'], ['FloatingWindow'], ['Privacy'], ['Support']]);
   expect(text()).not.toMatch(/Subscription|Logout/);
-  await act(() => view.root.findByType(AccountHeader).props.onBack()); expect(navigation.goBack).toHaveBeenCalled();
+  await act(() => view.root.findByType(AppHeader).props.onBackPress()); expect(navigation.goBack).toHaveBeenCalled();
 });
 test('Privacy category cards open the correct legal, permission and support routes', async () => {
   await render(<PrivacyScreen navigation={navigation as never} route={{} as never} />);
-  const cards = view.root.findAllByType(DocumentNavigationCard);
-  expect(cards.map(card => card.props.title)).toEqual(['Privacy Policy', 'Terms of Service', 'Data and Permissions', 'Privacy Support']);
+  const cards = view.root.findAllByType(SettingsRow);
+  expect(cards.map(card => card.props.label)).toEqual(['Data and permissions', 'Privacy support', 'Privacy policy', 'Terms of service']);
   for (const card of cards) await act(() => card.props.onPress());
-  expect(navigation.navigate.mock.calls).toEqual([['LegalInformation', { document: 'privacy' }], ['LegalInformation', { document: 'terms' }], ['DataPermissions'], ['HelpSupport', { topic: 'privacy' }]]);
+  expect(navigation.navigate.mock.calls).toEqual([['DataPermissions'], ['HelpSupport', { topic: 'privacy' }], ['LegalInformation', { document: 'privacy' }], ['LegalInformation', { document: 'terms' }]]);
 });
 test('approved supplied Privacy Policy opens safely, with useful feedback if browser launch fails', async () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
@@ -71,11 +72,13 @@ test('approved supplied Privacy Policy opens safely, with useful feedback if bro
   await press('View Privacy Policy'); expect(open).toHaveBeenCalledWith('https://www.multipleride.com/privacy');
   open.mockRejectedValue(new Error('No handler')); await press('View Privacy Policy'); expect(text()).toContain('Could not open this page');
 });
-test('missing Terms and support have clear states and never fabricate legal promises or a contact', async () => {
+test('missing Terms and account removal have clear states and privacy support opens the email composer', async () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(<LegalInformationScreen navigation={navigation as never} route={{ params: { document: 'terms' } } as never} />);
-  expect(text()).toContain('not available'); expect(view.root.findAllByType(PrimaryButton)).toHaveLength(0);
+  expect(text()).toContain('unavailable'); expect(view.root.findAllByType(SettingsRow)).toHaveLength(0);
   await act(() => view.unmount()); await render(<HelpSupportScreen navigation={navigation as never} route={{ params: { topic: 'privacy' } } as never} />);
-  expect(text()).toContain('Support contact information is not available'); expect(text()).toContain('does not currently provide an account-removal request flow');
+  expect(text()).toContain('In-app account removal is currently unavailable');
+  await press('Email privacy support'); expect(open.mock.calls[0][0]).toMatch(/^mailto:/);
   await press('Privacy Policy'); expect(navigation.navigate).toHaveBeenCalledWith('LegalInformation', { document: 'privacy' });
 });
 test('configured Terms URL opens and unsafe URL schemes/credentials are rejected', async () => {
@@ -92,8 +95,9 @@ test('Data and Permissions opens actual app settings and handles missing setting
   const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
   await render(<DataPermissionsScreen navigation={navigation as never} route={{} as never} />);
   expect(text()).toContain('Location'); expect(text()).toContain('Camera and document uploads');
-  await press('Open Android app settings'); expect(open).toHaveBeenCalledTimes(1);
-  open.mockRejectedValue(new Error('Unavailable')); await press('Open Android app settings'); expect(text()).toContain('Could not open app settings');
+  const label = Platform.OS === 'android' ? 'Open Android app settings' : 'Open app settings';
+  await press(label); expect(open).toHaveBeenCalledTimes(1);
+  open.mockRejectedValue(new Error('Unavailable')); await press(label); expect(text()).toContain('Could not open app settings');
 });
 test('editor loads actual values, preserves phone/identity fields, and saves only after confirmation', async () => {
   await render(<EditProfileScreen navigation={navigation as never} route={{} as never} />);

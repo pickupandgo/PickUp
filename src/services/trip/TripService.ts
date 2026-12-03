@@ -7,6 +7,7 @@ import { backendTripHistory } from './TripHistoryService';
 
 /** What an engine action answered: the trip as the engine has it now. */
 export interface TripActionResult {
+  readonly paymentSync?: engine.EngineActionResult['paymentSync'];
   readonly trip: ActiveTrip;
   /** False when the engine had already recorded this step (a repeat changes nothing). */
   readonly changed: boolean;
@@ -22,6 +23,7 @@ export interface TripActionResult {
  * guess; a failure always throws.
  */
 export interface ITripService {
+  cancelTrip(tripId: string, reason: string, testOnly?: boolean): Promise<TripActionResult>;
   getOffer(): Promise<TripOffer | null>;
   /** Accept a ride offer: the engine's trip for it (the same one if accepted before). */
   acceptTrip(rideId: string): Promise<ActiveTrip>;
@@ -277,6 +279,15 @@ export class MockTripService implements ITripService {
     return engine.engineTripToActiveTrip(this.trip);
   }
 
+  async cancelTrip(_tripId: string, reason: string, testOnly = false): Promise<TripActionResult> {
+    if (reason.trim().length < 3 || reason.trim().length > 200) throw new RangeError('Enter a reason (3-200 characters).');
+    if (this.trip.status === 'CANCELLED') return this.result(false);
+    if (!['DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'PICKUP_VERIFIED'].includes(this.trip.status) &&
+      !(testOnly && ['IN_TRANSIT', 'DROP_PROGRESS'].includes(this.trip.status))) return this.refuse('This trip cannot be cancelled.');
+    this.update({ status: 'CANCELLED' });
+    return this.result(true);
+  }
+
   async completeTrip(_tripId: string): Promise<TripActionResult> {
     await delay(800);
     if (this.trip.status === 'COMPLETED') {
@@ -313,6 +324,7 @@ function requireDriverId(): string {
 }
 
 const toResult = (result: engine.EngineActionResult): TripActionResult => ({
+  paymentSync: result.paymentSync,
   trip: engine.engineTripToActiveTrip(result.trip),
   changed: result.changed,
   completion: result.completion,
@@ -325,6 +337,9 @@ const toResult = (result: engine.EngineActionResult): TripActionResult => ({
  * authenticated as the signed-in driver.
  */
 export class ApiTripService implements ITripService {
+  async cancelTrip(tripId: string, reason: string, testOnly = false): Promise<TripActionResult> {
+    return toResult(await engine.cancelTrip(tripId, reason, testOnly));
+  }
   async getOffer(): Promise<TripOffer | null> {
     return null;
   }

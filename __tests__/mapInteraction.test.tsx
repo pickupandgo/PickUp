@@ -2,32 +2,36 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { StyleSheet, ScrollView, Text } from 'react-native';
 import { DriverMap } from '../src/map/DriverMap';
+import { NavigationVehicleMarker } from '../src/map/DriverMarker';
 import { MapControls } from '../src/map/MapControls';
 import { TripMapSheet } from '../src/components/organisms/TripMapSheet';
 import { TripOfferSheet } from '../src/components/organisms/TripOfferSheet';
 import { PrimaryButton } from '../src/components/atoms/PrimaryButton';
 import { SecondaryButton } from '../src/components/atoms/SecondaryButton';
+jest.mock('../assets/navigation-markers/bike.png', () => 23);
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
 import { viewportInsets, routeCameraPoints } from '../src/map/mapViewport';
 import type { RouteData } from '../src/map/types';
 const mockFit = jest.fn(),
-  mockAnimate = jest.fn();
+  mockAnimate = jest.fn(),
+  mockGetCamera = jest.fn();
 jest.mock('react-native-maps', () => {
   const React = jest.requireActual('react');
   return {
     __esModule: true,
     PROVIDER_GOOGLE: 'google',
+    Marker: 'NativeMarker',
     default: React.forwardRef((props: any, ref: any) => {
       React.useImperativeHandle(ref, () => ({
         fitToCoordinates: mockFit,
         animateCamera: mockAnimate,
+        getCamera: mockGetCamera,
       }));
       return React.createElement('NativeMap', props, props.children);
     }),
   };
 });
 jest.mock('../src/map/MapControls', () => ({ MapControls: 'MapControls' }));
-jest.mock('../src/map/DriverMarker', () => ({ DriverMarker: 'DriverMarker' }));
 jest.mock('../src/map/PickupMarker', () => ({ PickupMarker: 'PickupMarker' }));
 jest.mock('../src/map/DropMarker', () => ({ DropMarker: 'DropMarker' }));
 jest.mock('../src/map/RoutePolyline', () => ({
@@ -59,10 +63,10 @@ const props = {
 };
 const native = (view: Renderer.ReactTestRenderer) =>
   view.root.findByType('NativeMap' as any);
-const mount = async () => {
+const mount = async (activeTripStyle = false) => {
   let view!: Renderer.ReactTestRenderer;
   await act(async () => {
-    view = Renderer.create(<DriverMap {...props} />);
+    view = Renderer.create(<DriverMap {...props} activeTripStyle={activeTripStyle} />);
   });
   await act(async () => {
     view.root
@@ -79,6 +83,7 @@ const mount = async () => {
 beforeEach(() => {
   mockFit.mockClear();
   mockAnimate.mockClear();
+  mockGetCamera.mockReset();
 });
 
 test('native padding is omitted through layout changes until GoogleMap reports ready', async () => {
@@ -165,6 +170,36 @@ test('zoom/touch gestures preserve manual ownership and a new trip resets it to 
   expect(mockFit).toHaveBeenCalledTimes(2);
   await act(async () => view.unmount());
 });
+
+test('navigation frames the assigned vehicle lower on the map and follows the road direction', async () => {
+  const view = await mount();
+  await act(async () => {
+    view.update(<DriverMap {...props} navigationMode heading={90} vehicleCategory="TWO_WHEELER" />);
+  });
+  expect(mockAnimate).toHaveBeenLastCalledWith(expect.objectContaining({ center: driver, heading: 90, pitch: 38 }), expect.anything());
+  expect(native(view).props.mapPadding).toMatchObject({ top: 167, bottom: 300 });
+  expect(view.root.findByType(NavigationVehicleMarker).props).toMatchObject({
+    vehicleCategory: 'TWO_WHEELER',
+    coordinate: driver,
+  });
+  const marker = view.root.findByType('NativeMarker' as any);
+  expect(marker.props.image).toBe(23);
+  expect(marker.props.children).toBeUndefined();
+  const moved = { ...driver, latitude: 26.24 };
+  await act(async () => {
+    view.update(<DriverMap {...props} navigationMode heading={95} currentLocation={moved} />);
+  });
+  expect(mockAnimate).toHaveBeenLastCalledWith(expect.objectContaining({ center: moved, heading: 95 }), expect.anything());
+  const westbound = { ...route, polylinePoints: [moved, { ...moved, longitude: moved.longitude - 0.0004 }] };
+  await act(async () => {
+    view.update(<DriverMap {...props} navigationMode currentLocation={moved} routeData={westbound} />);
+  });
+  expect(mockAnimate).toHaveBeenLastCalledWith(expect.objectContaining({ heading: 270 }), expect.anything());
+  await act(async () => { view.update(<DriverMap {...props} />); });
+  expect(mockFit).toHaveBeenCalledTimes(2);
+  expect(native(view).props.mapPadding).toMatchObject({ top: 80, bottom: 300 });
+  await act(async () => view.unmount());
+});
 test('changing sheet geometry refits overview, and invalid coordinates cannot reach camera fitting', async () => {
   const view = await mount();
   await act(async () => {
@@ -185,6 +220,33 @@ test('changing sheet geometry refits overview, and invalid coordinates cannot re
   ).toHaveLength(2);
   const small = viewportInsets(320, 480, { top: 120, bottom: 600 });
   expect(small.top + small.bottom).toBeLessThanOrEqual(400);
+  await act(async () => view.unmount());
+});
+
+test('active trip zoom works in overview and keeps its selected zoom while following GPS', async () => {
+  const view = await mount(true);
+  const controls = () => view.root.findByType(MapControls).props;
+  mockGetCamera.mockResolvedValue({ center: driver, heading: 0, pitch: 0, zoom: 13 });
+  await act(async () => controls().onZoomIn());
+  expect(mockAnimate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ center: driver, zoom: 14 }),
+    expect.anything(),
+  );
+
+  await act(async () => {
+    view.update(<DriverMap {...props} activeTripStyle navigationMode heading={90} />);
+  });
+  await act(async () => controls().onZoomOut());
+  const moved = { ...driver, longitude: 73.026 };
+  await act(async () => {
+    view.update(
+      <DriverMap {...props} activeTripStyle navigationMode heading={95} currentLocation={moved} />,
+    );
+  });
+  expect(mockAnimate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ center: moved, heading: 95, zoom: 16.5 }),
+    expect.anything(),
+  );
   await act(async () => view.unmount());
 });
 test('trip sheet scrolls large content, measures its height, and keeps footer actions when collapsed', async () => {
@@ -255,7 +317,7 @@ test('an offer shows every drop in its bounded scroll without burying Accept/Dec
     );
   });
   await act(async () => {
-    const details = view.root.findAllByProps({ accessibilityRole: 'button' }).find(node => node.findAllByType(Text).some(text => text.props.children === 'Addresses and stops'));
+    const details = view.root.findAllByProps({ accessibilityRole: 'button' }).find(node => node.props.accessibilityLabel === 'Addresses and stops');
     details!.props.onPress();
   });
   const scroll = view.root.findByType(ScrollView);
@@ -268,7 +330,7 @@ test('an offer shows every drop in its bounded scroll without burying Accept/Dec
     .join(' ');
   expect(texts).toContain('Full drop address 0');
   expect(texts).toContain('Full drop address 7');
-  const accept = view.root.findAllByProps({ accessibilityRole: 'button' }).find(node => node.findAllByType(Text).some(text => text.props.children === 'Accept'));
+  const accept = view.root.findAllByProps({ accessibilityRole: 'button' }).find(node => node.props.accessibilityLabel === 'Accept');
   expect(accept!.props.disabled).toBe(false);
   expect(scroll.findAllByProps({ accessibilityRole: 'button' })).not.toContain(accept);
   await act(async () => view.unmount());

@@ -54,6 +54,14 @@ it('single-flights requests, rejects late responses for old targets and permits 
   await planner.update(trip('DROP_PROGRESS', 2), fix(now + 5001), now + 5001);
   expect(planner.state.route).toBe(road);
 });
+it('uses only the current drop for the Active Trip map and switches destination after progression', async () => {
+  const provider = { getRoute: jest.fn().mockResolvedValue(road) };
+  const planner = new TripRoutePlanner(provider, undefined, undefined, true);
+  await planner.update(trip(), fix(), now);
+  expect(provider.getRoute.mock.calls[0][0].destinations).toEqual([{ latitude: 40.7, longitude: -120.95 }]);
+  await planner.update(trip('DROP_PROGRESS', 2), fix(), now);
+  expect(provider.getRoute.mock.calls[1][0].destinations).toEqual([{ latitude: 43.252, longitude: -126.453 }]);
+});
 it('expires GPS and surfaces network failures without fake routes or aggressive retry', async () => {
   const provider = { getRoute: jest.fn().mockRejectedValue(new Error('offline')) };
   const planner = new TripRoutePlanner(provider);

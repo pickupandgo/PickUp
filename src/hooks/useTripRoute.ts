@@ -11,6 +11,7 @@ export interface UseTripRouteConfig {
   tripId?: string;
   deviationThresholdMeters?: number;
   staleRouteThresholdMs?: number;
+  currentStopOnly?: boolean;
 }
 export type UseTripRouteResult = RouteState & { retry: () => void };
 export function useTripRoute(config?: UseTripRouteConfig): UseTripRouteResult {
@@ -18,13 +19,15 @@ export function useTripRoute(config?: UseTripRouteConfig): UseTripRouteResult {
   const { currentLocation } = useDriverLocation();
   const resource = useTripResource(config?.tripId);
   const trip = resource.trip;
-  const owner = `${resource.sessionUid ?? ''}:${trip?.id ?? ''}`;
+  const stopId = config?.currentStopOnly ? trip?.stops[trip.currentStopIndex]?.id : '';
+  const owner = `${resource.sessionUid ?? ''}:${trip?.id ?? ''}:${stopId ?? ''}`;
   const planner = useRef<TripRoutePlanner | null>(null);
   if (!planner.current)
     planner.current = new TripRoutePlanner(
       new EngineRoutingProvider(),
       config?.deviationThresholdMeters,
       config?.staleRouteThresholdMs,
+      config?.currentStopOnly,
     );
   const retry = useCallback(() => {
     planner.current?.invalidate();
