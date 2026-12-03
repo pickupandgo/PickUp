@@ -383,6 +383,13 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       .runInTransaction(async (tx) => {
         await lockBooking(tx, rideId);
         const bundle = await this.bundleIn(tx, rideId);
+        if (bundle.booking.customerSubject === subject) {
+          throw engineError(
+            HttpStatus.FORBIDDEN,
+            'SELF_ASSIGNMENT',
+            'You cannot accept your own booking.',
+          );
+        }
         const live =
           bundle.trip && bundle.trip.status !== 'CANCELLED'
             ? bundle.trip
@@ -808,7 +815,7 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       ).map((offer) => offer.driverSubject),
     );
     for (const driver of candidates) {
-      if (attempted.has(driver.id)) {
+      if (driver.id === booking.customerSubject || attempted.has(driver.id)) {
         continue;
       }
       try {
@@ -843,6 +850,13 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Offers an open booking to the engine-selected driver; the same offer again is a no-op. */
   private async offer(booking: EngineBooking, driverId: string): Promise<void> {
+    if (driverId === booking.customerSubject) {
+      throw engineError(
+        HttpStatus.FORBIDDEN,
+        'SELF_ASSIGNMENT',
+        'You cannot offer a driver their own booking.',
+      );
+    }
     const driver = this.drivers.findById(driverId);
     if (!driver.isAvailable || (await this.drivers.hasActiveTrip(driverId))) {
       throw engineError(

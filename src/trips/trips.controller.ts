@@ -365,6 +365,22 @@ export class TripsController {
     };
   }
 
+  @Post(':tripId/test-cancel')
+  async testCancelTrip(
+    @CurrentSubject() subject: string,
+    @Param('tripId') tripId: string,
+    @Body('reason') reason: unknown,
+  ) {
+    const checkedReason = requireReason(reason);
+    const result = await this.tripsService.cancelTrip(
+      tripId,
+      subject,
+      `[TEST CANCEL] ${checkedReason}`.slice(0, 200),
+      true,
+    );
+    return { success: true, tripStatus: result.trip.status, ...result };
+  }
+
   @Post(':tripId/cancel')
   async cancelTrip(
     @CurrentSubject() subject: string,

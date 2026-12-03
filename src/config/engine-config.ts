@@ -87,6 +87,21 @@ export const envSchema = z
       .max(60000)
       .default(1000),
     OFFER_TTL_SECONDS: z.coerce.number().int().min(5).max(600).default(15),
+    // Temporary controlled tests only: exact customerUid:driverUid pairs, comma-separated.
+    TEST_CANCELLATION_PAIRS: z
+      .string()
+      .trim()
+      .default('')
+      .refine(
+        (value) =>
+          value === '' ||
+          value
+            .split(',')
+            .every((pair) =>
+              /^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/.test(pair.trim()),
+            ),
+        'must contain exact customerUid:driverUid pairs',
+      ),
   })
   .superRefine((env, context) => {
     if (env.OUTBOX_MAX_BACKOFF_MS < env.OUTBOX_BASE_BACKOFF_MS) {
@@ -126,6 +141,7 @@ export const envSchema = z
   });
 
 export interface EngineConfig {
+  readonly testCancellationPairs?: readonly string[];
   readonly nodeEnv: 'development' | 'test' | 'production';
   readonly port: number;
   readonly database: { readonly url: string; readonly poolMax: number };
@@ -176,6 +192,9 @@ export function loadConfig(
   const env = parsed.data;
   return {
     nodeEnv: env.NODE_ENV,
+    testCancellationPairs: env.TEST_CANCELLATION_PAIRS.split(',')
+      .map((pair) => pair.trim())
+      .filter(Boolean),
     port: env.PORT,
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     auth: {

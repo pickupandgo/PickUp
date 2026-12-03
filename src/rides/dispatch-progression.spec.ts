@@ -186,6 +186,17 @@ it('skips a nearer incompatible vehicle even when its local label claims Mini Tr
   expect(h.offers.map((o) => o.driverSubject)).toEqual(['first']);
 });
 
+it('skips the booking owner and refuses self-acceptance on a shared account', async () => {
+  const h = setup();
+  h.booking.customerSubject = 'first';
+  await h.service['dispatch'](h.booking);
+  expect(h.offers.map((offer) => offer.driverSubject)).toEqual(['second']);
+  await expect(h.service.acceptRide('first', h.booking.id)).rejects.toMatchObject({
+    response: expect.objectContaining({ code: 'SELF_ASSIGNMENT' }),
+  });
+  expect(h.trips).toHaveLength(0);
+});
+
 it('expires the first offer and offers the next candidate from the server sweep without a POST', async () => {
   const h = setup();
   await h.service['dispatch'](h.booking);

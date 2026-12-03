@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   HttpStatus,
   Injectable,
+  Inject,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { otpMatches } from '../common/otp';
@@ -26,6 +28,7 @@ import {
   tripReached,
 } from './trip-progress';
 import { type TripBundle, type TripView, tripView } from './trip-views';
+import { ENGINE_CONFIG, type EngineConfig } from '../config/engine-config';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Trip statuses a trip may be cancelled from (unchanged engine rule). */
@@ -76,6 +79,7 @@ export class TripsService {
     private readonly outbox: OutboxService,
     private readonly backend: PaymentBackendClient,
     private readonly drivers: DriversService,
+    @Optional() @Inject(ENGINE_CONFIG) private readonly config?: EngineConfig,
   ) {}
 
   // ──── READS ────
@@ -166,7 +170,7 @@ export class TripsService {
       trips: await Promise.all(
         page.map(async (trip) => tripView(await this.load(trip.id))),
       ),
-      nextCursor: trips.length > 50 ? page[page.length - 1]!.id : null,
+      nextCursor: trips.length > 50 ? page[page.length - 1].id : null,
     };
   }
 
@@ -933,6 +937,7 @@ export class TripsService {
     tripId: string,
     subject: string,
     reason: string,
+    testOnly = false,
   ): Promise<ActionResult> {
     const { bookingId } = await this.locate(tripId);
     const outboxId = await this.prisma.runInTransaction(async (tx) => {
@@ -949,10 +954,26 @@ export class TripsService {
           'Only the requested customer or the assigned driver can cancel',
         );
       }
+      if (
+        testOnly &&
+        (initiator !== 'DRIVER' ||
+          !this.config?.testCancellationPairs?.includes(
+            `${booking.customerSubject}:${trip.driverSubject}`,
+          ))
+      ) {
+        throw engineError(
+          HttpStatus.FORBIDDEN,
+          'TEST_CANCELLATION_DISABLED',
+          'Test cancellation is not enabled for this customer and driver pair.',
+        );
+      }
       if (trip.status === 'CANCELLED') {
         return null;
       }
-      if (!CANCELLABLE.has(trip.status)) {
+      if (
+        !CANCELLABLE.has(trip.status) &&
+        !(testOnly && ['IN_TRANSIT', 'DROP_PROGRESS'].includes(trip.status))
+      ) {
         throw invalidTransition(trip.status, 'CANCELLED');
       }
       const now = new Date();
