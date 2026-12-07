@@ -124,6 +124,13 @@ BEGIN
     END;
 
     BEGIN
+        UPDATE public.payments SET amount_paise = amount_paise WHERE false;
+        RAISE EXCEPTION 'Payment amount UPDATE unexpectedly allowed';
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'PASS: Payment amount UPDATE denied';
+    END;
+
+    BEGIN
         UPDATE public.delivery_proofs SET key = key WHERE false;
         RAISE EXCEPTION 'Proof key UPDATE unexpectedly allowed';
     EXCEPTION WHEN insufficient_privilege THEN
