@@ -1,0 +1,40 @@
+name: Reconciled Engine synthetic validation - No Deployment
+
+on:
+  push:
+    branches: [aws/engine-reconciled-20261208]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-synthetic-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    if: github.repository == 'pickupandgo/PickUp' && github.ref == 'refs/heads/aws/engine-reconciled-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build and test on this disposable runner only
+        run: bash ops/engine-ci/run.sh
+      - name: Always clean up synthetic resources
+        if: always()
+        run: bash ops/engine-ci/cleanup.sh
+      - name: Save sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: engine-evidence/
+          retention-days: 7
+          if-no-files-found: error
