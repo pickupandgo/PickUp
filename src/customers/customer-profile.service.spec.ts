@@ -31,11 +31,11 @@ describe('Customer profile ownership and persistence', () => {
     };
     return { service: new CustomersService(prisma as unknown as PrismaService), customer };
   }
-  it('writes a strict allowlist for the authenticated ACTIVE CUSTOMER only', async () => {
+  it('writes a strict allowlist for the authenticated active non-admin customer-profile owner only', async () => {
     const { service, customer } = setup();
     const result = await service.update(principal, { name: 'Edited Name', age: 25 });
     expect(customer.updateMany).toHaveBeenCalledWith({
-      where: { id: 'profile', userId: 'owner', user: { role: 'CUSTOMER', status: 'ACTIVE' } },
+      where: { id: 'profile', userId: 'owner', user: { role: { not: 'ADMIN' }, status: 'ACTIVE' } },
       data: { name: 'Edited Name', age: 25 },
     });
     expect(result).toMatchObject({
@@ -55,7 +55,7 @@ describe('Customer profile ownership and persistence', () => {
     await service.update(principal, {});
     expect(customer.updateMany).not.toHaveBeenCalled();
     expect(customer.findFirst).toHaveBeenCalledWith({
-      where: { id: 'profile', userId: 'owner', user: { role: 'CUSTOMER', status: 'ACTIVE' } },
+      where: { id: 'profile', userId: 'owner', user: { role: { not: 'ADMIN' }, status: 'ACTIVE' } },
       select: { id: true },
     });
   });
@@ -65,13 +65,78 @@ describe('Customer profile ownership and persistence', () => {
     await expect(service.update(principal, { age: 25 })).rejects.toMatchObject({ status: 403 });
     expect(customer.findUniqueOrThrow).not.toHaveBeenCalled();
   });
-  it('rejects DRIVER principals even if a forged customer field is supplied internally', async () => {
+  it('allows DRIVER principals with their own customer profile', async () => {
     const { service, customer } = setup();
+
+    await service.update(
+      { ...principal, role: 'DRIVER' },
+      { name: 'Edited Name' },
+    );
+
+    expect(customer.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'profile',
+        userId: 'owner',
+        user: { role: { not: 'ADMIN' }, status: 'ACTIVE' },
+      },
+      data: { name: 'Edited Name' },
+    });
+  });
+
+  it('rejects DRIVER principals without a customer profile', async () => {
+    const { service, customer } = setup();
+
     await expect(
-      service.update({ ...principal, role: 'DRIVER' }, { name: 'Untrusted' }),
+      service.update(
+        { ...principal, role: 'DRIVER', customer: null },
+        { name: 'Untrusted' },
+      ),
     ).rejects.toMatchObject({ status: 403 });
+
     expect(customer.updateMany).not.toHaveBeenCalled();
   });
+
+  it('rejects a customer profile belonging to another user', async () => {
+    const { service, customer } = setup();
+
+    customer.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      service.update(
+        {
+          ...principal,
+          role: 'DRIVER',
+          customer: { id: 'another-profile' },
+        },
+        { name: 'Untrusted' },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+
+    expect(customer.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'another-profile',
+        userId: 'owner',
+        user: { role: { not: 'ADMIN' }, status: 'ACTIVE' },
+      },
+      data: { name: 'Untrusted' },
+    });
+
+    expect(customer.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('rejects ADMIN principals even with a customer profile', async () => {
+    const { service, customer } = setup();
+
+    await expect(
+      service.update(
+        { ...principal, role: 'ADMIN' },
+        { name: 'Untrusted' },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+
+    expect(customer.updateMany).not.toHaveBeenCalled();
+  });
+
   it('propagates database failures', async () => {
     const { service, customer } = setup();
     customer.updateMany.mockRejectedValueOnce(new Error('DB unavailable'));

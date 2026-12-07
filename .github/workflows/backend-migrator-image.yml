@@ -31,7 +31,7 @@ jobs:
 
           docker run --rm --network none --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" mr-reconciled-test-deps sh -ec '
             cp /source/tsconfig*.json /source/prisma.config.ts /source/nest-cli.json /app/
-            cp -R /source/src /source/prisma /source/test /app/
+            cp -R /source/src /source/prisma /source/test /source/pricing /app/
             npm run build
             npm run typecheck
             npm test -- --runInBand --ci
