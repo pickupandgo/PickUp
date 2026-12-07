@@ -79,7 +79,4 @@ AND p.prokind IN ('f', 'p', 'w')
 
 COMMIT;
 
-SET ROLE mr_ci_backend_owner;
-SET search_path = pg_catalog, public, pg_temp;
-
 \echo PASS: Dedicated CI object ownership

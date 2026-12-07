@@ -18,7 +18,7 @@ const checks = [];
       a.equal(t.length, 1);
       a.equal(t[0].tgenabled, 'O');
       a.equal(t[0].prosecdef, false);
-      a.equal(t[0].owner, 'ci_owner');
+      a.equal(t[0].owner, 'mr_ci_backend_owner');
     }
     if (mode === 'trigger-tests') {
       await c.query('BEGIN');

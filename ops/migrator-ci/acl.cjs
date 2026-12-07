@@ -160,7 +160,7 @@ if (require.main === module)
     try {
       a.equal(process.argv[2], 'ci-test');
       await c.query(
-        `CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; GRANT SELECT,INSERT,UPDATE,DELETE ON ${TABLE} TO ${ROLE}; GRANT SELECT(key),UPDATE(owner_subject) ON ${TABLE} TO ${ROLE};`,
+        `CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO ${ROLE}; GRANT SELECT,INSERT,UPDATE,DELETE ON ${TABLE} TO ${ROLE}; GRANT SELECT(key),UPDATE(owner_subject) ON ${TABLE} TO ${ROLE};`,
       );
       const data = await snapshot(c),
         p = await plan(c, 'mr_migrator_upgrade_ci');
@@ -186,6 +186,7 @@ if (require.main === module)
       a.deepEqual(q, [...allowed].sort());
       await c.query('BEGIN');
       await c.query('SET LOCAL ROLE ' + qi(ROLE));
+      await c.query('SELECT key FROM public.delivery_proofs WHERE false');
       let denied = false;
       try {
         await c.query('UPDATE delivery_proofs SET owner_subject=owner_subject WHERE false');

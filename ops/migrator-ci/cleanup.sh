@@ -7,7 +7,7 @@ test "${GITHUB_REF:-}" = refs/heads/aws/backend-reconciled-20261208
 p=mr-migrator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT;s=$RUNNER_TEMP/$p;failed=0
 mkdir -p migrator-evidence
 if docker inspect "$p-db" >/dev/null 2>&1;then docker logs "$p-db" 2>&1 | python3 ops/migrator-ci/sanitize.py "$s/password" > migrator-evidence/postgres.log;fi
-for suffix in helper upgrade fresh rerun db;do
+for suffix in helper pgclient upgrade fresh rerun db;do
  if docker inspect "$p-$suffix" >/dev/null 2>&1;then
   if test "$(docker inspect --format '{{index .Config.Labels "io.multipleride.migrator-ci"}}' "$p-$suffix")" = "$p";then docker rm -f -v "$p-$suffix" >/dev/null || failed=1;else failed=1;fi
  fi
@@ -15,7 +15,7 @@ done
 if docker network inspect "$p-net" >/dev/null 2>&1;then
  if test "$(docker network inspect --format '{{index .Labels "io.multipleride.migrator-ci"}}' "$p-net")" = "$p";then docker network rm "$p-net" >/dev/null || failed=1;else failed=1;fi
 fi
-rm -f -- "$s/upgrade.env" "$s/fresh.env" "$s/db.env" "$s/password" "$s/tls/server.key" "$s/tls/bad.key"
+rm -f -- "$s/upgrade.env" "$s/fresh.env" "$s/db.env" "$s"/{migrate,runtime}-{upgrade,fresh}.env "$s/login-roles.sql" "$s/password" "$s/tls/server.key" "$s/tls/bad.key"
 test -z "$(docker ps -aq --filter "label=io.multipleride.migrator-ci=$p")" || failed=1
 export MR_MIG_CLEANUP_FAILED=$failed
 python3 - <<'PY'

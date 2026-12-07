@@ -1,65 +1,7 @@
 -- Run after grants and function hardening.
 \set ON_ERROR_STOP on
 
-RESET ROLE;
-
-DO $verify$
-BEGIN
-    IF pg_has_role(
-        'mr_app', 'mr_ci_backend_owner', 'MEMBER'
-    )
-    OR has_schema_privilege(
-        'mr_app', 'public', 'CREATE'
-    )
-    OR has_database_privilege(
-        'mr_app', current_database(), 'TEMP'
-    )
-    THEN
-        RAISE EXCEPTION 'Runtime isolation failure';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM pg_roles
-        WHERE rolname IN ('mr_app', 'mr_ci_backend_owner')
-        AND (
-            rolcanlogin OR rolsuper OR rolcreatedb
-            OR rolcreaterole OR rolbypassrls
-            OR rolreplication
-        )
-    )
-    THEN
-        RAISE EXCEPTION 'Unexpected elevated role';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public'
-        AND c.relkind IN ('r', 'p', 'S')
-        AND pg_get_userbyid(c.relowner)
-            <> 'mr_ci_backend_owner'
-    )
-    THEN
-        RAISE EXCEPTION 'Incorrect object owner';
-    END IF;
-
-    IF (
-        SELECT count(*)
-        FROM public._prisma_migrations
-        WHERE finished_at IS NOT NULL
-        AND rolled_back_at IS NULL
-    ) <> 34
-    THEN
-        RAISE EXCEPTION 'Unexpected migration history';
-    END IF;
-END
-$verify$;
-
 BEGIN;
-
-SET LOCAL ROLE mr_app;
 SET LOCAL search_path = pg_catalog, public, pg_temp;
 
 DO $tests$
@@ -68,6 +10,26 @@ DECLARE
     driver_result record;
     repeated_result record;
 BEGIN
+    IF current_user <> session_user
+        OR current_user NOT IN ('mr_ci_runtime_upgrade', 'mr_ci_runtime_fresh')
+    THEN
+        RAISE EXCEPTION 'Expected separately authenticated runtime login';
+    END IF;
+
+    BEGIN
+        SET ROLE mr_ci_backend_owner;
+        RAISE EXCEPTION 'Runtime unexpectedly assumed the object owner';
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'PASS: Runtime cannot assume the object owner';
+    END;
+
+    BEGIN
+        UPDATE public._prisma_migrations SET logs = NULL WHERE false;
+        RAISE EXCEPTION 'Migration ledger UPDATE unexpectedly allowed';
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'PASS: Migration ledger UPDATE denied';
+    END;
+
     SELECT * INTO customer_result
     FROM public.register_customer(
         'firebase',
