@@ -1,0 +1,58 @@
+name: Reconciled Backend migrator validation - No Deployment
+on:
+  push:
+    branches: [aws/backend-reconciled-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: backend-migrator-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate-publish:
+    if: github.repository == 'pickupandgo/PickUp' && github.ref == 'refs/heads/aws/backend-reconciled-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      SOURCE_COMMIT: ${{ github.sha }}
+      IMAGE: ghcr.io/pickupandgo/mr-backend-proof-migrator
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build Backend and run isolated unit tests
+        run: |
+          set -euo pipefail
+          NODE_IMAGE=node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+
+          docker build --target deps --build-arg NODE_IMAGE="$NODE_IMAGE" -t mr-reconciled-test-deps .
+
+          docker run --rm --network none --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" mr-reconciled-test-deps sh -ec '
+            cp /source/tsconfig*.json /source/prisma.config.ts /source/nest-cli.json /app/
+            cp -R /source/src /source/prisma /source/test /app/
+            npm run build
+            npm run typecheck
+            npm test -- --runInBand --ci
+          '
+
+          docker build --target runtime --build-arg NODE_IMAGE="$NODE_IMAGE" --label org.opencontainers.image.revision="$GITHUB_SHA" -t mr-reconciled-backend-test:"$GITHUB_SHA" .
+
+          test "$(docker image inspect --format '{{.Config.User}}' mr-reconciled-backend-test:"$GITHUB_SHA")" = node
+
+          echo "BACKEND_BUILD_AND_UNIT_TESTS_PASS"
+
+      - name: Build existing migrate target and validate only disposable databases
+        run: bash ops/migrator-ci/run.sh
+      - name: Always clean up this run's synthetic databases and credentials
+        if: always()
+        run: bash ops/migrator-ci/cleanup.sh
+      - name: Save sanitized release evidence and complete inventory
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-migrator-${{ github.run_id }}-${{ github.run_attempt }}
+          path: migrator-evidence/
+          retention-days: 7
+          if-no-files-found: error

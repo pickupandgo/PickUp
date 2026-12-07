@@ -1,0 +1,4 @@
+# Linux CI scripts must retain LF line endings.
+ops/migrator-ci/** text eol=lf
+.github/workflows/*.yml text eol=lf
+prisma/sql/*.sql text eol=lf
