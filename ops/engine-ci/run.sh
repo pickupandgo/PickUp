@@ -90,7 +90,13 @@ docker run -d --name "$prefix-db" --label io.multipleride.engine-ci="$prefix" --
  --tmpfs /var/run/postgresql:rw,noexec,nosuid,nodev,size=8388608,uid=70,gid=70,mode=775 \
  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16777216,mode=1777 "$postgres" \
  -c shared_buffers=64MB -c max_connections=40 -c max_wal_size=128MB -c min_wal_size=32MB
-for i in $(seq 1 50); do if docker exec "$prefix-db" pg_isready -U ci_owner -d mr_engine_synthetic_test >/dev/null; then break; fi; sleep 1; done
+# The initdb server briefly accepts socket connections before the fixture database exists.
+for i in $(seq 1 50); do
+ if docker exec "$prefix-db" pg_isready -h 127.0.0.1 -U ci_owner -d mr_engine_synthetic_test >/dev/null; then break; fi
+ test "$(docker inspect --format '{{.State.Running}}' "$prefix-db")" = true
+ sleep 1
+done
+docker exec "$prefix-db" pg_isready -h 127.0.0.1 -U ci_owner -d mr_engine_synthetic_test >/dev/null
 psql(){ docker exec -i "$prefix-db" psql -X -q -v ON_ERROR_STOP=1 -U ci_owner -d mr_engine_synthetic_test "$@"; }
 test "$(psql -Atc 'SHOW server_version')" = 16.15
 psql -c 'CREATE DATABASE mr_engine_suite_test OWNER ci_owner;'
