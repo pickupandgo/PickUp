@@ -31,12 +31,29 @@ replace("storage.cjs",
         r"if (!/^(?:delivery-proofs\/[a-f0-9-]{36}\/\d+|onboarding\/(?:kyc|vehicle)\/[a-f0-9-]{36}\/[a-f0-9-]{36})\/[a-f0-9-]{36}$/.test(object))")
 
 replace("evidence.py", "'MANUAL_KYC_ENABLED':'false'", "'MANUAL_KYC_ENABLED':'true'")
-replace("preflight.cjs", "MANUAL_KYC_ENABLED: 'false'", "MANUAL_KYC_ENABLED: 'true'")
+replace("preflight.cjs", "MANUAL_KYC_ENABLED: 'false'", "MANUAL_KYC_ENABLED: 'true', ONBOARDING_MINIMUM_AGE: '18'")
+replace("evidence.py", "'MANUAL_KYC_ENABLED':'true'", "'MANUAL_KYC_ENABLED':'true','ONBOARDING_MINIMUM_AGE':'18'")
 replace("evidence.py", "'proof-permissions','after-backend-restart'",
-        "'proof-permissions','registration','after-backend-restart'")
+        "'proof-permissions','registration','after-registration-restart','after-backend-restart'")
 replace("run.sh", "phase background-workers-disabled-observation",
         """phase authenticated-registration-onboarding-and-trip
 helper core "$engine" engine /ci/tests.cjs registration > "$out/registration.json"
+python3 - "$out/registration.json" "$state/state.json" <<'STATE'
+import json, pathlib, sys
+result = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert result['result'] == 'PASS'
+p = pathlib.Path(sys.argv[2])
+p.write_text(json.dumps(result['state']))
+p.chmod(0o444)
+STATE
+phase restart-authenticated-journey-and-reconnect
+docker restart --time 10 "$prefix-backend" "$prefix-engine" >/dev/null
+docker run --rm --name "$prefix-helper" "${common[@]}" --network "container:$prefix-core" \\
+  --memory 384m --memory-swap 384m --cpus .5 --pids-limit 64 --env-file "$state/engine.env" \\
+  --mount "type=bind,source=$scripts,target=/ci,readonly" \\
+  --mount "type=bind,source=$state/ca.pem,target=/ci-ca.pem,readonly" \\
+  --mount "type=bind,source=$state/state.json,target=/state.json,readonly" --entrypoint node "$engine" \\
+  /ci/tests.cjs after-registration-restart > "$out/after-registration-restart.json"
 phase background-workers-disabled-observation""")
 
 tests = fixture / "tests.cjs"
@@ -64,3 +81,13 @@ replace("tests.cjs", "  else if (mode === 'faults') await faults();",
     }
   }
   else if (mode === 'faults') await faults();""")
+
+replace("tests.cjs",
+        "  state = JSON.parse(require('node:fs').readFileSync('/state.json', 'utf8'));",
+        """  state = JSON.parse(require('node:fs').readFileSync('/state.json', 'utf8'));
+  if (mode === 'after-registration-restart') {
+    subjects.customer = 'ci_registered_customer';
+    subjects.driver = 'ci_registered_driver';
+  }""")
+replace("tests.cjs", "/^after-(backend|engine|storage)-restart$/", "/^after-(backend|engine|storage|registration)-restart$/")
+replace("tests.cjs", "mode === 'business' ? { state }", "['business', 'registration'].includes(mode) ? { state }")

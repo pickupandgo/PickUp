@@ -132,7 +132,11 @@ module.exports = async function registerAndOnboard({ check, back, request, subje
       'admin', { decision: 'VERIFIED', reason });
     await back('PATCH', '/v1/admin/onboarding/vehicles/' + vehicleId + '/review',
       'admin', { decision: 'VERIFIED', reason });
-    assert.equal((await back('GET', root, 'driver')).eligible, false);
+    const reviewed = await back('GET', root, 'driver');
+    assert.equal(reviewed.eligible, false);
+    assert.equal(reviewed.profile.detailsComplete, true);
+    assert.equal(reviewed.profile.ageEligible, true);
+    assert.equal(reviewed.activeVehicle.status, 'VERIFIED');
     await back('PATCH', '/v1/admin/onboarding/drivers/' + driverId + '/decision',
       'admin', { decision: 'APPROVE', reason });
     assert.equal((await back('GET', root, 'driver')).eligible, true);
