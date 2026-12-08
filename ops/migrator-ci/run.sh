@@ -19,7 +19,7 @@ git diff --exit-code "$SOURCE_COMMIT" -- Dockerfile .dockerignore src prisma pac
 git archive "$SOURCE_COMMIT" | tar -x -C "$s/source"
 find "$s/source" -type d -exec chmod 755 {} +
 find "$s/source" -type f -exec chmod 644 {} +
-docker build --target migrate --build-arg NODE_IMAGE=node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 \
+docker build --target migrate --build-arg NODE_IMAGE=node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c \
  --label org.opencontainers.image.source=https://github.com/pickupandgo/PickUp \
  --label org.opencontainers.image.revision="$SOURCE_COMMIT" --label io.multipleride.target=migrate -t "$image" "$s/source"
 test "$(docker image inspect --format '{{.Config.User}}' "$image")" = node
