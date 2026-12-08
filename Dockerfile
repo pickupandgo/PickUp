@@ -11,6 +11,7 @@
 # No secrets are baked into any image.
 
 ARG NODE_IMAGE=node:24.21.0-alpine
+ARG RUNTIME_NODE_IMAGE=node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 # ---- dependencies, cached on the lockfile -----------------------------------------------
 FROM ${NODE_IMAGE} AS deps
@@ -36,11 +37,17 @@ COPY prisma ./prisma
 # Fetch Prisma's schema engine at build time, so the job needs no network or write access later.
 RUN node node_modules/prisma/build/index.js migrate diff \
       --from-empty --to-schema prisma/schema.prisma --script > /dev/null
+# Package managers are build tools. No service entrypoint invokes them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 USER node
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ---- runtime: production dependencies and compiled code only, as a non-root user ---------
-FROM ${NODE_IMAGE} AS runtime
+FROM ${RUNTIME_NODE_IMAGE} AS runtime
+# Package managers are build tools. No service entrypoint invokes them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json ./package.json
