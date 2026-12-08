@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import {
   acceptTrip,
@@ -256,6 +257,49 @@ describe('Engine outbox (e2e)', () => {
       expect(record?.status).toBe('DELIVERED');
       expect(ctx.backend.callsForOutbox(record!.id)).toHaveLength(1);
     }
+  });
+
+  it('recovers pending work after worker startup and sends it once with two pollers enabled', async () => {
+    const who = people('ob-autonomous-restart');
+    const trip = await acceptTrip(ctx, who);
+    ctx.backend.fail({ match: (r) => TRIP_STATUS.test(r.path), mode: 'STATUS_503' });
+    await post(ctx, `/trips/${trip.tripId}/arrive`, who.driver).expect(201);
+    const pending = await arrivalRecord(trip.rideId);
+    expect(pending).toMatchObject({ status: 'PENDING', attempts: 1 });
+    if (!pending) throw new Error('Arrival outbox record was not created');
+    expect(ctx.backend.callsForOutbox(pending.id)).toHaveLength(1);
+
+    const options = {
+      backend: ctx.backend,
+      tokens: ctx.tokens,
+      configOverrides: { OUTBOX_POLL_INTERVAL_MS: '25', DATABASE_POOL_MAX: '3' },
+    };
+    const first = await createTestApp(options);
+    try {
+      const second = await createTestApp(options);
+      try {
+        await makeDue(ctx, trip.rideId);
+        for (let poll = 0; poll < 150; poll += 1) {
+          if ((await arrivalRecord(trip.rideId))?.status === 'DELIVERED') break;
+          await delay(25);
+        }
+        expect(await arrivalRecord(trip.rideId)).toMatchObject({
+          status: 'DELIVERED',
+          attempts: 2,
+          claimId: null,
+        });
+        expect(ctx.backend.callsForOutbox(pending.id).map((call) => call.requestId)).toEqual([
+          `eng-ob-${pending.id}-1`,
+          `eng-ob-${pending.id}-2`,
+        ]);
+        expect(ctx.backend.bookings.get(trip.paymentBookingId)?.trip?.status).toBe('DRIVER_ARRIVED');
+      } finally {
+        await second.closeEngine();
+      }
+    } finally {
+      await first.closeEngine();
+    }
+    expect(ctx.backend.callsForOutbox(pending.id)).toHaveLength(2);
   });
 
   it('never lets a sender that lost its lease record an answer over the new owner (claim re-checked)', async () => {
