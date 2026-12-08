@@ -59,12 +59,26 @@ describe('Driver self-registration', () => {
     expect(await ctx.prisma.user.count({ where: { phone: driver.phone } })).toBe(1);
   });
 
-  it('refuses a customer identity at the driver bootstrap endpoint', async () => {
+  it('adds a driver profile and one wallet to the existing verified customer login', async () => {
     const customer = await createCustomer(ctx);
     const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: customer.userId } });
     const token = ctx.tokens.sign(customer.subject, { phoneNumber: user.phone });
-    const refused = await register(token).expect(409);
-    expect(refused.body.error.code).toBe('ACCOUNT_ROLE_CONFLICT');
+    const created = await register(token).expect(201);
+    const account = await ctx.prisma.user.findUniqueOrThrow({
+      where: { id: customer.userId },
+      include: { authIdentities: true, customer: true, driver: { include: { wallet: true } } },
+    });
+    expect(account.authIdentities).toHaveLength(1);
+    expect(account).toMatchObject({
+      role: 'CUSTOMER',
+      customer: { id: customer.customerId },
+      driver: {
+        id: created.body.driverId,
+        approvalStatus: 'PENDING',
+        wallet: { balancePaise: 0n },
+      },
+    });
+    expect((await register(token).expect(200)).body.driverId).toBe(created.body.driverId);
   });
 
   it('settles concurrent bootstrap attempts to one driver account', async () => {
@@ -88,15 +102,20 @@ describe('Driver self-registration', () => {
     ).toBeNull();
   });
 
-  it('refuses a driver identity at the customer bootstrap endpoint', async () => {
+  it('keeps both principal routes available after a driver adds a customer profile', async () => {
     const driver = await createDriver(ctx);
     const token = ctx.tokens.sign(driver.subject, { phoneNumber: driver.phone });
-    const refused = await request(ctx.server)
+    const created = await request(ctx.server)
       .post('/v1/customers/me')
       .set(bearer(token))
       .send()
-      .expect(409);
-    expect(refused.body.error.code).toBe('ACCOUNT_ROLE_CONFLICT');
+      .expect(201);
+    const customer = await request(ctx.server)
+      .get('/v1/customers/me')
+      .set(bearer(token))
+      .expect(200);
+    expect(customer.body.customerId).toBe(created.body.customerId);
+    expect((await register(token).expect(200)).body.driverId).toBe(driver.driverId);
   });
 
   it('keeps manual KYC fail-closed when policy, storage, and scanning are not configured', async () => {

@@ -40,10 +40,10 @@ describe('Driver road routing contract with real identity/ownership guards', () 
       .expect(403);
   });
   it('routes only the assigned Driver through the booking itinerary and keeps credentials server-side', async () => {
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const category = 'MINI_TRUCK';
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const other = await createDriver(ctx);
     const customer = await createCustomer(ctx);
-    const category = 'MINI_TRUCK'; // Match the existing approved synthetic vehicle fixture.
     await createFeeRule(ctx.prisma, { category });
     const { tripId } = await bookedTrip(ctx, customer, driver, {
       category,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { DocumentStorageService } from '../../src/onboarding/document-storage.service';
+import { OnboardingModule } from '../../src/onboarding/onboarding.module';
 import { bearer, createAdmin, createDriver, type TestDriver } from '../helpers/fixtures';
 import { createTestApp, type TestContext } from '../helpers/test-app';
 import { restrictedDatabaseUrl } from '../setup/test-database';
@@ -41,7 +42,8 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
     driver = await createDriver(fixtures, { approved: false });
     other = await createDriver(fixtures, { approved: false });
     adminToken = (await createAdmin(fixtures)).token;
-    const storage = app.app.get(DocumentStorageService);
+    // DeliveryProofsModule also provides this token. Mock the transport used by onboarding.
+    const storage = app.app.select(OnboardingModule).get(DocumentStorageService, { strict: true });
     jest.spyOn(storage, 'uploadUrl').mockImplementation(() =>
       Promise.resolve({
         url: 'https://synthetic-storage.example.test/upload',

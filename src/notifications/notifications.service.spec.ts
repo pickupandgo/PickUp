@@ -381,8 +381,9 @@ describe('Driver and Customer notification scopes', () => {
     ]);
     expect(service.readInbox).toHaveBeenCalledWith('one-user', 'DRIVER', 'driver-notice');
     expect(service.registerToken).toHaveBeenCalledTimes(1);
-    await expect(controller.inbox({ ...account, driver: null }, {}, 'DRIVER'))
-      .rejects.toMatchObject({ status: 403 });
+    await expect(
+      controller.inbox({ ...account, driver: null }, {}, 'DRIVER'),
+    ).rejects.toMatchObject({ status: 403 });
     await expect(controller.inbox(account, {}, 'ADMIN')).rejects.toMatchObject({ status: 403 });
   });
 });

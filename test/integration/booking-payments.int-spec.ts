@@ -3,13 +3,7 @@ import request from 'supertest';
 import { Prisma } from '../../src/generated/prisma/client';
 import { EarningsReconciliationService } from '../../src/reconciliation/earnings-reconciliation.service';
 import { ReconciliationService } from '../../src/reconciliation/reconciliation.service';
-import {
-  bearer,
-  createAdmin,
-  createCustomer,
-  createFeeRule,
-  uniqueCategory,
-} from '../helpers/fixtures';
+import { bearer, createAdmin, createCustomer, createFeeRule } from '../helpers/fixtures';
 import {
   advanceTrip,
   bookedTrip,
@@ -35,7 +29,7 @@ describe('Customer prepaid booking payments', () => {
 
   beforeAll(async () => {
     ctx = await createTestApp();
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
   });
 
@@ -45,7 +39,7 @@ describe('Customer prepaid booking payments', () => {
 
   async function prepaidTrip(farePaise = 50_000) {
     const customer = await createCustomer(ctx);
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const trip = await bookedTrip(ctx, customer, driver, {
       paymentMethod: 'PREPAID_UPI',
       farePaise,
@@ -257,7 +251,7 @@ describe('Customer prepaid booking payments', () => {
 
   it('refuses online payment for pay-at-pickup bookings and for paid bookings', async () => {
     const customer = await createCustomer(ctx);
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const cash = await bookedTrip(ctx, customer, driver, {
       paymentMethod: 'PAY_AT_PICKUP',
       farePaise: 30_000,

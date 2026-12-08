@@ -9,7 +9,6 @@ import {
   createFeeRule,
   fixturePricingVersion,
   type TestAdmin,
-  uniqueCategory,
 } from '../helpers/fixtures';
 import {
   advanceTrip,
@@ -39,7 +38,7 @@ describe('Trips and driver earnings', () => {
   beforeAll(async () => {
     ctx = await createTestApp();
     admin = await createAdmin(ctx);
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
   });
 
@@ -50,7 +49,7 @@ describe('Trips and driver earnings', () => {
   /** A prepaid booking, paid by webhook, delivered: ready to complete. */
   async function paidDeliveredTrip(farePaise = 50_000) {
     const customer = await createCustomer(ctx);
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const { bookingId, tripId } = await bookedTrip(ctx, customer, driver, {
       paymentMethod: 'PREPAID_UPI',
       farePaise,
@@ -149,7 +148,7 @@ describe('Trips and driver earnings', () => {
 
     it('enforces the M6 order and treats repeats as no-ops', async () => {
       const customer = await createCustomer(ctx);
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const { tripId } = await bookedTrip(ctx, customer, driver, {
         paymentMethod: 'PAY_AT_DELIVERY',
         farePaise: 50_000,
@@ -185,7 +184,7 @@ describe('Trips and driver earnings', () => {
         .expect(422);
       expect(refused.body.error.code).toBe('DRIVER_NOT_ELIGIBLE');
 
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const eligibility = await engine(ctx)
         .get(`/v1/internal/drivers/${driver.driverId}/eligibility`)
         .expect(200);
@@ -200,7 +199,7 @@ describe('Trips and driver earnings', () => {
         .expect(200);
       expect(again.body.trip.tripId).toBe(assigned.body.trip.tripId);
 
-      const other = await createHistoricalEligibleDriver(ctx);
+      const other = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const taken = await engine(ctx)
         .post(`/v1/internal/bookings/${bookingId}/assign`)
         .send({ driverSubject: other.subject })
@@ -222,7 +221,7 @@ describe('Trips and driver earnings', () => {
       const driver =
         scenario === 'unverified identity'
           ? await createDriver(ctx)
-          : await createHistoricalEligibleDriver(ctx);
+          : await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const application = await ctx.prisma.kycApplication.findFirst({
         where: { driverId: driver.driverId },
       });
@@ -287,7 +286,7 @@ describe('Trips and driver earnings', () => {
 
     it('cancels the booking and its trip; a cancelled trip cannot move', async () => {
       const customer = await createCustomer(ctx);
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const { bookingId, tripId } = await bookedTrip(ctx, customer, driver, {
         paymentMethod: 'PAY_AT_PICKUP',
         farePaise: 20_000,
@@ -305,7 +304,7 @@ describe('Trips and driver earnings', () => {
   describe('completion and earnings', () => {
     it('the payment gate refuses completion until the booking is paid', async () => {
       const customer = await createCustomer(ctx);
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const { tripId, bookingId } = await bookedTrip(ctx, customer, driver, {
         paymentMethod: 'PREPAID_UPI',
         farePaise: 50_000,
@@ -428,7 +427,7 @@ describe('Trips and driver earnings', () => {
         tdsPolicy: 'DISABLED',
       });
 
-      const other = await createHistoricalEligibleDriver(ctx);
+      const other = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       await request(ctx.server).get(`/v1/trips/${tripId}`).set(bearer(other.token)).expect(404);
       await request(ctx.server)
         .get(`/v1/earnings/${list.body.items[0].earningId as string}`)

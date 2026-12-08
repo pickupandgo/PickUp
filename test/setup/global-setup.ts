@@ -17,6 +17,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
  */
 export default async function globalSetup(): Promise<void> {
   const databaseName = assertTestDatabase(TEST_DATABASE_URL);
+  process.env.MR_INTEGRATION_TEMPLATE_URL = TEST_DATABASE_URL;
 
   await withClient(async (client) => {
     await client.query('DROP SCHEMA IF EXISTS public CASCADE');

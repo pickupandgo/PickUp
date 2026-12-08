@@ -10,7 +10,6 @@ import {
   type FixtureDeps,
   idempotencyKey,
   TEST_PRICING_CONFIG,
-  uniqueCategory,
   uniquePhone,
   uniqueSubject,
   uniqueVersionCode,
@@ -194,8 +193,8 @@ describe('Least-privilege database role', () => {
   it('serves bookings, collections, earnings and payouts with production grants', async () => {
     const admin = await createAdmin(deps);
     const customer = await createCustomer(deps);
-    const driver = await createDriver(deps);
-    const category = uniqueCategory();
+    const category = 'TWO_WHEELER';
+    const driver = await createDriver(deps, { vehicleCategory: category });
 
     // Fee rule through the admin API (the API role inserts fee rules and audit rows).
     await request(ctx.server)
@@ -716,8 +715,8 @@ describe('Least-privilege database role', () => {
   it('serves provider refunds and cash returns with production grants', async () => {
     const admin = await createAdmin(deps);
     const customer = await createCustomer(deps);
-    const driver = await createDriver(deps);
-    const category = uniqueCategory();
+    const category = 'THREE_WHEELER';
+    const driver = await createDriver(deps, { vehicleCategory: category });
     await request(ctx.server)
       .post('/v1/admin/fee-rules')
       .set(bearer(admin.token))
@@ -888,8 +887,8 @@ describe('Least-privilege database role', () => {
   // table owner (pickup-payment, delivery-stops).
   it('moves drops and trips only through their lifecycle', async () => {
     const customer = await createCustomer(deps);
-    const driver = await createDriver(deps);
-    const category = uniqueCategory();
+    const category = 'FOUR_WHEELER';
+    const driver = await createDriver(deps, { vehicleCategory: category });
     await owner.feeRule.create({
       data: {
         category,
@@ -978,8 +977,8 @@ describe('Least-privilege database role', () => {
   // are what keep it to one obligation per collection (payment flow Phase 4, stop-collections).
   it('collects and pays only the obligation owed now', async () => {
     const customer = await createCustomer(deps);
-    const driver = await createDriver(deps);
-    const category = uniqueCategory();
+    const category = 'PICKUP_TRUCK';
+    const driver = await createDriver(deps, { vehicleCategory: category });
     await owner.feeRule.create({
       data: {
         category,

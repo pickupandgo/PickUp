@@ -9,7 +9,6 @@ import {
   type TestAdmin,
   type TestCustomer,
   type TestDriver,
-  uniqueCategory,
 } from '../helpers/fixtures';
 import { assignDriver, registerBooking } from '../helpers/flows';
 import { createTestApp, type TestContext } from '../helpers/test-app';
@@ -34,11 +33,11 @@ describe('Per-stop obligation schema', () => {
 
   beforeAll(async () => {
     ctx = await createTestApp();
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
     admin = await createAdmin(ctx);
     customer = await createCustomer(ctx);
-    driver = await createHistoricalEligibleDriver(ctx);
+    driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
   });
 
   afterAll(async () => {

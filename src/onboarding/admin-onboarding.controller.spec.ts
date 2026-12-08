@@ -16,12 +16,16 @@ import { ErrorCode } from '../common/errors/error-codes';
 describe('AdminOnboardingController & InternalEligibilityController (Guards & Auth)', () => {
   let adminController: AdminOnboardingController;
   let internalController: InternalEligibilityController;
-  let onboardingService: any;
+  let onboardingService: Record<'reviewKyc' | 'verifyKyc' | 'eligibility', jest.Mock>;
+  const verifier = { verify: jest.fn() };
+  const principals = { resolve: jest.fn() };
   let guard: AuthGuard;
 
   const validInternalKey = 'internal-test-key-32-chars-minimum-123456';
 
   beforeEach(async () => {
+    verifier.verify.mockReset();
+    principals.resolve.mockReset();
     onboardingService = {
       reviewKyc: jest.fn(),
       verifyKyc: jest.fn(),
@@ -36,11 +40,11 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
         Reflector,
         {
           provide: TokenVerifier,
-          useValue: { verify: jest.fn() },
+          useValue: verifier,
         },
         {
           provide: PrincipalService,
-          useValue: { resolve: jest.fn() },
+          useValue: principals,
         },
         {
           provide: APP_CONFIG,
@@ -58,8 +62,8 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
   });
 
   function createMockContext(
-    controllerClass: any,
-    handler: Function,
+    controllerClass: typeof AdminOnboardingController | typeof InternalEligibilityController,
+    handler: (...args: never[]) => unknown,
     headers: Record<string, string | undefined> = {},
   ): ExecutionContext {
     const request = {
@@ -85,9 +89,6 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
     });
 
     it('rejects driver attempting to review KYC with 403 Forbidden', async () => {
-      const verifier = (guard as any).verifier;
-      const principals = (guard as any).principals;
-
       verifier.verify.mockResolvedValueOnce({ subject: 'fb-driver' });
       principals.resolve.mockResolvedValueOnce({
         userId: 'u-drv',
@@ -105,9 +106,6 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
     });
 
     it('rejects customer attempting to review KYC with 403 Forbidden', async () => {
-      const verifier = (guard as any).verifier;
-      const principals = (guard as any).principals;
-
       verifier.verify.mockResolvedValueOnce({ subject: 'fb-cust' });
       principals.resolve.mockResolvedValueOnce({
         userId: 'u-cust',
@@ -125,9 +123,6 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
     });
 
     it('allows an ADMIN principal to access KYC review', async () => {
-      const verifier = (guard as any).verifier;
-      const principals = (guard as any).principals;
-
       verifier.verify.mockResolvedValueOnce({ subject: 'fb-admin' });
       principals.resolve.mockResolvedValueOnce({
         userId: 'u-admin',
@@ -143,9 +138,6 @@ describe('AdminOnboardingController & InternalEligibilityController (Guards & Au
     });
 
     it('allows an ADMIN principal to access KYC verify', async () => {
-      const verifier = (guard as any).verifier;
-      const principals = (guard as any).principals;
-
       verifier.verify.mockResolvedValueOnce({ subject: 'fb-admin' });
       principals.resolve.mockResolvedValueOnce({
         userId: 'u-admin',

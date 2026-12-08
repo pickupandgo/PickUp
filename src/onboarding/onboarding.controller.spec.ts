@@ -10,10 +10,17 @@ import { OnboardingService } from './onboarding.service';
 
 describe('OnboardingController (HTTP & Guards)', () => {
   let controller: OnboardingController;
-  let onboardingService: any;
+  let onboardingService: Record<
+    'summary' | 'startKyc' | 'createVehicle' | 'submitVehicle' | 'requestDocument',
+    jest.Mock
+  >;
+  const verifier = { verify: jest.fn() };
+  const principals = { resolve: jest.fn() };
   let guard: AuthGuard;
 
   beforeEach(async () => {
+    verifier.verify.mockReset();
+    principals.resolve.mockReset();
     onboardingService = {
       summary: jest.fn(),
       startKyc: jest.fn(),
@@ -30,11 +37,11 @@ describe('OnboardingController (HTTP & Guards)', () => {
         Reflector,
         {
           provide: TokenVerifier,
-          useValue: { verify: jest.fn() },
+          useValue: verifier,
         },
         {
           provide: PrincipalService,
-          useValue: { resolve: jest.fn() },
+          useValue: principals,
         },
         {
           provide: APP_CONFIG,
@@ -47,7 +54,10 @@ describe('OnboardingController (HTTP & Guards)', () => {
     guard = module.get<AuthGuard>(AuthGuard);
   });
 
-  function createMockContext(handler: Function, authorizationHeader?: string): ExecutionContext {
+  function createMockContext(
+    handler: (...args: never[]) => unknown,
+    authorizationHeader?: string,
+  ): ExecutionContext {
     const request = {
       headers: {
         authorization: authorizationHeader,
@@ -74,9 +84,6 @@ describe('OnboardingController (HTTP & Guards)', () => {
   });
 
   it('rejects a customer trying to call driver onboarding with 403 Forbidden', async () => {
-    const verifier = (guard as any).verifier;
-    const principals = (guard as any).principals;
-
     verifier.verify.mockResolvedValueOnce({
       subject: 'fb-customer-1',
       phoneNumber: '+919876543210',
@@ -98,9 +105,6 @@ describe('OnboardingController (HTTP & Guards)', () => {
   });
 
   it('allows a verified driver principal to proceed', async () => {
-    const verifier = (guard as any).verifier;
-    const principals = (guard as any).principals;
-
     verifier.verify.mockResolvedValueOnce({
       subject: 'fb-driver-1',
       phoneNumber: '+919876543210',

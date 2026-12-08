@@ -11,7 +11,6 @@ import {
   type TestAdmin,
   type TestCustomer,
   type TestDriver,
-  uniqueCategory,
 } from '../helpers/fixtures';
 import {
   advanceTrip,
@@ -49,7 +48,7 @@ describe('Collections for a booking paid drop by drop (PAY_AT_DELIVERY)', () => 
   beforeAll(async () => {
     ctx = await createTestApp();
     admin = await createAdmin(ctx);
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
   });
 
@@ -72,7 +71,7 @@ describe('Collections for a booking paid drop by drop (PAY_AT_DELIVERY)', () => 
   async function atDrop(options: { drops?: number[]; walletPaise?: number } = {}): Promise<AtDrop> {
     const drops = options.drops ?? [20_000, 10_000, 20_000];
     const customer = await createCustomer(ctx);
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const trip = await bookedTrip(ctx, customer, driver, {
       paymentMethod: 'PAY_AT_DELIVERY',
       farePaise: drops.reduce((sum, paise) => sum + paise, 0),
@@ -520,7 +519,7 @@ describe('Collections for a booking paid drop by drop (PAY_AT_DELIVERY)', () => 
 
     it('only the assigned driver collects; customers, admins and the engine cannot', async () => {
       const trip = await atDrop();
-      const other = await createHistoricalEligibleDriver(ctx);
+      const other = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       await fundWallet(ctx, admin, other.driverId, 10_000);
       expect(
         (
@@ -939,7 +938,7 @@ describe('Collections for a booking paid drop by drop (PAY_AT_DELIVERY)', () => 
       const pickup = await bookedTrip(
         ctx,
         await createCustomer(ctx),
-        await createHistoricalEligibleDriver(ctx),
+        await createHistoricalEligibleDriver(ctx, { vehicleCategory: category }),
         {
           paymentMethod: 'PAY_AT_PICKUP',
           farePaise: 30_000,

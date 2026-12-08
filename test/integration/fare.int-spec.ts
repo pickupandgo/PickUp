@@ -71,9 +71,23 @@ describe('Fare quotes and pricing versions', () => {
   /** One drop at the pickup: no distance, so the fare is exactly the first-leg base, Rs 30. */
   const ZERO_LENGTH_ROUTE = { ...ROUTE, drops: [ROUTE.pickup] };
   const FIRST_LEG_BASE_PAISE = TEST_PRICING_CONFIG.vehicles.MINI_TRUCK.firstLegBasePaise;
+  const platformFeePaise = (deliveryFarePaise: number) => Math.floor((deliveryFarePaise + 5) / 10);
+  const chargedFare = (deliveryFarePaise: number) =>
+    deliveryFarePaise + platformFeePaise(deliveryFarePaise);
+
+  function expectRoundedDeliveryFare(quote: {
+    deliveryFarePaise: number;
+    customerPlatformFeePaise: number;
+    payablePaise: number;
+    taxPaise: number;
+  }) {
+    expect(quote.deliveryFarePaise % 100).toBe(0);
+    expect(quote.customerPlatformFeePaise).toBe(platformFeePaise(quote.deliveryFarePaise));
+    expect(quote.payablePaise).toBe(chargedFare(quote.deliveryFarePaise) + quote.taxPaise);
+  }
 
   beforeAll(async () => {
-    ctx = await createTestApp();
+    ctx = await createTestApp({ configOverrides: { FARE_CUSTOMER_PLATFORM_FEE_BPS: '1000' } });
     owner = new PrismaClient({
       adapter: new PrismaPg({ connectionString: TEST_DATABASE_URL, max: 2 }),
     });
@@ -120,22 +134,24 @@ describe('Fare quotes and pricing versions', () => {
       await createPricingVersion(owner);
     });
 
-    it('prices a zero-length route at exactly the base fare, in whole paise', async () => {
+    it('prices a zero-length route at the exact base delivery fare and platform fee, in whole paise', async () => {
       const res = await quote(ZERO_LENGTH_ROUTE).expect(201);
       expect(res.body).toMatchObject({
         distanceMeters: 0,
-        farePaise: FIRST_LEG_BASE_PAISE,
+        deliveryFarePaise: FIRST_LEG_BASE_PAISE,
+        customerPlatformFeePaise: platformFeePaise(FIRST_LEG_BASE_PAISE),
+        farePaise: chargedFare(FIRST_LEG_BASE_PAISE),
         taxPaise: 0,
-        payablePaise: FIRST_LEG_BASE_PAISE,
+        payablePaise: chargedFare(FIRST_LEG_BASE_PAISE),
         currency: 'INR',
       });
       expect(res.body.drops).toEqual([
         expect.objectContaining({
           sequence: 1,
           distanceMeters: 0,
-          farePaise: FIRST_LEG_BASE_PAISE,
+          farePaise: chargedFare(FIRST_LEG_BASE_PAISE),
           taxPaise: 0,
-          payablePaise: FIRST_LEG_BASE_PAISE,
+          payablePaise: chargedFare(FIRST_LEG_BASE_PAISE),
         }),
       ]);
     });
@@ -160,8 +176,7 @@ describe('Fare quotes and pricing versions', () => {
       expect(res.body.farePaise).toBe(first.farePaise + second.farePaise);
       expect(res.body.payablePaise).toBe(res.body.farePaise + res.body.taxPaise);
       expect(res.body.distanceMeters).toBe(first.distanceMeters + second.distanceMeters);
-      // Rounded up to whole rupees by this version.
-      expect(res.body.payablePaise % 100).toBe(0);
+      expectRoundedDeliveryFare(res.body);
       expect(res.body).toMatchObject({ vehicleCategory: 'MINI_TRUCK', weightKg: 1, taxPaise: 0 });
       expect(new Date(res.body.expiresAt).getTime()).toBeGreaterThan(Date.now());
       expect(res.body.redeemed).toBe(false);
@@ -188,7 +203,7 @@ describe('Fare quotes and pricing versions', () => {
       const heavy = await quote({ weightKg: 5.001 }).expect(201);
       expect(light.body.payablePaise).toBe(far.body.payablePaise);
       expect(heavy.body.payablePaise).toBeGreaterThan(light.body.payablePaise);
-      expect(heavy.body.payablePaise % 100).toBe(0);
+      expectRoundedDeliveryFare(heavy.body);
     });
 
     it('never accepts an amount from the app', async () => {
@@ -536,7 +551,7 @@ describe('Fare quotes and pricing versions', () => {
 
       const before = await quote(ZERO_LENGTH_ROUTE, customer).expect(201);
       expect(before.body.pricingVersion.pricingVersionId).toBe(first.body.version.pricingVersionId);
-      expect(before.body.payablePaise).toBe(FIRST_LEG_BASE_PAISE);
+      expect(before.body.payablePaise).toBe(chargedFare(FIRST_LEG_BASE_PAISE));
 
       const dearer = {
         ...TEST_PRICING_CONFIG,
@@ -560,14 +575,14 @@ describe('Fare quotes and pricing versions', () => {
 
       const after = await quote(ZERO_LENGTH_ROUTE, customer).expect(201);
       expect(after.body.pricingVersion.pricingVersionId).toBe(second.body.version.pricingVersionId);
-      expect(after.body.payablePaise).toBe(FIRST_LEG_BASE_PAISE * 2);
+      expect(after.body.payablePaise).toBe(chargedFare(FIRST_LEG_BASE_PAISE * 2));
 
       // The earlier quote still shows the price it was given, on the version that priced it.
       const reread = await request(ctx.server)
         .get(`/v1/fare/quotes/${before.body.quoteId}`)
         .set(bearer(customer.token))
         .expect(200);
-      expect(reread.body.payablePaise).toBe(FIRST_LEG_BASE_PAISE);
+      expect(reread.body.payablePaise).toBe(chargedFare(FIRST_LEG_BASE_PAISE));
       expect(reread.body.pricingVersion.pricingVersionId).toBe(first.body.version.pricingVersionId);
 
       const audit = await ctx.prisma.adminAction.findMany({
@@ -663,8 +678,8 @@ describe('Fare quotes and pricing versions', () => {
         .send(ZERO_LENGTH_ROUTE)
         .expect(200);
       expect(preview.body).toMatchObject({
-        payablePaise: FIRST_LEG_BASE_PAISE,
-        farePaise: FIRST_LEG_BASE_PAISE,
+        payablePaise: chargedFare(FIRST_LEG_BASE_PAISE),
+        farePaise: chargedFare(FIRST_LEG_BASE_PAISE),
         taxPaise: 0,
         distanceMeters: 0,
       });
@@ -762,7 +777,7 @@ describe('Fare quotes and pricing versions', () => {
       const quoted = await quote({ vehicleCategory: 'THREE_WHEELER' }).expect(201);
       expect(quoted.body.pricingVersion.pricingVersionId).toBe(result.pricingVersionId);
       expect(quoted.body.payablePaise).toBeGreaterThan(0);
-      expect(quoted.body.payablePaise % 100).toBe(0);
+      expectRoundedDeliveryFare(quoted.body);
 
       await expect(
         runProvisionCommand(owner, 'firebase', {

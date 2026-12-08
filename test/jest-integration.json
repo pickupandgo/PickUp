@@ -8,7 +8,7 @@
   "moduleNameMapper": {
     "^(\\.{1,2}/.*)\\.js$": "$1"
   },
-  "testEnvironment": "node",
+  "testEnvironment": "<rootDir>/test/setup/integration-environment.cjs",
   "setupFiles": ["<rootDir>/test/setup/silence-nest-logger.ts"],
   "globalSetup": "<rootDir>/test/setup/global-setup.ts",
   "testTimeout": 60000

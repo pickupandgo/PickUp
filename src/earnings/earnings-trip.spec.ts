@@ -4,7 +4,12 @@ describe('driver trip earning identity', () => {
     const findFirst = jest
       .fn()
       .mockResolvedValue({ id: 'earning-a', tripId: 'trip-a', status: 'ON_HOLD' });
-    const service = new EarningsService({ driverEarning: { findFirst } } as any, {} as any);
+    const service = new EarningsService(
+      { driverEarning: { findFirst } } as unknown as ConstructorParameters<
+        typeof EarningsService
+      >[0],
+      {} as ConstructorParameters<typeof EarningsService>[1],
+    );
     await expect(service.getForDriverTrip('driver-a', 'trip-a')).resolves.toMatchObject({
       tripId: 'trip-a',
       status: 'ON_HOLD',

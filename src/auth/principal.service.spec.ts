@@ -5,8 +5,8 @@ import type { VerifiedIdentity } from './token-verifier.service';
 
 describe('PrincipalService', () => {
   let service: PrincipalService;
-  let mockPrisma: any;
-  const mockConfig: any = {
+  let mockPrisma: { authIdentity: { findUnique: jest.Mock } };
+  const mockConfig = {
     auth: { provider: 'firebase' },
   };
 
@@ -16,7 +16,10 @@ describe('PrincipalService', () => {
         findUnique: jest.fn(),
       },
     };
-    service = new PrincipalService(mockPrisma, mockConfig);
+    service = new PrincipalService(
+      mockPrisma as unknown as ConstructorParameters<typeof PrincipalService>[0],
+      mockConfig as ConstructorParameters<typeof PrincipalService>[1],
+    );
   });
 
   const verified: VerifiedIdentity = {

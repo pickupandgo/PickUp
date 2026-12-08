@@ -10,7 +10,6 @@ import {
   type TestAdmin,
   type TestCustomer,
   type TestDriver,
-  uniqueCategory,
 } from '../helpers/fixtures';
 import {
   advanceTrip,
@@ -42,7 +41,7 @@ describe('Drops of a booking priced per drop', () => {
   beforeAll(async () => {
     ctx = await createTestApp();
     admin = await createAdmin(ctx);
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
   });
 
@@ -70,7 +69,7 @@ describe('Drops of a booking priced per drop', () => {
     const drops = options.drops ?? [20_000, 30_000];
     const fare = drops.reduce((sum, paise) => sum + paise, 0);
     const customer = await createCustomer(ctx);
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     const trip = await bookedTrip(ctx, customer, driver, {
       paymentMethod: method,
       farePaise: fare,
@@ -221,7 +220,7 @@ describe('Drops of a booking priced per drop', () => {
 
     it('reaches no drop before the trip has started', async () => {
       const customer = await createCustomer(ctx);
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const { tripId } = await bookedTrip(ctx, customer, driver, {
         paymentMethod: 'PAY_AT_DELIVERY',
         farePaise: 20_000,
@@ -682,7 +681,7 @@ describe('Drops of a booking priced per drop', () => {
   describe('historical bookings', () => {
     it('keep the engine-reported delivery and the whole-booking collection after it', async () => {
       const customer = await createCustomer(ctx);
-      const driver = await createHistoricalEligibleDriver(ctx);
+      const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
       const legacy = await bookedTrip(ctx, customer, driver, {
         paymentMethod: 'PAY_AT_DELIVERY',
         farePaise: 50_000,

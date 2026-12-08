@@ -20,6 +20,7 @@ async function bootstrap(): Promise<void> {
   });
   const logger = app.get(Logger);
   app.useLogger(logger);
+  app.enableShutdownHooks();
 
   configureApp(app, config);
   await app.listen(config.port, '0.0.0.0');

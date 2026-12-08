@@ -17,7 +17,22 @@ const row = {
   verifiedAt: null,
 };
 describe('private delivery evidence', () => {
-  let db: any, storage: any, service: DeliveryProofsService;
+  let db: {
+    trip: { findFirst: jest.Mock };
+    deliveryProof: { findFirst: jest.Mock; create: jest.Mock; updateMany: jest.Mock };
+  };
+  let storage: Record<
+    | 'assertInput'
+    | 'assertOperational'
+    | 'uploadUrl'
+    | 'verifyUpload'
+    | 'isGuardDutyScanner'
+    | 'scan'
+    | 'assertGuardDutyClean'
+    | 'downloadUrl',
+    jest.Mock
+  >;
+  let service: DeliveryProofsService;
   beforeEach(() => {
     db = {
       trip: { findFirst: jest.fn().mockResolvedValue({ status: 'DROP_PROGRESS' }) },
@@ -31,19 +46,20 @@ describe('private delivery evidence', () => {
       assertInput: jest.fn(),
       assertOperational: jest.fn(),
       uploadUrl: jest.fn().mockResolvedValue({ url: 'https://storage.example/upload' }),
-      verifyUpload: jest
-        .fn()
-        .mockResolvedValue({
-          checksumSha256: 'hash',
-          storageVersionId: 'version-1',
-          storageETag: 'etag',
-        }),
+      verifyUpload: jest.fn().mockResolvedValue({
+        checksumSha256: 'hash',
+        storageVersionId: 'version-1',
+        storageETag: 'etag',
+      }),
       isGuardDutyScanner: jest.fn().mockReturnValue(false),
       scan: jest.fn().mockResolvedValue('CLEAN'),
       assertGuardDutyClean: jest.fn(),
       downloadUrl: jest.fn().mockResolvedValue('https://storage.example/temporary-read'),
     };
-    service = new DeliveryProofsService(db, storage);
+    service = new DeliveryProofsService(
+      db as unknown as ConstructorParameters<typeof DeliveryProofsService>[0],
+      storage as unknown as ConstructorParameters<typeof DeliveryProofsService>[1],
+    );
   });
   it('restricts initiation to the assigned active driver before signing storage access', async () => {
     db.trip.findFirst.mockResolvedValue(null);

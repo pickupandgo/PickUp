@@ -21,7 +21,12 @@ describe('BookingsService assignment authorization', () => {
       ownsBooking?: boolean;
     } = {},
   ) {
-    const booking = { id: BOOKING_ID, customerId: 'booking-customer', status: 'SEARCHING_DRIVER', vehicleCategory: 'MINI_TRUCK' };
+    const booking = {
+      id: BOOKING_ID,
+      customerId: 'booking-customer',
+      status: 'SEARCHING_DRIVER',
+      vehicleCategory: 'MINI_TRUCK',
+    };
     const tx = {
       // lockBooking then lockTripOfBooking; the raw SQL itself is not under test here.
       $queryRaw: jest
@@ -40,9 +45,19 @@ describe('BookingsService assignment authorization', () => {
       },
     };
     const prisma = {
-      authIdentity: { findUnique: jest.fn().mockResolvedValue(options.ownsBooking
-        ? { user: { ...subjectIdentity().user, role: 'CUSTOMER', customer: { id: booking.customerId } } }
-        : subjectIdentity()) },
+      authIdentity: {
+        findUnique: jest.fn().mockResolvedValue(
+          options.ownsBooking
+            ? {
+                user: {
+                  ...subjectIdentity().user,
+                  role: 'CUSTOMER',
+                  customer: { id: booking.customerId },
+                },
+              }
+            : subjectIdentity(),
+        ),
+      },
       runInTransaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     };
     const onboarding = {

@@ -83,13 +83,17 @@ describe('Platform fee rules', () => {
    * Registers a pay-at-pickup booking from a quote. A quote always names a vehicle category; for
    * "no category" the quote uses a category with no rule of its own, so the default rule applies.
    */
-  async function register(category: string | null, farePaise = 50_000) {
+  async function register(
+    category: string | null,
+    farePaise = 50_000,
+    vehicleCategory = category ?? uniqueCategory(),
+  ) {
     const customer = await createCustomer(ctx);
     const quote = await createFareQuote(ctx.prisma, {
       customerId: customer.customerId,
       pricingVersionId: (await fixturePricingVersion(ctx.prisma)).id,
       dropPaise: [farePaise],
-      vehicleCategory: category ?? uniqueCategory(),
+      vehicleCategory,
     });
     return engine(ctx)
       .post('/v1/internal/bookings')
@@ -99,15 +103,15 @@ describe('Platform fee rules', () => {
         quoteId: quote.quoteId,
         paymentMethod: 'PAY_AT_PICKUP',
       })
-      .then((res) => ({ res, customer }));
+      .then((res) => ({ res, customer, vehicleCategory }));
   }
 
   /**
    * Collects at pickup by QR, delivers its single drop and completes a registered booking;
    * returns its earning.
    */
-  async function complete(bookingId: string, farePaise = 50_000) {
-    const driver = await createHistoricalEligibleDriver(ctx);
+  async function complete(bookingId: string, vehicleCategory: string, farePaise = 50_000) {
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory });
     const tripId = await assignDriver(ctx, bookingId, driver);
     await setTripStatus(ctx, tripId, 'DRIVER_ARRIVED').expect(200);
     const shown = await collect(ctx, driver, tripId, {
@@ -175,7 +179,7 @@ describe('Platform fee rules', () => {
       rule: { value: '10.0000', active: true, effectiveTo: null },
     });
 
-    const before = await register(null, 50_000);
+    const before = await register(null, 50_000, 'MINI_TRUCK');
     expect(before.res.status).toBe(201);
     expect(before.res.body.feeRuleId).toBe(first.body.rule.id);
 
@@ -189,11 +193,16 @@ describe('Platform fee rules', () => {
     expect(second.body.superseded).toMatchObject({ id: first.body.rule.id });
     expect(second.body.superseded.effectiveTo).toBe(second.body.rule.effectiveFrom);
 
-    const after = await register(null, 50_000);
+    const after = await register(null, 50_000, 'MINI_TRUCK');
     expect(after.res.body.feeRuleId).toBe(second.body.rule.id);
 
-    expect((await complete(before.res.body.bookingId as string)).platformFeePaise).toBe(5_000n);
-    expect((await complete(after.res.body.bookingId as string)).platformFeePaise).toBe(6_000n);
+    expect(
+      (await complete(before.res.body.bookingId as string, before.vehicleCategory))
+        .platformFeePaise,
+    ).toBe(5_000n);
+    expect(
+      (await complete(after.res.body.bookingId as string, after.vehicleCategory)).platformFeePaise,
+    ).toBe(6_000n);
 
     const audit = await ctx.prisma.adminAction.findMany({
       where: { targetId: { in: [first.body.rule.id, second.body.rule.id] } },

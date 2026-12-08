@@ -100,16 +100,21 @@ describe('Customer self-registration', () => {
     );
   });
 
-  it("refuses a driver's sign-in and leaves the driver account untouched", async () => {
+  it('adds a customer profile to the same verified driver login without replacing the driver', async () => {
     const driver = await createDriver(ctx);
     const token = ctx.tokens.sign(driver.subject, { phoneNumber: driver.phone });
-    const refused = await register(token).expect(409);
-    expect(refused.body.error.code).toBe('ACCOUNT_ROLE_CONFLICT');
+    const created = await register(token).expect(201);
     const user = await ctx.prisma.user.findUniqueOrThrow({
       where: { id: driver.userId },
-      include: { customer: true },
+      include: { customer: true, driver: true, authIdentities: true },
     });
-    expect(user).toMatchObject({ role: 'DRIVER', customer: null });
+    expect(user).toMatchObject({
+      role: 'DRIVER',
+      customer: { id: created.body.customerId },
+      driver: { id: driver.driverId },
+    });
+    expect(user.authIdentities).toHaveLength(1);
+    expect((await register(token).expect(200)).body.customerId).toBe(created.body.customerId);
   });
 
   it('refuses a suspended customer', async () => {

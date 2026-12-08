@@ -12,7 +12,6 @@ import {
   idempotencyKey,
   type TestAdmin,
   type TestDriver,
-  uniqueCategory,
 } from '../helpers/fixtures';
 import {
   advanceTrip,
@@ -50,7 +49,7 @@ describe('Earnings funded by several collections (payment flow Phase 5)', () => 
     ctx = await createTestApp();
     admin = await createAdmin(ctx);
     admins = await Promise.all(Array.from({ length: 12 }, () => createAdmin(ctx)));
-    category = uniqueCategory();
+    category = 'MINI_TRUCK';
     await createFeeRule(ctx.prisma, { category, value: '10' });
   });
 
@@ -96,7 +95,7 @@ describe('Earnings funded by several collections (payment flow Phase 5)', () => 
   const sync = () => ctx.app.get(MerchantSettlementsService).sync({ trigger: 'ADMIN' });
 
   async function driverWithBank(): Promise<TestDriver> {
-    const driver = await createHistoricalEligibleDriver(ctx);
+    const driver = await createHistoricalEligibleDriver(ctx, { vehicleCategory: category });
     await createVerifiedBankAccount(ctx.prisma, driver.driverId, admin.userId);
     await fundWallet(ctx, admin, driver.driverId, 100_000);
     return driver;
@@ -845,7 +844,7 @@ describe('Earnings funded by several collections (payment flow Phase 5)', () => 
     });
 
     it('pays out only what was collected, once settled, without review; the unpaid drop adds nothing and nothing is refunded or debited', async () => {
-      const driver = await createHistoricalEligibleDriver(off);
+      const driver = await createHistoricalEligibleDriver(off, { vehicleCategory: category });
       await createVerifiedBankAccount(off.prisma, driver.driverId, offAdmin.userId);
       await fundWallet(off, offAdmin, driver.driverId, 100_000);
       const trip = await bookedTrip(off, await createCustomer(off), driver, {

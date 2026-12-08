@@ -53,7 +53,11 @@ export class NotificationsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Headers('x-app-role') role?: string,
   ) {
-    return this.notificationsService.readInbox(principal.userId, this.inboxRole(principal, role), id);
+    return this.notificationsService.readInbox(
+      principal.userId,
+      this.inboxRole(principal, role),
+      id,
+    );
   }
 
   @Post('tokens')

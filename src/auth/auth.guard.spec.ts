@@ -1,4 +1,4 @@
-import { ExecutionContext, HttpStatus, ForbiddenException } from '@nestjs/common';
+import { ExecutionContext, HttpStatus } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from './auth.guard';
 import { ErrorCode } from '../common/errors/error-codes';
@@ -6,9 +6,9 @@ import { ErrorCode } from '../common/errors/error-codes';
 describe('AuthGuard', () => {
   let guard: AuthGuard;
   let mockReflector: Partial<Reflector>;
-  let mockVerifier: any;
-  let mockPrincipals: any;
-  const mockConfig: any = {
+  let mockVerifier: { verify: jest.Mock };
+  let mockPrincipals: { findPrincipal: jest.Mock; resolve: jest.Mock };
+  const mockConfig = {
     auth: { provider: 'firebase' },
     internalApi: { keys: ['test-internal-key'] },
   };
@@ -26,15 +26,22 @@ describe('AuthGuard', () => {
     };
     guard = new AuthGuard(
       mockReflector as Reflector,
-      mockVerifier,
-      mockPrincipals,
-      mockConfig,
+      mockVerifier as unknown as ConstructorParameters<typeof AuthGuard>[1],
+      mockPrincipals as unknown as ConstructorParameters<typeof AuthGuard>[2],
+      mockConfig as unknown as ConstructorParameters<typeof AuthGuard>[3],
     );
   });
 
-  const createMockContext = (headers: Record<string, string> = {}): { context: ExecutionContext; request: any } => {
-    const request: any = { headers };
-    const context: any = {
+  const createMockContext = (
+    headers: Record<string, string> = {},
+  ): {
+    context: ExecutionContext;
+    request: { headers: Record<string, string>; identity?: unknown; principal?: unknown };
+  } => {
+    const request: { headers: Record<string, string>; identity?: unknown; principal?: unknown } = {
+      headers,
+    };
+    const context = {
       getType: () => 'http',
       getHandler: () => ({}),
       getClass: () => ({}),
@@ -42,7 +49,7 @@ describe('AuthGuard', () => {
         getRequest: () => request,
       }),
     };
-    return { context, request };
+    return { context: context as unknown as ExecutionContext, request };
   };
 
   it('allows access for PUBLIC policy without token check', async () => {
@@ -80,7 +87,9 @@ describe('AuthGuard', () => {
     });
 
     it('sets identity and leaves principal undefined when user is unregistered', async () => {
-      const { context, request } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
+      const { context, request } = createMockContext({
+        authorization: 'Bearer eyJhbGci.eyJzdWIi.signature',
+      });
       mockVerifier.verify.mockResolvedValueOnce({
         subject: 'unregistered-uid',
         phoneNumber: '+919999999999',
@@ -100,7 +109,9 @@ describe('AuthGuard', () => {
     });
 
     it('attaches principal when identity is already registered', async () => {
-      const { context, request } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
+      const { context, request } = createMockContext({
+        authorization: 'Bearer eyJhbGci.eyJzdWIi.signature',
+      });
       mockVerifier.verify.mockResolvedValueOnce({
         subject: 'registered-uid',
         phoneNumber: '+919876543210',
@@ -120,18 +131,23 @@ describe('AuthGuard', () => {
     });
   });
 
-  it.each(['CUSTOMER', 'DRIVER'] as const)('grants the %s policy from the profile of a shared account', async (policy) => {
-    (mockReflector.getAllAndOverride as jest.Mock).mockReturnValue(policy);
-    const { context } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
-    mockVerifier.verify.mockResolvedValueOnce({ subject: 'shared-account' });
-    mockPrincipals.resolve.mockResolvedValueOnce({
-      userId: 'shared-user',
-      role: policy === 'CUSTOMER' ? 'DRIVER' : 'CUSTOMER',
-      driver: { id: 'driver-profile', approvalStatus: 'PENDING' },
-      customer: { id: 'customer-profile' },
-    });
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-  });
+  it.each(['CUSTOMER', 'DRIVER'] as const)(
+    'grants the %s policy from the profile of a shared account',
+    async (policy) => {
+      (mockReflector.getAllAndOverride as jest.Mock).mockReturnValue(policy);
+      const { context } = createMockContext({
+        authorization: 'Bearer eyJhbGci.eyJzdWIi.signature',
+      });
+      mockVerifier.verify.mockResolvedValueOnce({ subject: 'shared-account' });
+      mockPrincipals.resolve.mockResolvedValueOnce({
+        userId: 'shared-user',
+        role: policy === 'CUSTOMER' ? 'DRIVER' : 'CUSTOMER',
+        driver: { id: 'driver-profile', approvalStatus: 'PENDING' },
+        customer: { id: 'customer-profile' },
+      });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    },
+  );
 
   describe('CUSTOMER policy', () => {
     beforeEach(() => {
@@ -139,7 +155,9 @@ describe('AuthGuard', () => {
     });
 
     it('allows registered customer', async () => {
-      const { context, request } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
+      const { context, request } = createMockContext({
+        authorization: 'Bearer eyJhbGci.eyJzdWIi.signature',
+      });
       mockVerifier.verify.mockResolvedValueOnce({
         subject: 'cust-uid',
         phoneNumber: '+919876543210',
@@ -157,7 +175,9 @@ describe('AuthGuard', () => {
     });
 
     it('rejects user with DRIVER role with 403 Forbidden', async () => {
-      const { context } = createMockContext({ authorization: 'Bearer eyJhbGci.eyJzdWIi.signature' });
+      const { context } = createMockContext({
+        authorization: 'Bearer eyJhbGci.eyJzdWIi.signature',
+      });
       mockVerifier.verify.mockResolvedValueOnce({
         subject: 'driver-uid',
         phoneNumber: '+919799904730',

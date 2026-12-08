@@ -68,10 +68,7 @@ describe('Customer profile ownership and persistence', () => {
   it('allows DRIVER principals with their own customer profile', async () => {
     const { service, customer } = setup();
 
-    await service.update(
-      { ...principal, role: 'DRIVER' },
-      { name: 'Edited Name' },
-    );
+    await service.update({ ...principal, role: 'DRIVER' }, { name: 'Edited Name' });
 
     expect(customer.updateMany).toHaveBeenCalledWith({
       where: {
@@ -87,10 +84,7 @@ describe('Customer profile ownership and persistence', () => {
     const { service, customer } = setup();
 
     await expect(
-      service.update(
-        { ...principal, role: 'DRIVER', customer: null },
-        { name: 'Untrusted' },
-      ),
+      service.update({ ...principal, role: 'DRIVER', customer: null }, { name: 'Untrusted' }),
     ).rejects.toMatchObject({ status: 403 });
 
     expect(customer.updateMany).not.toHaveBeenCalled();
@@ -128,10 +122,7 @@ describe('Customer profile ownership and persistence', () => {
     const { service, customer } = setup();
 
     await expect(
-      service.update(
-        { ...principal, role: 'ADMIN' },
-        { name: 'Untrusted' },
-      ),
+      service.update({ ...principal, role: 'ADMIN' }, { name: 'Untrusted' }),
     ).rejects.toMatchObject({ status: 403 });
 
     expect(customer.updateMany).not.toHaveBeenCalled();
