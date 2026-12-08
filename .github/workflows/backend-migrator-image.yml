@@ -30,9 +30,10 @@ jobs:
           docker build --target deps --build-arg NODE_IMAGE="$NODE_IMAGE" -t mr-reconciled-test-deps .
 
           docker run --rm --network none --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" mr-reconciled-test-deps sh -ec '
-            cp /source/tsconfig*.json /source/prisma.config.ts /source/nest-cli.json /app/
+            cp /source/eslint.config.mjs /source/.prettierrc /source/.prettierignore /source/tsconfig*.json /source/prisma.config.ts /source/nest-cli.json /app/
             cp -R /source/src /source/prisma /source/test /source/pricing /app/
             npm run build
+            npm run lint
             npm run typecheck
             npm test -- --runInBand --ci
           '
@@ -43,6 +44,14 @@ jobs:
 
           echo "BACKEND_BUILD_AND_UNIT_TESTS_PASS"
 
+      - name: Run complete isolated application integration suite
+        run: bash ops/migrator-ci/application-integration.sh
+      - name: Preserve application integration log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: application-evidence-${{ github.run_id }}
+          path: application-evidence/
       - name: Build existing migrate target and validate only disposable databases
         run: bash ops/migrator-ci/run.sh
       - name: Always clean up this run's synthetic databases and credentials
