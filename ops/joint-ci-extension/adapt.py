@@ -43,8 +43,13 @@ import json, pathlib, sys
 result = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert result['result'] == 'PASS'
 p = pathlib.Path(sys.argv[2])
-p.write_text(json.dumps(result['state']))
-p.chmod(0o444)
+next_state = p.with_name('state.next.json')
+try:
+    next_state.write_text(json.dumps(result['state']))
+    next_state.chmod(0o444)
+    next_state.replace(p)
+finally:
+    next_state.unlink(missing_ok=True)
 STATE
 phase restart-authenticated-journey-and-reconnect
 docker restart --time 10 "$prefix-backend" "$prefix-engine" >/dev/null
