@@ -1,4 +1,5 @@
 ARG NODE_IMAGE=node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+ARG RUNTIME_NODE_IMAGE=node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 FROM ${NODE_IMAGE} AS base
 RUN apk add --no-cache openssl ca-certificates
 WORKDIR /app
@@ -28,7 +29,12 @@ FROM deps AS production-deps
 RUN npm prune --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund \
  && npm audit --omit=dev --omit=optional --audit-level=high
 
-FROM base AS runtime
+FROM ${RUNTIME_NODE_IMAGE} AS runtime
+RUN apk add --no-cache openssl ca-certificates
+WORKDIR /app
+# Package managers are build tools. No service entrypoint invokes them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.source="https://github.com/pickupandgo/PickUp" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
