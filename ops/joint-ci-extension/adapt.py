@@ -20,6 +20,9 @@ replace("gateway.cjs", "            auth_time: now,\n",
             ...(/^\\+1555555(?:0100|903[12])$/.test(body.phoneNumber || '')
                 ? { phone_number: body.phoneNumber } : {}),
 """)
+
+replace("gateway.cjs", r"|wallet|admin\/wallets",
+        r"|customers\/me|drivers\/me(?:\/onboarding(?:\/[a-z0-9-]+)*)?|admin\/onboarding\/(?:documents\/(?:KYC|VEHICLE)\/[0-9a-f-]{36}\/review|kyc\/[0-9a-f-]{36}\/verify|vehicles\/[0-9a-f-]{36}\/review|drivers\/[0-9a-f-]{36}\/decision)|wallet|admin\/wallets")
 prefix = r"/^\/mr-proof-ci\/(?:delivery-proofs|onboarding\/(?:kyc|vehicle))\//"
 for name in ("storage.cjs", "scanner.cjs"):
     replace(name, "!u.pathname.startsWith('/mr-proof-ci/delivery-proofs/')", f"!{prefix}.test(u.pathname)")
