@@ -27,6 +27,24 @@ jobs:
           fetch-depth: 0
       - name: Build and test on this disposable runner only
         run: bash ops/engine-ci/run.sh
+      - name: Checkout pinned Backend for joint validation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: pickupandgo/PickUp
+          ref: 1628a19075c7c74fa94c8022b64d1902689e61b1
+          path: backend-source
+          persist-credentials: false
+      - name: Run joint registration and recovery validation
+        run: |
+          mv backend-source ../backend
+          bash ops/joint-ci-extension/hosted.sh
+      - name: Save joint evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joint-evidence-${{ github.run_id }}
+          path: joint-evidence/
+          if-no-files-found: error
       - name: Always clean up synthetic resources
         if: always()
         run: bash ops/engine-ci/cleanup.sh
