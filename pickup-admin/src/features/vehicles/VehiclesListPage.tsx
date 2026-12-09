@@ -1,88 +1,54 @@
 'use client';
-
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, X, Eye } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { AdminLayout } from '@/components/layout/AdminLayout/AdminLayout';
 import { Badge } from '@/components/ui/Badge/Badge';
 import { Button } from '@/components/ui/Button/Button';
-import { ConfirmDialog } from '@/components/ui/Modal/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState/ErrorState';
 import { PageSkeleton } from '@/components/ui/PageSkeleton/PageSkeleton';
 import { Pagination } from '@/components/ui/Pagination/Pagination';
-import * as vehicleService from '@/services/vehicleService';
-import type { Vehicle, VehicleVerificationStatus, VehicleOperationalStatus } from '@/types/vehicle';
-import type { VehicleCategory } from '@/types/driver';
+import { getDrivers } from '@/services/onboardingService';
+import { dateLabel, displayName } from '@/services/reviewRules';
+import { useReviewData } from '@/features/onboarding/useReviewData';
+import { StatusBadge } from '@/features/onboarding/StatusBadge';
 import m from '@/components/ui/shared/module.module.css';
-
 const PAGE_SIZE = 10;
-const VEHICLE_CATEGORIES: VehicleCategory[] = ['2-Wheeler', '3-Wheeler', 'Mini Truck', 'Pickup', 'JCB', 'Crane'];
-
-const VERIFY_BADGE: Record<VehicleVerificationStatus, React.ReactNode> = {
-  approved: <Badge variant="success">Approved</Badge>,
-  pending: <Badge variant="warning">Pending</Badge>,
-  rejected: <Badge variant="danger">Rejected</Badge>,
-};
-const OPS_BADGE: Record<VehicleOperationalStatus, React.ReactNode> = {
-  enabled: <Badge variant="success" dot>Enabled</Badge>,
-  disabled: <Badge variant="neutral" dot>Disabled</Badge>,
-};
-
+const VEHICLE_CATEGORIES = ['TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'];
 export default function VehiclesListPage() {
   const router = useRouter();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<VehicleCategory | 'all'>('all');
-  const [verifyFilter, setVerifyFilter] = useState<VehicleVerificationStatus | 'all'>('all');
-  const [opsFilter, setOpsFilter] = useState<VehicleOperationalStatus | 'all'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [verifyFilter, setVerifyFilter] = useState('all');
+  const [opsFilter, setOpsFilter] = useState('all');
   const [page, setPage] = useState(1);
-  const [confirm, setConfirm] = useState<{ id: string; action: 'approve' | 'reject' | 'enable' | 'disable' } | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const data = await vehicleService.getVehicles({ search, category: categoryFilter, verificationStatus: verifyFilter, operationalStatus: opsFilter });
-    setVehicles(data);
-    setPage(1);
-    setLoading(false);
-  }, [search, categoryFilter, verifyFilter, opsFilter]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const paginated = vehicles.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
-  const ACTION_MAP = {
-    approve: { fn: (id: string) => vehicleService.approveVehicle(id, 'Rajesh Kumar'), msg: 'Vehicle approved successfully', variant: 'info' as const, title: 'Approve Vehicle?', desc: 'Vehicle will be verified and enabled for operations.' },
-    reject: { fn: vehicleService.rejectVehicle, msg: 'Vehicle rejected', variant: 'danger' as const, title: 'Reject Vehicle?', desc: 'Vehicle verification will be rejected and disabled.' },
-    enable: { fn: vehicleService.enableVehicle, msg: 'Vehicle enabled', variant: 'info' as const, title: 'Enable Vehicle?', desc: 'Vehicle will be enabled for active operations.' },
-    disable: { fn: vehicleService.disableVehicle, msg: 'Vehicle disabled', variant: 'warning' as const, title: 'Disable Vehicle?', desc: 'Vehicle will be disabled and removed from active operations.' },
-  };
-
-  const handleAction = async () => {
-    if (!confirm) return;
-    setActionLoading(true);
-    await ACTION_MAP[confirm.action].fn(confirm.id);
-    toast.success(ACTION_MAP[confirm.action].msg);
-    setActionLoading(false);
-    setConfirm(null);
-    load();
-  };
-
+  const fetcher = useCallback(() => getDrivers(), []);
+  const { data, loading, error, refresh } = useReviewData(fetcher);
+  const vehicles = (data ?? []).flatMap(driver => driver.vehicles.map(vehicle => ({
+    ...vehicle, driverId: driver.id, driverName: displayName(driver), driverPhone: driver.user.phone ?? '—',
+    registeredAt: dateLabel(vehicle.createdAt), operationalStatus: vehicle.active ? 'enabled' : 'disabled',
+  }))).filter(vehicle =>
+    (categoryFilter === 'all' || vehicle.category === categoryFilter) &&
+    (verifyFilter === 'all' || vehicle.status === verifyFilter) &&
+    (opsFilter === 'all' || vehicle.operationalStatus === opsFilter) &&
+    [vehicle.registrationNumber, vehicle.driverName, vehicle.driverPhone, vehicle.id].join(' ').toLowerCase().includes(search.toLowerCase()));
+  const safePage = Math.min(page, Math.max(1, Math.ceil(vehicles.length / PAGE_SIZE)));
+  const paginated = vehicles.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   return (
     <AdminLayout pageTitle="Vehicles">
       {loading ? (
         <PageSkeleton rows={8} showToolbar />
-      ) : (
+      ) : error ? <ErrorState description={error} onRetry={() => { void refresh(); }} /> : (
       <div className={m.page}>
         <div className={m.pageHeader}>
           <div>
             <h2 className={m.pageTitle}>Vehicles</h2>
-            <p className={m.pageSubtitle}>Manage fleet vehicles, verification, and operational status</p>
+            <p className={m.pageSubtitle}>Live vehicle queue · latest vehicle per driver in the latest 100 driver records. History is available in Driver details.</p>
           </div>
         </div>
 
+        <Button size="sm" variant="secondary" onClick={() => { void refresh(); }}>Refresh</Button>
         <div className={m.toolbar}>
           <div className={m.toolbarLeft}>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -92,17 +58,17 @@ export default function VehiclesListPage() {
             </div>
           </div>
           <div className={m.toolbarRight}>
-            <select className={m.filterSelect} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as VehicleCategory | 'all')} aria-label="Filter category">
+            <select className={m.filterSelect} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Filter category">
               <option value="all">All Categories</option>
               {VEHICLE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select className={m.filterSelect} value={verifyFilter} onChange={(e) => setVerifyFilter(e.target.value as VehicleVerificationStatus | 'all')} aria-label="Filter verification">
+            <select className={m.filterSelect} value={verifyFilter} onChange={(e) => setVerifyFilter(e.target.value)} aria-label="Filter verification">
               <option value="all">All Verification</option>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="rejected">Rejected</option>
+              <option value="VERIFIED">Verified</option>
+              <option value="SUBMITTED">Submitted</option><option value="DRAFT">Draft</option><option value="IN_REVIEW">In review</option>
+              <option value="REJECTED">Rejected</option><option value="REVOKED">Revoked</option>
             </select>
-            <select className={m.filterSelect} value={opsFilter} onChange={(e) => setOpsFilter(e.target.value as VehicleOperationalStatus | 'all')} aria-label="Filter operational">
+            <select className={m.filterSelect} value={opsFilter} onChange={(e) => setOpsFilter(e.target.value)} aria-label="Filter operational">
               <option value="all">All Operational</option>
               <option value="enabled">Enabled</option>
               <option value="disabled">Disabled</option>
@@ -140,7 +106,7 @@ export default function VehiclesListPage() {
                             </div>
                             <div>
                               <div className={m.cellPrimary} style={{ fontFamily: 'monospace', fontWeight: 700, letterSpacing: '0.02em' }}>{v.registrationNumber}</div>
-                              <div className={m.cellSecondary}>{v.make} {v.model}</div>
+                              <div className={m.cellSecondary}>{v.makeModel}</div>
                             </div>
                           </div>
                         </td>
@@ -149,18 +115,14 @@ export default function VehiclesListPage() {
                           <div className={m.cellPrimary}>{v.driverName}</div>
                           <div className={m.cellSecondary}>{v.driverPhone}</div>
                         </td>
-                        <td>{v.capacity}</td>
-                        <td style={{ color: 'var(--color-text-secondary)' }}>{v.year}</td>
-                        <td>{VERIFY_BADGE[v.verificationStatus]}</td>
-                        <td>{OPS_BADGE[v.operationalStatus]}</td>
+                        <td>Not provided</td>
+                        <td style={{ color: 'var(--color-text-secondary)' }}>Not provided</td>
+                        <td><StatusBadge status={v.status} /></td>
+                        <td><Badge variant={v.active ? "success" : "neutral"}>{v.active ? "Active" : "Inactive"}</Badge></td>
                         <td style={{ color: 'var(--color-text-secondary)' }}>{v.registeredAt}</td>
                         <td>
                           <div className={m.actionCell}>
-                            <Button size="sm" variant="ghost" onClick={() => router.push(`/vehicles/${v.id}`)} leftIcon={<Eye size={14} />}>View</Button>
-                            {v.verificationStatus === 'pending' && <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: v.id, action: 'approve' })} style={{ color: 'var(--color-success-600)' }}>Approve</Button>}
-                            {v.verificationStatus === 'pending' && <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: v.id, action: 'reject' })} style={{ color: 'var(--color-danger-600)' }}>Reject</Button>}
-                            {v.verificationStatus === 'approved' && v.operationalStatus === 'enabled' && <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: v.id, action: 'disable' })} style={{ color: 'var(--color-warning-600)' }}>Disable</Button>}
-                            {v.verificationStatus === 'approved' && v.operationalStatus === 'disabled' && <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: v.id, action: 'enable' })} style={{ color: 'var(--color-success-600)' }}>Enable</Button>}
+                            <Button size="sm" variant="ghost" onClick={() => router.push(`/vehicles/${v.id}?driverId=${v.driverId}`)} leftIcon={<Eye size={14} />}>View</Button>
                           </div>
                         </td>
                       </tr>
@@ -176,18 +138,6 @@ export default function VehiclesListPage() {
       </div>
       )}
 
-      {confirm && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setConfirm(null)}
-          onConfirm={handleAction}
-          isLoading={actionLoading}
-          variant={ACTION_MAP[confirm.action].variant}
-          title={ACTION_MAP[confirm.action].title}
-          description={ACTION_MAP[confirm.action].desc}
-          confirmLabel={confirm.action.charAt(0).toUpperCase() + confirm.action.slice(1)}
-        />
-      )}
     </AdminLayout>
   );
 }

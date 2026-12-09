@@ -8,9 +8,11 @@ export const metadata: Metadata = {
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ driverId?: string }>;
 }
 
-export default async function VehicleDetailRoute({ params }: Props) {
+export default async function VehicleDetailRoute({ params, searchParams }: Props) {
   const { id } = await params;
-  return <ProtectedRoute><VehicleDetailPage vehicleId={id} /></ProtectedRoute>;
+  const { driverId } = await searchParams;
+  return <ProtectedRoute><VehicleDetailPage vehicleId={id} driverId={driverId} /></ProtectedRoute>;
 }

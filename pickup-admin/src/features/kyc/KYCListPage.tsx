@@ -1,79 +1,57 @@
 'use client';
-
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, X, Eye, CheckCircle, XCircle, AlertTriangle } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { Search, X, Eye } from 'lucide-react';
 import { AdminLayout } from '@/components/layout/AdminLayout/AdminLayout';
 import { Badge } from '@/components/ui/Badge/Badge';
 import { Button } from '@/components/ui/Button/Button';
-import { ConfirmDialog } from '@/components/ui/Modal/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState/ErrorState';
 import { PageSkeleton } from '@/components/ui/PageSkeleton/PageSkeleton';
 import { Pagination } from '@/components/ui/Pagination/Pagination';
-import * as kycService from '@/services/kycService';
-import type { KYCRecord, KYCFilters } from '@/types/kyc';
-import type { KYCStatus } from '@/types/driver';
+import { getDrivers } from '@/services/onboardingService';
+import { dateLabel, displayName } from '@/services/reviewRules';
+import { useReviewData } from '@/features/onboarding/useReviewData';
+import { StatusBadge } from '@/features/onboarding/StatusBadge';
 import m from '@/components/ui/shared/module.module.css';
 import styles from './KYCListPage.module.css';
-
 const PAGE_SIZE = 10;
-
-function initials(name: string) {
-  return name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase();
-}
-
-const STATUS_TABS: { label: string; value: KYCStatus | 'all' }[] = [
-  { label: 'All', value: 'all' },
-  { label: 'Pending', value: 'pending' },
-  { label: 'Approved', value: 'approved' },
-  { label: 'Rejected', value: 'rejected' },
-];
-
+const initials = (name: string) => name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase();
+const STATUS_TABS = [{ label: 'All', value: 'all' }, { label: 'Pending', value: 'pending' },
+  { label: 'Verified', value: 'approved' }, { label: 'Rejected / correction', value: 'rejected' }];
 export default function KYCListPage() {
   const router = useRouter();
-  const [records, setRecords] = useState<KYCRecord[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<KYCStatus | 'all'>('all');
+  const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const data = await kycService.getKYCRecords({ search, status: tab });
-    setRecords(data);
-    setPage(1);
-    setLoading(false);
-  }, [search, tab]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const paginated = records.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
-  const KYC_BADGE: Record<KYCStatus, React.ReactNode> = {
-    pending: <Badge variant="warning" dot>Pending</Badge>,
-    approved: <Badge variant="success" dot>Approved</Badge>,
-    rejected: <Badge variant="danger" dot>Rejected</Badge>,
-  };
-
-  const counts: Record<KYCStatus | 'all', number> = { all: 0, pending: 0, approved: 0, rejected: 0 };
-  // We need counts from all records regardless of current filter — use unfiltered data in prod
-  // For mock, show filtered tab counts by recomputing mentally
-  records.forEach((r) => { counts[r.status]++; counts.all++; });
-
+  const fetcher = useCallback(() => getDrivers(), []);
+  const { data, loading, error, refresh } = useReviewData(fetcher);
+  const all = (data ?? []).flatMap(driver => driver.kycApplications.map(app => ({
+    ...app, driverId: driver.id, driverName: displayName(driver), driverPhone: driver.user.phone ?? '—',
+    vehicleNumber: driver.vehicles[0]?.registrationNumber ?? '—', vehicleCategory: driver.vehicles[0]?.category ?? '—',
+    submittedAt: dateLabel(app.createdAt),
+    group: app.status === 'VERIFIED' ? 'approved' : ['REJECTED', 'NEEDS_CORRECTION'].includes(app.status) ? 'rejected' : 'pending',
+  })));
+  const counts: Record<string, number> = { all: all.length, pending: 0, approved: 0, rejected: 0 };
+  all.forEach(record => { counts[record.group]++; });
+  const records = all.filter(record => (tab === 'all' || record.group === tab) &&
+    [record.driverName, record.driverPhone, record.driverId, record.vehicleNumber].join(' ').toLowerCase().includes(search.toLowerCase()));
+  const safePage = Math.min(page, Math.max(1, Math.ceil(records.length / PAGE_SIZE)));
+  const paginated = records.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   return (
     <AdminLayout pageTitle="KYC Verification">
       {loading ? (
         <PageSkeleton rows={6} showToolbar />
-      ) : (
+      ) : error ? <ErrorState description={error} onRetry={() => { void refresh(); }} /> : (
       <div className={m.page}>
         <div className={m.pageHeader}>
           <div>
             <h2 className={m.pageTitle}>KYC Verification</h2>
-            <p className={m.pageSubtitle}>Review and verify driver identity and vehicle documents</p>
+            <p className={m.pageSubtitle}>Live KYC queue · latest 100 drivers. Open a record for authoritative evidence and policy.</p>
           </div>
         </div>
 
+        <Button size="sm" variant="secondary" onClick={() => { void refresh(); }}>Refresh</Button>
         {/* Status Tabs */}
         <div className={styles.tabs}>
           {STATUS_TABS.map((t) => (
@@ -119,8 +97,6 @@ export default function KYCListPage() {
                   </thead>
                   <tbody>
                     {paginated.map((r) => {
-                      const verified = r.documents.filter((d) => d.status === 'verified').length;
-                      const total = r.documents.length;
                       return (
                         <tr key={r.id}>
                           <td>
@@ -136,16 +112,11 @@ export default function KYCListPage() {
                           <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{r.vehicleNumber}</td>
                           <td><Badge variant="neutral">{r.vehicleCategory}</Badge></td>
                           <td style={{ color: 'var(--color-text-secondary)' }}>{r.submittedAt}</td>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600, color: verified === total ? 'var(--color-success-600)' : 'var(--color-text-secondary)' }}>{verified}/{total}</span>
-                              <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-tertiary)' }}>verified</span>
-                            </div>
-                          </td>
-                          <td>{KYC_BADGE[r.status]}</td>
+                          <td>Open review for evidence</td>
+                          <td><StatusBadge status={r.status} /></td>
                           <td>
                             <div className={m.actionCell}>
-                              <Button size="sm" variant="ghost" onClick={() => router.push(`/kyc/${r.id}`)} leftIcon={<Eye size={14} />}>Review</Button>
+                              <Button size="sm" variant="ghost" onClick={() => router.push(`/kyc/${r.id}?driverId=${r.driverId}`)} leftIcon={<Eye size={14} />}>Review</Button>
                             </div>
                           </td>
                         </tr>

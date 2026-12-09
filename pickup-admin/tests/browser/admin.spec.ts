@@ -1,0 +1,194 @@
+/** Synthetic Firebase/API responses are intercepted inside each browser context.
+ * Fixture tokens and decisions are NEVER sent to Firebase or staging. */
+import { test, expect, type Page } from '@playwright/test';
+import { loadEnvConfig } from '@next/env';
+loadEnvConfig(process.cwd());
+const id = '11111111-1111-4111-8111-111111111111';
+function fixture() {
+  const doc = { id, documentType: 'IDENTITY_PROOF', version: 1, contentType: 'image/png', sizeBytes: 100,
+    status: 'VERIFIED', rejectionReason: null, uploadedAt: '2026-10-01', scannedAt: '2026-10-01', reviewedAt: null, createdAt: '2026-10-01' };
+  return { id, profileName: 'Synthetic Driver Fixture', legalName: null, approvalStatus: 'PENDING',
+    createdAt: '2026-10-01', updatedAt: '2026-10-01', user: { phone: '+910000000000', status: 'ACTIVE' },
+    email: null, dateOfBirth: null, gender: null, residentialAddress: null, city: null, state: null, pinCode: null,
+    drivingLicenseLast4: null, licenceExpiresOn: null, licenceVehicleClasses: [],
+    profile: { detailsComplete: true, ageEligible: true, minimumAge: 18, missingFields: [] },
+    kycApplications: [{ id, provider: 'MANUAL_ADMIN_VERIFICATION', status: 'IN_REVIEW', rejectionReason: null,
+      policyVersion: 'FIXTURE_POLICY', createdAt: '2026-10-01', updatedAt: '2026-10-01', expiresAt: null,
+      verifiedAt: null, reviewedAt: null, verificationChecklist: null, documents: [doc] }],
+    vehicles: [{ id, category: 'TWO_WHEELER', registrationNumber: 'TEST0001', makeModel: 'Synthetic Fixture',
+      status: 'SUBMITTED', active: false, rejectionReason: null, verifiedAt: null, reviewedAt: null,
+      createdAt: '2026-10-01', updatedAt: '2026-10-01', documents: [{ ...doc, documentType: 'REGISTRATION_CERTIFICATE' }] }],
+    auditTrail: [], vehicleChangeRequests: [],
+    reviewPolicy: { enabled: true, version: 'FIXTURE_POLICY', checklist: ['DOCUMENT_READABLE'],
+      requiredKycDocuments: ['IDENTITY_PROOF'], requiredVehicleDocumentsByCategory: { TWO_WHEELER: ['REGISTRATION_CERTIFICATE'] } } };
+}
+async function authenticated(page: Page, data: ReturnType<typeof fixture>, denied = false,
+  mutation?: (path: string, body: Record<string, unknown>) => number) {
+  const key = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!key) throw new Error('Local Firebase public configuration required');
+  const now = Math.floor(Date.now() / 1000);
+  const token = [Buffer.from('{"alg":"none"}').toString('base64url'),
+    Buffer.from(JSON.stringify({ sub: 'fixture-admin', user_id: 'fixture-admin', aud: 'multipleride-customer',
+      iss: 'https://securetoken.google.com/multipleride-customer', iat: now, exp: now + 3600,
+      auth_time: now, firebase: { sign_in_provider: 'phone', identities: {} } })).toString('base64url'), 'fixture'].join('.');
+  await page.addInitScript(({ key, token }) => {
+    if (!sessionStorage.getItem('fixture-initialized')) {
+      sessionStorage.setItem('fixture-initialized', 'true');
+      sessionStorage.setItem('firebase:authUser:' + key + ':[DEFAULT]', JSON.stringify({
+        uid: 'fixture-admin', emailVerified: false, isAnonymous: false, providerData: [],
+        stsTokenManager: { refreshToken: 'fixture-refresh', accessToken: token, expirationTime: Date.now() + 3600000 },
+        createdAt: String(Date.now()), lastLoginAt: String(Date.now()), apiKey: key, appName: '[DEFAULT]' }));
+    }
+  }, { key, token });
+  await page.route('https://identitytoolkit.googleapis.com/**', route => route.fulfill({ json: {
+    users: [{ localId: 'fixture-admin', phoneNumber: '+910000000001',
+      providerUserInfo: [{ providerId: 'phone', rawId: '+910000000001' }] }] } }));
+  await page.route('https://securetoken.googleapis.com/**', route => route.abort());
+  await page.route('**/api/backend/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/backend', '');
+    if (path === '/admin/session') return route.fulfill({ status: denied ? 403 : 200,
+      json: denied ? {} : { userId: 'fixture-admin', role: 'ADMIN', authenticatedAt: null, signInProvider: 'phone' } });
+    if (denied) throw new Error('Protected API called after session rejection');
+    if (request.method() === 'PATCH') {
+      const status = mutation?.(path, request.postDataJSON()) ?? 200;
+      return route.fulfill({ status, json: status === 200 ? {} : { code: 'KYC_INVALID_STATE' } });
+    }
+    if (path.endsWith('/download')) return route.fulfill({ json: {
+      url: 'https://fixture-bucket.s3.ap-south-1.amazonaws.com/synthetic.png?fixture=true', expiresInSeconds: 60 } });
+    return route.fulfill({ json: path.endsWith('/drivers') ? [data] : data });
+  });
+  await page.route('https://fixture-bucket.s3.ap-south-1.amazonaws.com/**', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII=', 'base64') }));
+}
+async function confirm(page: Page, title: string) {
+  const dialog = page.getByRole('dialog', { name: title });
+  await dialog.getByLabel('Review reason (required)').fill('Reviewed synthetic evidence');
+  await dialog.getByLabel('I reviewed the current evidence').check();
+  await dialog.getByRole('button', { name: 'Confirm ' + title }).click();
+  return dialog;
+}
+test('unauthenticated route uses original-styled OTP login and validates phone', async ({ page }) => {
+  await page.goto('/drivers'); await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Admin Sign In' })).toBeVisible();
+  await page.getByLabel('Phone Number').fill('invalid');
+  await page.getByRole('button', { name: 'Send Verification Code' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Enter a valid phone number' }))
+    .toHaveText('Enter a valid phone number including country code.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+test('backend denial blocks a restored Firebase identity', async ({ page }) => {
+  await authenticated(page, fixture(), true); await page.goto('/drivers');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Drivers', exact: true })).toHaveCount(0);
+});
+test('restored authorized identity sees queue; logout removes access', async ({ page }) => {
+  await authenticated(page, fixture()); await page.goto('/drivers');
+  await expect(page.getByRole('cell', { name: 'Synthetic Driver Fixture' })).toBeVisible();
+  await page.getByRole('button', { name: 'Admin profile menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign Out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto('/drivers'); await expect(page).toHaveURL(/\/login$/);
+});
+test('KYC verification requires policy checklist, legal name, reason and confirmation', async ({ page }) => {
+  const data = fixture(); let submitted = 0;
+  await authenticated(page, data, false, (path, body) => {
+    expect(path).toBe('/admin/onboarding/kyc/' + id + '/verify');
+    expect(body).toEqual({ legalName: 'Synthetic Driver Fixture', reason: 'Reviewed synthetic evidence',
+      checklist: { DOCUMENT_READABLE: true } }); data.kycApplications[0].status = 'VERIFIED'; submitted++; return 200;
+  });
+  await page.goto('/kyc/' + id + '?driverId=' + id);
+  await page.getByRole('button', { name: 'Verify KYC', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Verify KYC' });
+  await expect(dialog.getByRole('button', { name: 'Confirm Verify KYC' })).toBeDisabled();
+  await dialog.getByLabel('Verified legal name').fill('Synthetic Driver Fixture');
+  await dialog.getByLabel('Document Readable', { exact: true }).check();
+  await confirm(page, 'Verify KYC'); await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Verify KYC', exact: true })).toBeDisabled(); expect(submitted).toBe(1);
+});
+test('review reason retains focus while typing and preserves modal keyboard controls', async ({ page }) => {
+  let submitted = 0;
+  await authenticated(page, fixture(), false, () => { submitted++; return 200; });
+  await page.goto('/kyc/' + id + '?driverId=' + id);
+  const trigger = page.getByRole('button', { name: 'Request correction', exact: true });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Request correction', exact: true });
+  const reason = dialog.getByLabel('Review reason (required)');
+  await reason.click();
+  await reason.pressSequentially('Reviewed synthetic evidence', { delay: 20 });
+  await expect(reason).toHaveValue('Reviewed synthetic evidence');
+  await expect(reason).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Confirm Request correction' })).toBeDisabled();
+  expect(submitted).toBe(0);
+
+  const close = dialog.getByRole('button', { name: 'Close dialog' });
+  await close.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(submitted).toBe(0);
+});
+
+test('individual verification requires inspected private clean evidence', async ({ page }) => {
+  const data = fixture(); data.kycApplications[0].documents[0].status = 'QUARANTINED'; let submitted = 0;
+  await authenticated(page, data, false, (path, body) => {
+    expect(path).toBe('/admin/onboarding/documents/KYC/' + id + '/review'); expect(body.decision).toBe('VERIFIED');
+    data.kycApplications[0].documents[0].status = 'VERIFIED'; submitted++; return 200;
+  });
+  await page.goto('/kyc/' + id + '?driverId=' + id);
+  await expect(page.getByRole('button', { name: 'Verify KYC', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Verify document', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'I have inspected this evidence' }).click();
+  await page.getByRole('button', { name: 'Verify document', exact: true }).click();
+  const dialog = await confirm(page, 'Verify document'); await expect(dialog).toHaveCount(0); expect(submitted).toBe(1);
+});
+test('vehicle review refreshes server state', async ({ page }) => {
+  const data = fixture(); let submitted = 0;
+  await authenticated(page, data, false, (path, body) => {
+    expect(path).toBe('/admin/onboarding/vehicles/' + id + '/review'); expect(body.decision).toBe('VERIFIED');
+    data.vehicles[0].status = 'VERIFIED'; data.vehicles[0].active = true; submitted++; return 200;
+  });
+  await page.goto('/vehicles/' + id + '?driverId=' + id);
+  await page.getByRole('button', { name: 'Verify vehicle', exact: true }).click();
+  const dialog = await confirm(page, 'Verify vehicle'); await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Verify vehicle', exact: true })).toBeDisabled(); expect(submitted).toBe(1);
+});
+test('final approval is blocked until prerequisites pass', async ({ page }) => {
+  await authenticated(page, fixture()); await page.goto('/drivers/' + id);
+  await expect(page.getByRole('button', { name: 'Approve driver', exact: true })).toBeDisabled();
+});
+test('final approval sends one audited decision and refreshes backend status', async ({ page }) => {
+  const data = fixture(); data.kycApplications[0].status = 'VERIFIED'; data.vehicles[0].status = 'VERIFIED'; data.vehicles[0].active = true;
+  let submitted = 0;
+  await authenticated(page, data, false, (path, body) => {
+    expect(path).toBe('/admin/onboarding/drivers/' + id + '/decision'); expect(body.decision).toBe('APPROVE');
+    data.approvalStatus = 'APPROVED'; submitted++; return 200;
+  });
+  await page.goto('/drivers/' + id);
+  await page.getByRole('button', { name: 'Approve driver', exact: true }).click();
+  const dialog = await confirm(page, 'Approve driver'); await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve driver', exact: true })).toBeDisabled(); expect(submitted).toBe(1);
+});
+test('409 leaves action unsuccessful and requires a new confirmation', async ({ page }) => {
+  let submitted = 0;
+  await authenticated(page, fixture(), false, () => { submitted++; return 409; });
+  await page.goto('/kyc/' + id + '?driverId=' + id);
+  await page.getByRole('button', { name: 'Request correction', exact: true }).click();
+  const dialog = await confirm(page, 'Request correction');
+  await expect(dialog.getByRole('alert')).toContainText('record changed');
+  await expect(dialog.getByRole('button', { name: 'Confirm Request correction' })).toBeDisabled(); expect(submitted).toBe(1);
+});
+test('unconnected modules do not display mock live records', async ({ page }) => {
+  await authenticated(page, fixture()); await page.goto('/customers');
+  await expect(page.getByText('This module is not connected to live backend APIs.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+});

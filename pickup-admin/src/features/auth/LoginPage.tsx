@@ -1,94 +1,67 @@
 'use client';
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Package, Mail, Lock, AlertCircle } from 'lucide-react';
+import { Package, Phone, Lock, AlertCircle } from 'lucide-react';
+import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth';
+import { firebaseAuth } from '@/services/firebaseClient';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/Button/Button';
 import { Input } from '@/components/ui/Input/Input';
-import { PasswordInput } from '@/components/ui/Input/PasswordInput';
 import styles from './LoginPage.module.css';
-
-interface FormValues {
-  email: string;
-  password: string;
-}
-
-interface FormErrors {
-  email?: string;
-  password?: string;
-}
-
-function validate(values: FormValues): FormErrors {
-  const errors: FormErrors = {};
-  if (!values.email.trim()) {
-    errors.email = 'Email address is required.';
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
-    errors.email = 'Enter a valid email address.';
-  }
-  if (!values.password) {
-    errors.password = 'Password is required.';
-  } else if (values.password.length < 6) {
-    errors.password = 'Password must be at least 6 characters.';
-  }
-  return errors;
-}
-
 export default function LoginPage() {
-  const { login, isAuthenticated, isLoading, error, clearError } = useAuth();
+  const { isAuthenticated, isLoading, error, retrySession } = useAuth();
   const router = useRouter();
-
-  const [values, setValues] = useState<FormValues>({ email: '', password: '' });
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [touched, setTouched] = useState({ email: false, password: false });
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  // Redirect if already authenticated
+  const [cooldown, setCooldown] = useState(0);
+  const busy = useRef(false);
+  const recaptchaHost = useRef<HTMLDivElement>(null);
+  const verifier = useRef<RecaptchaVerifier | null>(null);
+  useEffect(() => { if (isAuthenticated) router.replace('/dashboard'); }, [isAuthenticated, router]);
+  useEffect(() => () => { verifier.current?.clear(); }, []);
   useEffect(() => {
-    if (isAuthenticated) {
-      router.replace('/dashboard');
-    }
-  }, [isAuthenticated, router]);
-
-  // Clear server error when user edits fields
-  useEffect(() => {
-    if (error) clearError();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values]);
-
-  const handleChange = (field: keyof FormValues) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setValues((v) => ({ ...v, [field]: e.target.value }));
-  };
-
-  const handleBlur = (field: keyof FormValues) => () => {
-    setTouched((t) => ({ ...t, [field]: true }));
-    const fieldErrors = validate({ ...values });
-    setErrors((prev) => ({ ...prev, [field]: fieldErrors[field] }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    // Validate all fields
-    const allErrors = validate(values);
-    setErrors(allErrors);
-    setTouched({ email: true, password: true });
-
-    if (Object.keys(allErrors).length > 0) return;
-
-    setSubmitting(true);
-    const success = await login(values);
-    setSubmitting(false);
-
-    if (success) {
-      router.push('/dashboard');
-    }
-  };
-
-  if (isLoading && !submitting) {
-    // During initial session check, show nothing (handled by AuthProvider)
-    return null;
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown(seconds => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  function resetPhone() {
+    verifier.current?.clear(); verifier.current = null;
+    setConfirmation(null); setOtp(''); setFormError(null);
   }
-
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy.current) return;
+    setFormError(null);
+    const normalized = phone.replace(/[\s()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+      setFormError('Enter a valid phone number including country code.'); return;
+    }
+    if (confirmation && !/^\d{6}$/.test(otp)) {
+      setFormError('Enter the six-digit verification code.'); return;
+    }
+    busy.current = true; setSubmitting(true);
+    try {
+      if (confirmation) {
+        await confirmation.confirm(otp);
+      } else {
+        if (!recaptchaHost.current) throw new Error('CAPTCHA unavailable');
+        verifier.current ??= new RecaptchaVerifier(firebaseAuth(), recaptchaHost.current, { size: 'invisible' });
+        setConfirmation(await signInWithPhoneNumber(firebaseAuth(), normalized, verifier.current));
+        setCooldown(60);
+      }
+    } catch (failure) {
+      const code = (failure as { code?: string }).code;
+      setFormError(code === 'auth/invalid-verification-code' ? 'The verification code is incorrect.' :
+        code === 'auth/code-expired' ? 'The code expired. Request a new code.' :
+        code === 'auth/too-many-requests' ? 'Too many attempts. Please wait before retrying.' :
+        code === 'auth/unauthorized-domain' ? 'This local origin is not authorized in Firebase Authentication.' :
+        'Sign in failed. Check Firebase configuration, network access and the verification code.');
+      if (!confirmation) { verifier.current?.clear(); verifier.current = null; }
+    } finally { busy.current = false; setSubmitting(false); }
+  }
   return (
     <div className={styles.page}>
       {/* Left decorative panel */}
@@ -144,10 +117,10 @@ export default function LoginPage() {
           </div>
 
           {/* Server error */}
-          {error && (
+          {(formError || error) && (
             <div className={styles.serverError} role="alert">
               <AlertCircle size={16} aria-hidden="true" />
-              <span>{error}</span>
+              <span>{formError || error}</span>
             </div>
           )}
 
@@ -158,57 +131,30 @@ export default function LoginPage() {
             noValidate
             aria-label="Admin login form"
           >
-            <Input
-              id="login-email"
-              label="Email Address"
-              type="email"
-              placeholder="admin@pickupjodhpur.in"
-              autoComplete="email"
-              value={values.email}
-              onChange={handleChange('email')}
-              onBlur={handleBlur('email')}
-              error={touched.email ? errors.email : undefined}
-              leftIcon={<Mail size={15} />}
-              required
-              disabled={submitting}
-            />
-
-            <PasswordInput
-              id="login-password"
-              label="Password"
-              placeholder="Enter your password"
-              autoComplete="current-password"
-              value={values.password}
-              onChange={handleChange('password')}
-              onBlur={handleBlur('password')}
-              error={touched.password ? errors.password : undefined}
-              required
-              disabled={submitting}
-            />
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              fullWidth
-              isLoading={submitting}
-              id="login-submit-button"
-            >
-              {submitting ? 'Signing in...' : 'Sign In'}
+            <Input id="login-phone" label="Phone Number" type="tel" placeholder="+91 98765 43210"
+              autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)}
+              leftIcon={<Phone size={15} />} required disabled={submitting || !!confirmation}
+              hint="Use the dedicated administrator identity with country code." />
+            {confirmation && <Input id="login-otp" label="Verification Code" type="text"
+              autoComplete="one-time-code" inputMode="numeric" maxLength={6}
+              value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))}
+              leftIcon={<Lock size={15} />} required disabled={submitting} />}
+            <div id="admin-recaptcha" ref={recaptchaHost} />
+            <Button type="submit" variant="primary" size="lg" fullWidth isLoading={submitting}
+              disabled={isLoading} id="login-submit-button">
+              {confirmation ? 'Verify and Sign In' : 'Send Verification Code'}
             </Button>
+            {confirmation && <Button type="button" variant="secondary" disabled={submitting || cooldown > 0}
+              onClick={resetPhone}>{cooldown > 0 ? `Resend available in ${cooldown}s` : 'Change number / resend code'}</Button>}
+            {error && !isAuthenticated && <Button type="button" variant="outline"
+              onClick={() => { void retrySession().catch(() => setFormError('Session retry failed. Please sign in again.')); }}>
+              Retry administrator authorization
+            </Button>}
           </form>
-
-          {/* Demo credentials hint */}
           <div className={styles.demoHint}>
-            <p className={styles.demoLabel}>Demo credentials</p>
-            <p className={styles.demoCredential}>
-              <strong>Email:</strong> admin@pickupjodhpur.in
-            </p>
-            <p className={styles.demoCredential}>
-              <strong>Password:</strong> Admin@123
-            </p>
+            <p className={styles.demoLabel}>Authorized administrators only</p>
+            <p className={styles.demoCredential}>Firebase verifies your identity. Backend authorization is required.</p>
           </div>
-
           <p className={styles.footerNote}>
             Pick Up Admin Panel · Jodhpur, Rajasthan
           </p>

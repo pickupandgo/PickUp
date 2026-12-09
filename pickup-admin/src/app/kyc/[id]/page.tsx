@@ -8,9 +8,11 @@ export const metadata: Metadata = {
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ driverId?: string }>;
 }
 
-export default async function KYCDetailRoute({ params }: Props) {
+export default async function KYCDetailRoute({ params, searchParams }: Props) {
   const { id } = await params;
-  return <ProtectedRoute><KYCDetailPage kycId={id} /></ProtectedRoute>;
+  const { driverId } = await searchParams;
+  return <ProtectedRoute><KYCDetailPage kycId={id} driverId={driverId} /></ProtectedRoute>;
 }

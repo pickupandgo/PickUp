@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useId } from 'react';
 import { X } from 'lucide-react';
 import { clsx } from 'clsx';
 import styles from './Modal.module.css';
@@ -25,16 +25,35 @@ export function Modal({
   footer,
 }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dialogId = useId();
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   // Close on Escape key
   useEffect(() => {
     if (!isOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+    ) ?? []).filter(element => element.getClientRects().length > 0);
+    focusable()[0]?.focus();
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Tab') {
+        const elements = focusable();
+        const first = elements[0], last = elements[elements.length - 1];
+        if (!first) { e.preventDefault(); panelRef.current?.focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
     };
     document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [isOpen]);
 
   // Prevent body scroll when open
   useEffect(() => {
@@ -55,15 +74,15 @@ export function Modal({
       onClick={(e) => { if (e.target === overlayRef.current) onClose(); }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={title ? 'modal-title' : undefined}
-      aria-describedby={description ? 'modal-desc' : undefined}
+      aria-labelledby={title ? dialogId + '-title' : undefined}
+      aria-describedby={description ? dialogId + '-desc' : undefined}
     >
-      <div className={clsx(styles.panel, styles[`panel--${size}`])}>
+      <div ref={panelRef} tabIndex={-1} className={clsx(styles.panel, styles[`panel--${size}`])}>
         {/* Header */}
         <div className={styles.header}>
           <div>
-            {title && <h2 id="modal-title" className={styles.title}>{title}</h2>}
-            {description && <p id="modal-desc" className={styles.description}>{description}</p>}
+            {title && <h2 id={dialogId + '-title'} className={styles.title}>{title}</h2>}
+            {description && <p id={dialogId + '-desc'} className={styles.description}>{description}</p>}
           </div>
           <button
             className={styles.closeBtn}

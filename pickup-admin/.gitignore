@@ -36,6 +36,8 @@
 # Testing / Coverage
 # ============================
 /coverage
+/test-results/
+/playwright-report/
 
 # ============================
 # TypeScript
