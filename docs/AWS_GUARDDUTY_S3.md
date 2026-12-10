@@ -1,4 +1,4 @@
-# Private onboarding documents: AWS S3 and GuardDuty
+# Private onboarding documents and delivery photos: AWS S3 and GuardDuty
 
 This runbook activates the existing backend integration. It does not authorize creating AWS
 resources, enabling GuardDuty, or making a bucket public. Keep `MANUAL_KYC_ENABLED=false` until
@@ -30,10 +30,13 @@ S3-managed encryption (`AES256`).
 
 - Block all public access; do not use public ACLs or permanent URLs.
 - Enable bucket versioning and default SSE-S3 encryption.
-- Restrict application object access to the `onboarding/` prefix. The backend runtime identity
-  needs `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectTagging`, and the
-  bucket actions necessary for `HeadObject`. It must not receive `s3:PutObjectTagging` for
-  `GuardDutyMalwareScanStatus`.
+- Scope the backend runtime's onboarding object permissions to `onboarding/`. The upload and
+  verification flow uses `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, and
+  `s3:GetObjectVersionTagging`. For delivery photos, scope
+  `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, and `s3:GetObjectVersionTagging` to
+  `arn:aws:s3:::<private-bucket>/delivery-proofs/*`. The versioned read permissions cover the
+  uploaded bytes, the exact object version's metadata, and its GuardDuty result tag. Reserve
+  write access to `GuardDutyMalwareScanStatus` for the GuardDuty role.
 - Give the GuardDuty Malware Protection service role the AWS-documented permissions to read the
   protected object versions, read/write tags, and manage its S3 notification/EventBridge setup.
   Scope the role to this bucket/prefix.
@@ -46,8 +49,8 @@ encryption mode, and GuardDuty tag. An event or tag by itself is never enough.
 
 ## GuardDuty and EventBridge
 
-1. Create a Malware Protection plan for this bucket and the `onboarding/` prefix in the bucket
-   region. Enable object tagging.
+1. Configure the bucket's Malware Protection plan in the bucket region with `onboarding/` and
+   `delivery-proofs/` as protected prefixes. Enable object tagging.
 2. Enable Amazon EventBridge delivery for the bucket/plan. GuardDuty result delivery is
    at-least-once; duplicate delivery is expected.
 3. On the default EventBridge bus, add a rule matching:
@@ -77,6 +80,11 @@ access-denied, failed, delayed, stale, overwritten, or unrecognized results rema
 are recorded as scan failure). Replayed events are idempotent by EventBridge event ID; a competing
 event cannot overwrite an already processed document.
 
+Delivery proof completion reads the GuardDuty tag directly from the uploaded object version.
+Adding a protected prefix covers new uploads. For a previously uploaded test photo, request an
+on-demand scan of that object version or retake the photo after the plan is active. Retry proof
+completion after the version receives `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`.
+
 ## Activation verification
 
 Use a staging-only synthetic PDF/PNG and a controlled malware test file. Verify:
@@ -89,6 +97,8 @@ Use a staging-only synthetic PDF/PNG and a controlled malware test file. Verify:
 5. Only a verified `ADMIN` gets a short-lived exact-version download URL; drivers/customers do
    not read documents through application APIs.
 6. EventBridge failure reaches the DLQ and does not make a document trusted.
+7. On a test delivery, verify that a fresh photo receives the scan result tag, the assigned driver
+   can confirm the drop, and the trip reaches `COMPLETED` through the Driver app.
 
 Do not upload real identity evidence for this verification. GuardDuty plan creation, S3 policy
 changes, EventBridge rules, API destinations, connections, and SQS queues require separate

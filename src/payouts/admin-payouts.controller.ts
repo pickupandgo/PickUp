@@ -248,7 +248,26 @@ export class AdminPayoutsController {
     @CurrentPrincipal() principal: Principal,
     @Param('payoutId', uuid) payoutId: string,
   ): Promise<SyncPayoutResponse> {
-    const result = await this.execution.sync(payoutId, principal.userId);
+    return this.syncPayoutResponse(payoutId, principal.userId, 'recover');
+  }
+
+  /** Refreshes a payout from the provider without submitting a transfer. */
+  @Post('payouts/:payoutId/refresh-status')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async refreshPayoutStatus(
+    @CurrentPrincipal() principal: Principal,
+    @Param('payoutId', uuid) payoutId: string,
+  ): Promise<SyncPayoutResponse> {
+    return this.syncPayoutResponse(payoutId, principal.userId, 'refresh');
+  }
+
+  private async syncPayoutResponse(
+    payoutId: string,
+    actorUserId: string,
+    mode: 'recover' | 'refresh',
+  ): Promise<SyncPayoutResponse> {
+    const result = await this.execution.sync(payoutId, actorUserId, mode);
     const items = await this.prisma.payoutItem.findMany({ where: { payoutId } });
     return { payout: toAdminPayoutResponse(result.payout, items), outcome: result.outcome };
   }

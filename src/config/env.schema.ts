@@ -485,12 +485,19 @@ export const envSchema = z
     // never assumed (OPEN_DECISIONS D-46, D-56, D-58).
     const liveRazorpay =
       env.NODE_ENV === 'production' || env.RAZORPAY_KEY_ID.startsWith('rzp_live_');
-    const liveRazorpayX =
-      env.NODE_ENV === 'production' ||
-      (env.RAZORPAYX_KEY_ID ?? env.RAZORPAY_KEY_ID).startsWith('rzp_live_');
+    const razorpayXUsesLiveKey = (env.RAZORPAYX_KEY_ID ?? env.RAZORPAY_KEY_ID).startsWith(
+      'rzp_live_',
+    );
+    if (env.PAYOUT_PROVIDER === 'razorpayx' && liveRazorpay && !razorpayXUsesLiveKey) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [env.RAZORPAYX_KEY_ID ? 'RAZORPAYX_KEY_ID' : 'RAZORPAY_KEY_ID'],
+        message: 'live driver payouts require a RazorpayX-enabled live API key',
+      });
+    }
     if (
       env.PAYOUT_PROVIDER === 'razorpayx' &&
-      liveRazorpayX &&
+      (liveRazorpay || razorpayXUsesLiveKey) &&
       !env.RAZORPAYX_CAPABILITIES_CONFIRMED
     ) {
       ctx.addIssue({

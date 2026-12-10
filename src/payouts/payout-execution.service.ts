@@ -140,6 +140,7 @@ export class PayoutExecutionService {
   async sync(
     payoutId: string,
     actorUserId: string,
+    mode: 'recover' | 'refresh' = 'recover',
   ): Promise<PayoutUpdateResult | { payout: DriverPayout; outcome: string }> {
     if (!this.gateway.enabled) {
       throw notConfigured();
@@ -169,7 +170,7 @@ export class PayoutExecutionService {
     if (provider) {
       return this.status.apply(payoutId, provider, 'ADMIN_SYNC');
     }
-    if (payout.status === 'SUBMITTING') {
+    if (mode === 'recover' && payout.status === 'SUBMITTING') {
       // The provider has no record of it: resubmit with the same idempotency key.
       const result = await this.submit(payoutId);
       const fresh = await this.prisma.driverPayout.findUniqueOrThrow({ where: { id: payoutId } });

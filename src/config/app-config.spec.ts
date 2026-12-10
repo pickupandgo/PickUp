@@ -89,6 +89,35 @@ describe('loadConfig', () => {
       expect(loadConfig(validEnv(production)).payouts.provider).toBeNull();
     });
 
+    it('rejects RazorpayX test keys when real earnings can reach payouts', () => {
+      const ready = { ...production, ...razorpayx, RAZORPAYX_CAPABILITIES_CONFIRMED: 'true' };
+      const testPayoutCredentials = {
+        RAZORPAYX_KEY_ID: 'rzp_test_XyZ1234567',
+        RAZORPAYX_KEY_SECRET: KEY_SECRET,
+      };
+      expect(problemsFor(validEnv({ ...ready, ...testPayoutCredentials })).join()).toMatch(
+        /RAZORPAYX_KEY_ID: .*live API key/,
+      );
+      expect(
+        problemsFor(validEnv({ ...ready, NODE_ENV: 'development', ...testPayoutCredentials })).join(),
+      ).toMatch(/RAZORPAYX_KEY_ID: .*live API key/);
+      expect(
+        problemsFor(validEnv({ ...ready, RAZORPAY_KEY_ID: 'rzp_test_AbCdEf123456' })).join(),
+      ).toMatch(/RAZORPAY_KEY_ID: .*live API key/);
+      expect(
+        loadConfig(validEnv({ ...razorpayx, ...testPayoutCredentials })).payouts.razorpayx?.keyId,
+      ).toBe(testPayoutCredentials.RAZORPAYX_KEY_ID);
+      expect(
+        loadConfig(
+          validEnv({
+            ...ready,
+            RAZORPAYX_KEY_ID: 'rzp_live_XyZ1234567',
+            RAZORPAYX_KEY_SECRET: KEY_SECRET,
+          }),
+        ).payouts.razorpayx?.keyId,
+      ).toBe('rzp_live_XyZ1234567');
+    });
+
     it('never trusts live settlement data until reconciliation is verified (D-56)', () => {
       const refused = problemsFor(
         validEnv({ ...production, SETTLEMENT_PROVIDER: 'razorpay' }),
