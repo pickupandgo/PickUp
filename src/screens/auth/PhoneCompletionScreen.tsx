@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Keyboard } from 'react-native';
 import { AuthLayout, MobileField, authStyles } from './AuthLayout';
 import { sendPhoneLinkOTP, getPhoneLinkSession, mapFirebaseAuthError, usePhoneCooldown } from '../../auth/authService';
 import { formatToE164, nationalMobileInput } from '../../auth/phoneUtils';
@@ -29,6 +29,7 @@ export default function PhoneCompletionScreen({ navigation }: { navigation?: any
       const fullPhone = formatToE164(national);
       await sendPhoneLinkOTP(fullPhone);
       if (!mounted.current) return;
+      Keyboard.dismiss();
       navigation?.navigate('OtpVerificationScreen', { phoneNumber: fullPhone, authMode: 'link' });
     } catch (e) { if (mounted.current) setError(mapFirebaseAuthError(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }

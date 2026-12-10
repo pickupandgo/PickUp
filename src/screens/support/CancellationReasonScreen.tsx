@@ -4,13 +4,13 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  ScrollView,
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, borderRadius, typography, shadows } from '../../theme';
 import Feather from 'react-native-vector-icons/Feather';
 import Button from '../../components/atoms/Button';
+import { KeyboardAwareScrollView } from '../../components/organisms';
 import { executeTripCancellation } from '../../services/cancellationService';
 import { toApiError } from '../../api/http';
 import { useBooking } from '../../state/BookingContext';
@@ -70,6 +70,19 @@ const CancellationReasonScreen: React.FC<CancellationReasonScreenProps & { navig
     }
   };
 
+  const footer = (
+    <View style={styles.bottomActions}>
+      <Button
+        label="SUBMIT"
+        onPress={() => void handleSubmit()}
+        variant="primary"
+        fullWidth
+        size="lg"
+        disabled={submitting || !selectedReason || (selectedReason === 'other' && otherText.trim().length === 0)}
+      />
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       {/* Top App Bar */}
@@ -89,7 +102,8 @@ const CancellationReasonScreen: React.FC<CancellationReasonScreenProps & { navig
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" footer={footer}>
         <View style={styles.introSection}>
           <Text style={styles.introText}>
             Please let us know why you're cancelling to help us improve.
@@ -145,19 +159,7 @@ const CancellationReasonScreen: React.FC<CancellationReasonScreenProps & { navig
             />
           </View>
         )}
-      </ScrollView>
-
-      {/* Bottom Action */}
-      <View style={styles.bottomActions}>
-        <Button
-          label="SUBMIT"
-          onPress={() => void handleSubmit()}
-          variant="primary"
-          fullWidth
-          size="lg"
-          disabled={submitting || !selectedReason || (selectedReason === 'other' && otherText.trim().length === 0)}
-        />
-      </View>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 };
@@ -191,10 +193,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginHorizontal: spacing.md,
   },
-  scrollContent: {
-    padding: spacing.marginMobile,
-    paddingBottom: spacing.xxxl * 2,
-  },
+  scrollContent: { padding: spacing.marginMobile },
   introSection: {
     alignItems: 'center',
     marginBottom: spacing.lg,
@@ -268,10 +267,6 @@ const styles = StyleSheet.create({
     minHeight: 96,
   },
   bottomActions: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     backgroundColor: colors.surface + 'E6', // 90% opacity
     padding: spacing.marginMobile,
     borderTopWidth: 1,

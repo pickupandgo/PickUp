@@ -1,5 +1,5 @@
 import React from 'react';
-import { Keyboard, Platform, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps } from 'react-native';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import DraggableBottomSheet from '../src/components/organisms/DraggableBottomSheet';
 import KeyboardAwareScrollView, {
@@ -19,6 +19,37 @@ describe('Keyboard Awareness & Auto-Adjustment', () => {
     });
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it('avoids adding keyboard-height scroll padding when iOS already shrinks the viewport', () => {
+    const previousOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    const listener = jest.spyOn(Keyboard, 'addListener').mockReturnValue({ remove: jest.fn() } as any);
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      act(() => {
+        renderer = TestRenderer.create(<KeyboardAwareScrollView footer={<Text>Continue</Text>}>
+          <TextInput placeholder="Receiver name" />
+        </KeyboardAwareScrollView>);
+      });
+      const avoidingView = renderer!.root.findByType(KeyboardAvoidingView);
+      const contentPadding = () => {
+        const scroll = avoidingView.findByType(ScrollView);
+        const style = scroll.props.contentContainerStyle as ScrollViewProps['contentContainerStyle'];
+        return StyleSheet.flatten(style).paddingBottom;
+      };
+      const before = contentPadding();
+      act(() => {
+        for (const [event, callback] of listener.mock.calls) {
+          if (event === 'keyboardWillShow') callback({ endCoordinates: { height: 280, screenY: 420 } } as any);
+        }
+      });
+      expect(avoidingView.props.behavior).toBe('padding');
+      expect(contentPadding()).toBe(before);
+    } finally {
+      act(() => renderer?.unmount());
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: previousOS });
+    }
   });
 
   it('DraggableBottomSheet registers keyboard listeners and cleans them up on unmount', () => {

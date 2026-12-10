@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Platform } from 'react-native';
 import Feather from 'react-native-vector-icons/Feather';
 import { verifyOTP, sendPhoneOTP, sendPhoneLinkOTP, getPhoneLinkSession, confirmPhoneLinkOTP,
   mapFirebaseAuthError, usePhoneCooldown, hasActiveSession } from '../../auth/authService';
@@ -26,10 +26,17 @@ export default function OtpVerificationScreen({ phoneNumber = '', onVerify, onRe
   const [localError, setLocalError] = useState<string | null>(null);
   const [expired, setExpired] = useState(isExpired);
   const input = useRef<TextInput>(null);
+  const focusAfterResend = useRef(false);
   const lock = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const sessionExists = Boolean(actualPhone && (linking ? getPhoneLinkSession(actualPhone) : hasActiveSession(actualPhone)));
+  const canEnterCode = sessionExists && !busy && !isLoading && !expired;
+  useEffect(() => {
+    if (!canEnterCode || !focusAfterResend.current) return;
+    focusAfterResend.current = false;
+    input.current?.focus();
+  }, [canEnterCode]);
   const back = () => { if (!lock.current && !isLoading) (onChangeNumber || onBack || (() => navigation?.goBack()))(); };
 
   const resend = async () => {
@@ -39,12 +46,13 @@ export default function OtpVerificationScreen({ phoneNumber = '', onVerify, onRe
       if (linking) await sendPhoneLinkOTP(actualPhone, true);
       else await sendPhoneOTP(actualPhone, true);
       if (!mounted.current) return;
-      setCode(''); setExpired(false); setMessage('A new code was requested.'); input.current?.focus(); onResend?.();
+      focusAfterResend.current = true;
+      setCode(''); setExpired(false); setMessage('A new code was requested.'); onResend?.();
     } catch (e) { if (mounted.current) setLocalError(mapFirebaseAuthError(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(null); }
   };
   const verify = async () => {
-    if (!/^\d{6}$/.test(code) || !actualPhone || lock.current || isLoading || expired) return;
+    if (!/^\d{6}$/.test(code) || !canEnterCode || lock.current) return;
     lock.current = true; setBusy('verify'); setLocalError(null); setMessage(null);
     try {
       if (linking) {
@@ -74,7 +82,7 @@ export default function OtpVerificationScreen({ phoneNumber = '', onVerify, onRe
     </View>
     <Text style={styles.codeLabel}>VERIFICATION CODE</Text>
     <View style={styles.codeArea}>
-      <View style={styles.cells} pointerEvents="none" accessible={false}>
+      <View style={styles.cells} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {Array.from({ length: 6 }, (_, i) => <View key={i} style={[styles.cell,
           Boolean(code[i]) && styles.filled, focused && Math.min(code.length, 5) === i && styles.focused, Boolean(shownError) && styles.invalid]}>
           <Text style={styles.digit}>{code[i] || ''}</Text>
@@ -83,9 +91,12 @@ export default function OtpVerificationScreen({ phoneNumber = '', onVerify, onRe
       <TextInput ref={input} style={styles.codeInput} value={code}
         onChangeText={value => { setCode(value.replace(/\D/g, '').slice(0, 6)); setLocalError(null); }}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete="sms-otp"
-        importantForAutofill="yes" caretHidden selectionColor={colors.transparent}
-        accessibilityLabel="6-digit verification code" editable={!busy && !isLoading && !expired}
+        keyboardType="number-pad" autoFocus={Platform.OS === 'ios' && canEnterCode}
+        textContentType={Platform.OS === 'ios' ? 'oneTimeCode' : undefined}
+        autoComplete={Platform.OS === 'android' ? 'sms-otp' : undefined}
+        importantForAutofill="yes" autoCorrect={false} caretHidden selectionColor={colors.transparent}
+        underlineColorAndroid={colors.transparent}
+        accessibilityLabel="6-digit verification code" editable={canEnterCode}
         onSubmitEditing={() => void verify()} />
     </View>
     {shownError && <Text style={authStyles.error} accessibilityRole="alert">{shownError}</Text>}
@@ -121,7 +132,8 @@ const styles = StyleSheet.create({
   focused: { borderColor: colors.homeAction, borderWidth: 2 },
   invalid: { borderColor: colors.error },
   digit: { ...typography.headlineMd, color: colors.homeAction, fontWeight: '700' },
-  codeInput: { ...StyleSheet.absoluteFillObject, opacity: 0, fontSize: typography.bodyLg.fontSize },
+  // iOS ignores touches on fully transparent views. Only the input text is transparent.
+  codeInput: { ...StyleSheet.absoluteFillObject, color: colors.transparent, fontSize: typography.bodyLg.fontSize },
   resend: { minHeight: spacing.rowHeightStandard, justifyContent: 'center', alignItems: 'center', marginVertical: spacing.sm },
 });
 

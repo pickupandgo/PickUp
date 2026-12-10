@@ -608,6 +608,8 @@ const KeyboardAwareScrollView = forwardRef<any, KeyboardAwareScrollViewProps>(
       isKeyboardVisible,
       keyboardHeight,
     };
+    // On iOS the avoiding view already shrinks the scroll viewport above the keyboard.
+    const keyboardContentPadding = Platform.OS !== 'ios' && isKeyboardVisible ? keyboardHeight : 0;
 
     return (
       <KeyboardAwareContext.Provider value={contextValue}>
@@ -624,7 +626,7 @@ const KeyboardAwareScrollView = forwardRef<any, KeyboardAwareScrollViewProps>(
               contentContainerStyle,
               {
                 paddingBottom:
-                  (isKeyboardVisible ? keyboardHeight : 0) +
+                  keyboardContentPadding +
                   (footer
                     ? (footerHeight > 0 ? footerHeight : 76) + finalExtraPadding + spacing.md
                     : finalExtraPadding),

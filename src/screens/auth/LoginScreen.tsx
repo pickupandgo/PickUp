@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Image, Platform, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Image, Platform, Pressable, StyleSheet, Keyboard } from 'react-native';
 import { AppleButton, appleAuth } from '@invertase/react-native-apple-authentication';
 import { sendPhoneOTP, signInWithApple, signInWithGoogle, mapFirebaseAuthError, usePhoneCooldown, hasActiveSession } from '../../auth/authService';
 import { formatToE164, nationalMobileInput } from '../../auth/phoneUtils';
@@ -30,6 +30,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation, onGetOtp }
       const fullPhone = formatToE164(national);
       if (!hasActiveSession(fullPhone)) await sendPhoneOTP(fullPhone);
       if (!mounted.current) return;
+      Keyboard.dismiss();
       onGetOtp?.(fullPhone);
       navigation?.navigate('OtpVerificationScreen', { phoneNumber: fullPhone, authMode: 'phone' });
     } catch (e) { if (mounted.current) setError(mapFirebaseAuthError(e)); }

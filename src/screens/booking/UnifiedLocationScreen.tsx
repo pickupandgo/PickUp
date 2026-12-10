@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ScrollView,
   Keyboard,
+  KeyboardAvoidingView,
   ActivityIndicator,
   Animated,
   BackHandler,
@@ -26,7 +27,6 @@ import { getAuth, onAuthStateChanged } from '@react-native-firebase/auth';
 import { getSavedAddresses, saveAddress, updateSavedAddress } from '../../state/savedAddresses';
 import { withAddressDetails } from '../../utils/locationDetails';
 import { useFocusEffect } from '@react-navigation/native';
-import { KeyboardAwareScrollView } from '../../components/organisms';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch';
 
 export type LocationSelectionMode = 'pickup' | 'drop' | 'stop' | 'edit';
@@ -155,13 +155,10 @@ const UnifiedLocationScreen: React.FC<UnifiedLocationScreenProps> = ({ route, na
   }, [activeType, initialPlace, draft.pickupInstructions, draft.senderName, draft.senderPhone]);
 
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardOpen(false));
     return () => { ++latestResolveSeq.current; show.remove(); hide.remove(); };
   }, []);
-  // Android adjustResize already removes keyboard space from this viewport.
-  // Its native ScrollView must not add a second keyboard-height spacer.
-  const DetailsScrollView = Platform.OS === 'android' ? ScrollView : KeyboardAwareScrollView;
   const timelineVisible = mode === 'edit' && !editTarget;
   useEffect(() => {
     Animated.timing(mapShare, { toValue: keyboardOpen ? 0.3 : detailsOpen || timelineVisible ? 0.42 : 0.62, duration: 260, useNativeDriver: false }).start();
@@ -590,7 +587,7 @@ label="Done Editing"
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Animated.View style={{ flex: mapShare, minHeight: spacing.rowHeightStandard * 2 }}>
         <MapCanvas style={styles.mapCanvas} appearance="home" center={mapCenter ?? tempPlace} markers={timelineVisible ? mapMarkers : []} scrollEnabled={!detailsOpen && !timelineVisible} onRegionChangeComplete={handleRegionChange}>
           {renderTopControls()}
@@ -606,14 +603,14 @@ label="Done Editing"
       </Animated.View>
       <Animated.View style={[styles.detailsSheet, { flex: Animated.subtract(1, mapShare), paddingBottom: keyboardOpen ? spacing.xs : Math.max(insets.bottom, spacing.sm) }]}>
         <View style={styles.sheetHandle} />
-        <DetailsScrollView testID="location-details-scroll" style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} automaticallyAdjustKeyboardInsets={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView testID="location-details-scroll" style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} automaticallyAdjustKeyboardInsets={false} contentContainerStyle={styles.scrollContent}>
           {timelineVisible ? renderTimeline() : detailsOpen ? renderForm() : renderSelection()}
-        </DetailsScrollView>
+        </ScrollView>
         {!timelineVisible && <View style={styles.stickyFooter}>{detailsOpen
           ? <Button label="Save and continue" onPress={handleConfirm} fullWidth disabled={isResolving || !isFormValid || savingDetails} loading={savingDetails} style={styles.stageButton} />
           : <Button label={`Confirm ${activeType === 'pickup' ? 'pickup' : 'drop'} location`} onPress={selectLocation} disabled={!tempPlace || isResolving} loading={isResolving} fullWidth style={styles.stageButton} />}</View>}
       </Animated.View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 

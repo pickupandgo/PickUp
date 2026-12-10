@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
-import { TextInput, Platform, Keyboard, StyleSheet } from 'react-native';
+import { TextInput, Platform, Keyboard, KeyboardAvoidingView, StyleSheet } from 'react-native';
 import Screen from '../src/screens/booking/SelectDropLocationScreen';
 import PickupScreen from '../src/screens/booking/SelectLocationScreen';
 import Button from '../src/components/atoms/Button';
@@ -160,4 +160,20 @@ it('Android keyboard layout does not add a second keyboard-height spacer or boun
   act(() => { renderer!.unmount(); });
   listener.mockRestore();
   Object.defineProperty(Platform, 'OS', { configurable: true, value: previousOS });
+});
+
+it('includes the location confirmation footer in the iPhone keyboard avoidance layout', () => {
+  const previousOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  mockBooking = { draft: { drops: [], pendingDrop: place }, customerId: 'test' };
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    act(() => { renderer = TestRenderer.create(<Screen />); });
+    const avoidingView = renderer!.root.findByType(KeyboardAvoidingView);
+    expect(avoidingView.props.behavior).toBe('padding');
+    expect(avoidingView.findAllByType(Button).some(button => button.props.label === 'Confirm drop location')).toBe(true);
+  } finally {
+    act(() => renderer?.unmount());
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: previousOS });
+  }
 });

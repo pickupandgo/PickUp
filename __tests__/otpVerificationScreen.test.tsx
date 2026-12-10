@@ -1,6 +1,6 @@
 import React from 'react';
-import { TextInput, Pressable, Text } from 'react-native';
-import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
+import { Platform, StyleSheet, TextInput, Text } from 'react-native';
+import TestRenderer, { act } from 'react-test-renderer';
 import OtpScreen from '../src/screens/auth/OtpVerificationScreen';
 import Button from '../src/components/atoms/Button';
 import * as auth from '../src/auth/authService';
@@ -15,7 +15,11 @@ jest.mock('../src/auth/authService', () => ({
 }));
 let renderer: any;
 const navigation = { goBack: jest.fn() };
-beforeEach(() => { jest.clearAllMocks(); (auth.usePhoneCooldown as jest.Mock).mockReturnValue({ cooldownRemaining: 0 }); });
+beforeEach(() => {
+  jest.clearAllMocks();
+  (auth.hasActiveSession as jest.Mock).mockReturnValue(true);
+  (auth.usePhoneCooldown as jest.Mock).mockReturnValue({ cooldownRemaining: 0 });
+});
 afterEach(() => { act(() => renderer?.unmount()); });
 async function mount(mode = 'phone') { await act(async () => { renderer = TestRenderer.create(<OtpScreen navigation={navigation}
   route={{ params: { phoneNumber: '+919876543210', authMode: mode } }} />); }); }
@@ -26,6 +30,40 @@ it('accepts pasted/autofilled digits through one accessible input', async () => 
   await mount(); await code('123 456'); expect(renderer.root.findByType(TextInput).props.value).toBe('123456');
   await act(async () => { await button().props.onPress(); });
   expect(auth.verifyOTP).toHaveBeenCalledWith('123456', '+919876543210'); expect(mockRetry).not.toHaveBeenCalled();
+});
+it('keeps the native iPhone input tappable and uses the system OTP suggestion', async () => {
+  const os = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  try {
+    await mount();
+    const { props } = renderer.root.findByType(TextInput);
+    expect(StyleSheet.flatten(props.style).opacity ?? 1).toBeGreaterThanOrEqual(0.01);
+    expect(props.autoFocus).toBe(true);
+    expect(props.editable).toBe(true);
+    expect(props.keyboardType).toBe('number-pad');
+    expect(props.textContentType).toBe('oneTimeCode');
+    expect(props.maxLength).toBeUndefined();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+  }
+});
+it('focuses the input after a successful resend makes it editable again', async () => {
+  (auth.hasActiveSession as jest.Mock).mockReturnValue(false);
+  (auth.sendPhoneOTP as jest.Mock).mockImplementationOnce(async () => {
+    (auth.hasActiveSession as jest.Mock).mockReturnValue(true);
+  });
+  await mount();
+  const input = () => renderer.root.findByType(TextInput);
+  expect(input().props.editable).toBe(false);
+  const focus = jest.spyOn(input().instance, 'focus').mockImplementation(() => {
+    expect(input().props.editable).toBe(true);
+  });
+  try {
+    await act(async () => { await press('Resend code').props.onPress(); });
+    expect(focus).toHaveBeenCalledTimes(1);
+  } finally {
+    focus.mockRestore();
+  }
 });
 it('links Google phone credentials without using phone sign-in', async () => {
   await mount('link'); await code(); await act(async () => { await button().props.onPress(); });
