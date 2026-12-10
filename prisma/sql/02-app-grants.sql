@@ -189,3 +189,8 @@ GRANT UPDATE(push_enabled, sound_enabled, language, updated_at) ON notification_
 -- Persisted notification inbox (after 20261031220000).
 GRANT SELECT, INSERT ON inbox_notifications TO mr_app;
 GRANT UPDATE(read_at) ON inbox_notifications TO mr_app;
+
+-- Partner privacy requests. Restrict the erasure writes to the reviewed functions.
+GRANT SELECT, INSERT ON partner_deletion_cases TO mr_app;
+GRANT UPDATE (provider_review_reference) ON partner_deletion_cases TO mr_app;
+GRANT EXECUTE ON FUNCTION begin_partner_deletion(uuid,uuid), complete_partner_deletion(uuid,uuid) TO mr_app;

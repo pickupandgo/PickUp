@@ -254,6 +254,7 @@ export class BookingsService {
           'A driver cannot be assigned to their own booking',
         );
       }
+      await tx.$queryRaw`SELECT id FROM drivers WHERE id=${driver.id}::uuid FOR SHARE`;
       const eligibility = await this.onboarding.eligibilityIn(driver.id, tx);
       if (!eligibility.eligible) {
         throw new AppError(

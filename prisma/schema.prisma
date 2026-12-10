@@ -308,6 +308,7 @@ model User {
   payments                   Payment[]
   performedLedgerEntries     DriverWalletTransaction[]
   adminActions               AdminAction[]
+  partnerDeletionVerifications PartnerDeletionCase[] @relation("PartnerDeletionVerifiedBy")
   createdFeeRules            FeeRule[]                 @relation("FeeRuleCreatedBy")
   deactivatedFeeRules        FeeRule[]                 @relation("FeeRuleDeactivatedBy")
   heldEarnings               DriverEarning[]           @relation("EarningHeldBy")
@@ -351,6 +352,7 @@ model Driver {
   approvalStatus   DriverApprovalStatus @default(PENDING) @map("approval_status")
   approvedAt       DateTime?            @map("approved_at") @db.Timestamptz(6)
   approvedByUserId String?              @map("approved_by_user_id") @db.Uuid
+  partnerDeletedAt DateTime?            @map("partner_deleted_at") @db.Timestamptz(6)
   profileName String? @map("profile_name") @db.VarChar(120)
   profileVersion Int @default(2) @map("profile_version")
   dateOfBirth DateTime? @map("date_of_birth") @db.Date
@@ -387,9 +389,23 @@ model Driver {
   kycApplications KycApplication[]
   vehicles Vehicle[]
   vehicleChangeRequests VehicleChangeRequest[] @relation("VehicleChangeDriver")
+  deletionCase PartnerDeletionCase?
 
   @@index([vehicleRegistrationNumber], map: "idx_drivers_vehicle_registration")
   @@map("drivers")
+}
+
+model PartnerDeletionCase {
+  driverId String @id @map("driver_id") @db.Uuid
+  inboxReference String @unique @map("inbox_reference") @db.VarChar(100)
+  verifiedByUserId String @map("verified_by_user_id") @db.Uuid
+  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamptz(6)
+  providerReviewReference String? @map("provider_review_reference") @db.VarChar(100)
+  purgeAfter DateTime? @map("purge_after") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  verifiedBy User @relation("PartnerDeletionVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@map("partner_deletion_cases")
 }
 
 model KycApplication {

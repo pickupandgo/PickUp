@@ -135,6 +135,9 @@ export class DriversService {
         wallet: { select: { balancePaise: true } },
       },
     });
+    if (driver.partnerDeletedAt) {
+      throw new AppError(ErrorCode.ACCOUNT_DISABLED, HttpStatus.FORBIDDEN, 'This Partner account was deleted');
+    }
 
     return {
       driverId: driver.id,

@@ -8,14 +8,17 @@ import { OnboardingService } from './onboarding.service';
 import { DocumentStorageService } from './document-storage.service';
 import { GuardDutyScanController } from './guardduty-scan.controller';
 import { GuardDutyScanService } from './guardduty-scan.service';
+import { PartnerDeletionController } from './partner-deletion.controller';
+import { PartnerDeletionService } from './partner-deletion.service';
 @Module({
   controllers: [
     OnboardingController,
     AdminOnboardingController,
     InternalEligibilityController,
     GuardDutyScanController,
+    PartnerDeletionController,
   ],
-  providers: [OnboardingService, DocumentStorageService, GuardDutyScanService],
+  providers: [OnboardingService, DocumentStorageService, GuardDutyScanService, PartnerDeletionService],
   exports: [OnboardingService],
 })
 export class OnboardingModule {}

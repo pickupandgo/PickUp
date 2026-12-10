@@ -1,9 +1,11 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   GetObjectTaggingCommand,
   HeadObjectCommand,
+  ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -79,6 +81,30 @@ export class DocumentStorageService {
         HttpStatus.SERVICE_UNAVAILABLE,
         'Document scanning is not configured',
       );
+  }
+
+  async removeOnboardingDocument(driverId: string, key: string): Promise<void> {
+    if (!key.startsWith(`onboarding/kyc/${driverId}/`) && !key.startsWith(`onboarding/vehicle/${driverId}/`)) {
+      throw new AppError(ErrorCode.VALIDATION_FAILED, HttpStatus.CONFLICT, 'Document key needs manual storage review');
+    }
+    const { client, bucket } = this.ready();
+    const versions: string[] = [];
+    let keyMarker: string | undefined;
+    let versionMarker: string | undefined;
+    do {
+      const page = await client.send(new ListObjectVersionsCommand({
+        Bucket: bucket, Prefix: key, KeyMarker: keyMarker, VersionIdMarker: versionMarker,
+      }));
+      for (const entry of [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]) {
+        if (entry.Key === key && entry.VersionId) versions.push(entry.VersionId);
+      }
+      keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+      versionMarker = page.NextVersionIdMarker;
+      if (page.IsTruncated && !keyMarker) throw new Error('Missing storage pagination marker');
+    } while (keyMarker);
+    for (const version of versions) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, VersionId: version }));
+    }
   }
   async uploadUrl(input: UploadDescriptor) {
     const { client, bucket } = this.ready();
