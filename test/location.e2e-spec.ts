@@ -3,7 +3,7 @@ import {
   resetDatabase,
   type TestContext,
 } from './helpers/test-app';
-import { acceptTrip, call, get, people } from './helpers/flows';
+import { acceptTrip, call, get, people, post } from './helpers/flows';
 import { DriverLocationStore } from '../src/drivers/driver-location.store';
 
 describe('authenticated shared live positions', () => {
@@ -58,6 +58,9 @@ describe('authenticated shared live positions', () => {
   it('continues active-trip updates, isolates availability and restricts customer retrieval', async () => {
     const p = people('location');
     const trip = await acceptTrip(ctx, p);
+    await call(ctx, 'patch', `/drivers/${p.driver}/availability`, p.driver, {
+      isAvailable: false,
+    }).expect(200);
     const time = Date.now();
     await call(ctx, 'patch', `/drivers/${p.driver}/location`, p.driver, {
       ...fix(time, 26.25),
@@ -77,6 +80,21 @@ describe('authenticated shared live positions', () => {
       isAvailable: true,
     }).expect(200);
     expect(ctx.drivers.findById(p.driver).isAvailable).toBe(false);
+    await post(ctx, `/trips/${trip.tripId}/cancel`, p.driver, {
+      reason: 'End the controlled tracking test',
+    }).expect(201);
+
+    await call(ctx, 'patch', `/drivers/${p.driver}/location`, p.driver, {
+      ...fix(Date.now(), 26.26),
+      tripId: trip.tripId,
+    }).expect(403);
+    const retained = await get(ctx, `/drivers/${p.driver}`, p.driver).expect(
+      200,
+    );
+    expect(retained.body.driver).toMatchObject({
+      latitude: 26.25,
+      capturedAt: time,
+    });
   });
 
   it('orders concurrent/duplicate fixes in PostgreSQL and recovers without process memory', async () => {

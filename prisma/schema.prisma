@@ -144,6 +144,7 @@ model EngineBooking {
   pickupLongitude    Float               @map("pickup_longitude")
   pickupAddress      String?             @map("pickup_address") @db.VarChar(300)
   searchExhaustedAt  DateTime?           @map("search_exhausted_at") @db.Timestamptz(6)
+  nextDispatchAt     DateTime?           @map("next_dispatch_at") @db.Timestamptz(6)
   metadata           Json?
   pickupOtp          String              @map("pickup_otp") @db.VarChar(4)
   distanceMeters     Int                 @map("distance_meters")

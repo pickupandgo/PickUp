@@ -17,7 +17,7 @@ import { generateOtp } from '../common/otp';
 import { parseRequest } from '../common/validation';
 import { ENGINE_CONFIG, type EngineConfig } from '../config/engine-config';
 import { DriversService } from '../drivers/drivers.service';
-import type { EngineBooking } from '../generated/prisma/client';
+import type { EngineBooking, EngineOffer } from '../generated/prisma/client';
 import { OutboxService } from '../outbox/outbox.service';
 import { PaymentBackendClient } from '../payment-backend/payment-backend.client';
 import type { InternalFareQuote } from '../payment-backend/payment-backend.types';
@@ -42,6 +42,17 @@ import {
 } from './rides.types';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REJECTION_COOLDOWN_MS = 3 * 60_000;
+const DISPATCH_ATTEMPT_STATUSES = ['REJECTED', 'FAILED', 'EXPIRED'] as const;
+
+function retryTime(
+  offer: Pick<EngineOffer, 'status' | 'respondedAt' | 'updatedAt'>,
+) {
+  if (offer.status !== 'REJECTED') return Infinity;
+  return (
+    (offer.respondedAt ?? offer.updatedAt).getTime() + REJECTION_COOLDOWN_MS
+  );
+}
 
 /** Registration refusals the customer can only fix with a new quote or a new request. */
 const CONFLICT_CODES: ReadonlySet<string> = new Set([
@@ -105,12 +116,14 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async sweepDispatch(): Promise<void> {
+    const now = new Date();
     const bookings = await this.prisma.engineBooking.findMany({
       where: {
         status: 'OPEN',
         searchExhaustedAt: null,
+        OR: [{ nextDispatchAt: null }, { nextDispatchAt: { lte: now } }],
         offers: {
-          none: { status: 'REQUESTED', expiresAt: { gt: new Date() } },
+          none: { status: 'REQUESTED', expiresAt: { gt: now } },
         },
       },
       orderBy: { updatedAt: 'asc' },
@@ -778,8 +791,8 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
   /**
    * Selects the nearest eligible driver for an open booking. This is deliberately inside the
    * engine: mobile clients must never see a candidate list or decide who receives a trip.
-   * A booking with no eligible candidate remains OPEN, marked exhausted, until a later
-   * POST retry can dispatch it after a driver comes online.
+   * Try other drivers immediately. If a rejection is cooling down, the sweep resumes
+   * dispatch when that driver can be considered again. An exhausted search requires a POST retry.
    */
   private async dispatch(booking: EngineBooking): Promise<void> {
     const open = await this.prisma.runInTransaction(async (tx) => {
@@ -795,27 +808,19 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       return !live;
     });
     if (!open) return;
+    const searchStartedAt = Date.now();
+    const attempts = await this.dispatchRetryTimes(this.prisma, booking.id);
     const candidates = await this.drivers.findNearby({
       latitude: booking.pickupLatitude,
       longitude: booking.pickupLongitude,
       radiusKm: 20,
       vehicleCategory: booking.vehicleCategory,
     });
-    // Do not immediately re-offer a booking to a driver who explicitly declined it or whose
-    // payment assignment was refused. Expired offers are excluded too, so the next candidate gets a turn.
-    const attempted = new Set(
-      (
-        await this.prisma.engineOffer.findMany({
-          where: {
-            bookingId: booking.id,
-            status: { in: ['REJECTED', 'FAILED', 'EXPIRED'] },
-          },
-          select: { driverSubject: true },
-        })
-      ).map((offer) => offer.driverSubject),
-    );
     for (const driver of candidates) {
-      if (driver.id === booking.customerSubject || attempted.has(driver.id)) {
+      if (
+        driver.id === booking.customerSubject ||
+        (attempts.get(driver.id) ?? 0) > searchStartedAt
+      ) {
         continue;
       }
       try {
@@ -840,12 +845,51 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       const live = await tx.engineOffer.findFirst({
         where: { bookingId: booking.id, status: 'REQUESTED' },
       });
-      if (!live)
-        await tx.engineBooking.update({
-          where: { id: booking.id },
-          data: { searchExhaustedAt: new Date() },
-        });
+      if (live) return;
+
+      // Re-read under the booking lock so a concurrent rejection is included. Compare against
+      // the start of this search so a cooldown expiring during eligibility checks still wakes it.
+      const latestAttempts = await this.dispatchRetryTimes(tx, booking.id);
+      let nextRetry = Infinity;
+      for (const [driverId, retryAt] of latestAttempts) {
+        if (driverId !== current.customerSubject && retryAt > searchStartedAt) {
+          nextRetry = Math.min(nextRetry, retryAt);
+        }
+      }
+      const nextDispatchAt = Number.isFinite(nextRetry)
+        ? new Date(nextRetry)
+        : null;
+      await tx.engineBooking.update({
+        where: { id: booking.id },
+        data: {
+          nextDispatchAt,
+          searchExhaustedAt: nextDispatchAt ? null : new Date(),
+        },
+      });
     });
+  }
+
+  private async dispatchRetryTimes(
+    db: Pick<Tx, 'engineOffer'>,
+    bookingId: string,
+  ) {
+    const attempts = await db.engineOffer.findMany({
+      where: { bookingId, status: { in: [...DISPATCH_ATTEMPT_STATUSES] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        driverSubject: true,
+        status: true,
+        respondedAt: true,
+        updatedAt: true,
+      },
+    });
+    const byDriver = new Map<string, number>();
+    for (const attempt of attempts) {
+      if (!byDriver.has(attempt.driverSubject)) {
+        byDriver.set(attempt.driverSubject, retryTime(attempt));
+      }
+    }
+    return byDriver;
   }
 
   /** Offers an open booking to the engine-selected driver; the same offer again is a no-op. */
@@ -890,9 +934,24 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           return; // another dispatcher already created the current offer
         }
+        const lastAttempt = await tx.engineOffer.findFirst({
+          where: {
+            bookingId: booking.id,
+            driverSubject: driverId,
+            status: { in: [...DISPATCH_ATTEMPT_STATUSES] },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        });
+        if (lastAttempt && retryTime(lastAttempt) > now.getTime()) {
+          throw engineError(
+            HttpStatus.CONFLICT,
+            'DRIVER_OFFER_UNAVAILABLE',
+            'This driver is not eligible for another offer on this booking yet.',
+          );
+        }
         await tx.engineBooking.update({
           where: { id: booking.id },
-          data: { searchExhaustedAt: null },
+          data: { searchExhaustedAt: null, nextDispatchAt: null },
         });
         const earlier = await tx.engineOffer.count({
           where: { bookingId: booking.id },
@@ -1041,7 +1100,11 @@ function isDispatchCandidateUnavailable(error: unknown): boolean {
     return false;
   }
   const { code } = response as { code?: unknown };
-  return code === 'DRIVER_NOT_ELIGIBLE' || code === 'DRIVER_NOT_AVAILABLE';
+  return (
+    code === 'DRIVER_NOT_ELIGIBLE' ||
+    code === 'DRIVER_NOT_AVAILABLE' ||
+    code === 'DRIVER_OFFER_UNAVAILABLE'
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

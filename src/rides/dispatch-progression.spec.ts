@@ -11,6 +11,7 @@ function setup() {
     pickupLatitude: 1,
     pickupLongitude: 2,
     searchExhaustedAt: null,
+    nextDispatchAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     payablePaise: 100n,
@@ -57,6 +58,7 @@ function setup() {
         Promise.resolve(
           booking.status === 'OPEN' &&
             !booking.searchExhaustedAt &&
+            (!booking.nextDispatchAt || booking.nextDispatchAt <= new Date()) &&
             !offers.some(
               (o) => o.status === 'REQUESTED' && o.expiresAt > new Date(),
             )
@@ -82,12 +84,25 @@ function setup() {
       findMany: jest.fn(({ where }: any) =>
         Promise.resolve(
           where.status
-            ? offers.filter((o) => where.status.in.includes(o.status))
+            ? [...offers]
+                .reverse()
+                .filter((o) => where.status.in.includes(o.status))
             : [...offers].reverse(),
         ),
       ),
-      findFirst: jest.fn(() =>
-        Promise.resolve(offers.find((o) => o.status === 'REQUESTED') ?? null),
+      findFirst: jest.fn(({ where }: any) =>
+        Promise.resolve(
+          [...offers].reverse().find((offer) => {
+            if (
+              where.driverSubject &&
+              offer.driverSubject !== where.driverSubject
+            )
+              return false;
+            return typeof where.status === 'string'
+              ? offer.status === where.status
+              : where.status.in.includes(offer.status);
+          }) ?? null,
+        ),
       ),
       count: jest.fn(() => Promise.resolve(offers.length)),
       create: jest.fn(({ data }: any) => {
@@ -155,16 +170,18 @@ function setup() {
     findPending: jest.fn(() => Promise.resolve(null)),
     flushBooking: jest.fn(() => Promise.resolve({ status: 'DELIVERED' })),
   };
-  const service = new RidesService(
-    prisma as never,
-    backend as never,
-    outbox as never,
-    drivers,
-    { viewForBooking: jest.fn(() => Promise.resolve(null)) } as never,
-    { dispatch: { offerTtlSeconds: 15, pollIntervalMs: 0 } } as never,
-  );
+  const createService = () =>
+    new RidesService(
+      prisma as never,
+      backend as never,
+      outbox as never,
+      drivers,
+      { viewForBooking: jest.fn(() => Promise.resolve(null)) } as never,
+      { dispatch: { offerTtlSeconds: 15, pollIntervalMs: 0 } } as never,
+    );
   return {
-    service,
+    service: createService(),
+    restart: createService,
     drivers,
     booking,
     offers,
@@ -191,7 +208,9 @@ it('skips the booking owner and refuses self-acceptance on a shared account', as
   h.booking.customerSubject = 'first';
   await h.service['dispatch'](h.booking);
   expect(h.offers.map((offer) => offer.driverSubject)).toEqual(['second']);
-  await expect(h.service.acceptRide('first', h.booking.id)).rejects.toMatchObject({
+  await expect(
+    h.service.acceptRide('first', h.booking.id),
+  ).rejects.toMatchObject({
     response: expect.objectContaining({ code: 'SELF_ASSIGNMENT' }),
   });
   expect(h.trips).toHaveLength(0);
@@ -209,15 +228,76 @@ it('expires the first offer and offers the next candidate from the server sweep 
   expect(h.booking.searchExhaustedAt).toBeNull();
 });
 
-it('progresses rejection, then reports exhaustion separately from an individual rejection', async () => {
+it('tries another driver immediately and re-offers at three minutes after a restart', async () => {
+  jest.useFakeTimers();
+  try {
+    const h = setup();
+    await h.service['dispatch'](h.booking);
+    const rejectedAt = Date.now();
+    const ride = await h.service.rejectRide('first', h.booking.id);
+    expect(ride).toMatchObject({
+      status: 'REQUESTED',
+      searchStatus: 'OFFERED',
+      offerRequestedAt: h.offers[1].createdAt.toISOString(),
+      offerExpiresAt: h.offers[1].expiresAt.toISOString(),
+    });
+    expect(h.offers.map((o) => [o.driverSubject, o.status])).toEqual([
+      ['first', 'REJECTED'],
+      ['second', 'REQUESTED'],
+    ]);
+    expect(Number.isFinite(Date.parse(ride.serverTime))).toBe(true);
+    jest.setSystemTime(rejectedAt + 15_000);
+    await h.service.progressDispatch();
+    expect(h.booking.searchExhaustedAt).toBeNull();
+    expect(h.booking.nextDispatchAt).toEqual(new Date(rejectedAt + 180_000));
+    expect(
+      rideView(
+        {
+          booking: h.booking,
+          stops: [],
+          offers: [...h.offers].reverse(),
+          trip: null,
+        },
+        new Date(),
+      ),
+    ).toMatchObject({ status: 'REQUESTED', searchStatus: 'SEARCHING' });
+
+    const restarted = h.restart();
+    jest.setSystemTime(rejectedAt + 179_999);
+    h.drivers.markAvailable('first');
+    await restarted.progressDispatch();
+    await restarted['dispatch'](h.booking); // An explicit customer retry cannot skip the cooldown.
+    expect(h.offers).toHaveLength(2);
+
+    jest.setSystemTime(rejectedAt + 180_000);
+    await Promise.all([
+      restarted.progressDispatch(),
+      restarted['dispatch'](h.booking),
+    ]);
+    expect(h.offers.map((o) => [o.driverSubject, o.status])).toEqual([
+      ['first', 'REJECTED'],
+      ['second', 'EXPIRED'],
+      ['first', 'REQUESTED'],
+    ]);
+    expect(h.offers[2].id).not.toBe(h.offers[0].id);
+    expect(h.booking.nextDispatchAt).toBeNull();
+
+    await restarted.rejectRide('first', h.booking.id);
+    expect(h.booking.nextDispatchAt).toEqual(new Date(rejectedAt + 360_000));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('reports exhaustion when the attempts timed out without an explicit rejection', async () => {
   const h = setup();
   await h.service['dispatch'](h.booking);
-  const ride = await h.service.rejectRide('first', h.booking.id);
-  expect(ride).toMatchObject({ status: 'REQUESTED', searchStatus: 'OFFERED', offerRequestedAt: h.offers[1].createdAt.toISOString(), offerExpiresAt: h.offers[1].expiresAt.toISOString() });
-  expect(Number.isFinite(Date.parse(ride.serverTime))).toBe(true);
+  h.offers[0].expiresAt = new Date(Date.now() - 1);
+  await h.service.progressDispatch();
   h.offers[1].expiresAt = new Date(Date.now() - 1);
   await h.service.progressDispatch();
   expect(h.booking.searchExhaustedAt).toBeInstanceOf(Date);
+  expect(h.booking.nextDispatchAt).toBeNull();
   expect(
     rideView(
       {
@@ -229,6 +309,26 @@ it('progresses rejection, then reports exhaustion separately from an individual 
       new Date(),
     ),
   ).toMatchObject({ status: 'REJECTED', searchStatus: 'EXHAUSTED' });
+});
+
+it('does not re-offer a cancelled booking when its rejection cooldown ends', async () => {
+  jest.useFakeTimers();
+  try {
+    const h = setup();
+    h.drivers.markUnavailable('second');
+    await h.service['dispatch'](h.booking);
+    const rejectedAt = Date.now();
+    await h.service.rejectRide('first', h.booking.id);
+    expect(h.booking.nextDispatchAt).toEqual(new Date(rejectedAt + 180_000));
+    h.booking.status = 'CANCELLED';
+
+    jest.setSystemTime(rejectedAt + 180_000);
+    h.drivers.markAvailable('first');
+    await h.restart().progressDispatch();
+    expect(h.offers).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('does not classify a backend eligibility outage as exhausted search', async () => {
