@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiClient, ApiError } from '../src/services/apiTransport';
-import { allowedProxyRoute } from '../src/services/proxyPolicy';
+import { allowedProxyQuery, allowedProxyRoute } from '../src/services/proxyPolicy';
 import { approvalBlockers, canVerifyKyc, cleanEvidence, latestEvidence, requiredEvidenceVerified } from '../src/services/reviewRules';
 import type { DriverDetails, Evidence } from '../src/types/onboarding';
 
@@ -90,6 +90,16 @@ test('proxy rejects internal, provisioning, finance and arbitrary methods', () =
   }
   assert.equal(allowedProxyRoute('POST', 'admin/onboarding/drivers/' + id + '/decision'), false);
 });
+test('Partner deletion exposes only status, verified intake and fulfillment', () => {
+  const path = 'admin/onboarding/drivers/11111111-1111-4111-8111-111111111111/deletion';
+  assert.equal(allowedProxyRoute('GET', path), true);
+  assert.equal(allowedProxyRoute('POST', path), true);
+  assert.equal(allowedProxyRoute('POST', path + '/fulfill'), true);
+  assert.equal(allowedProxyRoute('GET', path + '/fulfill'), false);
+  assert.equal(allowedProxyRoute('DELETE', path), false);
+  assert.equal(allowedProxyQuery(path, new URLSearchParams('limit=10')), false);
+});
+
 function evidence(overrides: Partial<Evidence> = {}): Evidence {
   return { id, documentType: 'IDENTITY_PROOF', version: 1, contentType: 'image/png', sizeBytes: 100,
     status: 'VERIFIED', rejectionReason: null, uploadedAt: '2026-10-01', scannedAt: '2026-10-01',

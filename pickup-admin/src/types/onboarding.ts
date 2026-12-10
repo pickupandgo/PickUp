@@ -25,6 +25,7 @@ export interface VehicleDetails extends Vehicle {
 }
 export interface DriverRow {
   id: string; profileName: string | null; legalName: string | null;
+  partnerDeletedAt?: string | null;
   approvalStatus: ApprovalStatus; createdAt: string; updatedAt: string;
   user: { phone: string | null; status: string };
   kycApplications: KycApplication[]; vehicles: Vehicle[];

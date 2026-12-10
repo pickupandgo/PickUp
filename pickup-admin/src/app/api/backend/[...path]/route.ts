@@ -1,4 +1,4 @@
-import { allowedProxyRoute } from '@/services/proxyPolicy';
+import { allowedProxyQuery, allowedProxyRoute } from '@/services/proxyPolicy';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const BACKEND = 'https://pickup-backend-engine-v2.onrender.com';
@@ -14,7 +14,7 @@ async function relay(request: Request, context: { params: Promise<{ path: string
   const authorization = request.headers.get('authorization');
   if (!authorization || !/^Bearer [A-Za-z0-9_.-]{1,10000}$/.test(authorization)) return error(401, 'UNAUTHORIZED');
   const query = new URL(request.url).searchParams;
-  if ([...query.keys()].some(key => !['limit', 'approvalStatus'].includes(key))) return error(400, 'INVALID_QUERY');
+  if (!allowedProxyQuery(path, query)) return error(400, 'INVALID_QUERY');
   let body: string | undefined;
   if (request.method !== 'GET') {
     if (!request.headers.get('content-type')?.startsWith('application/json')) return error(415, 'JSON_REQUIRED');
@@ -49,3 +49,4 @@ async function relay(request: Request, context: { params: Promise<{ path: string
 }
 export const GET = relay;
 export const PATCH = relay;
+export const POST = relay;

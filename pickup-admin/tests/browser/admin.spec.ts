@@ -192,3 +192,37 @@ test('unconnected modules do not display mock live records', async ({ page }) =>
   await expect(page.getByText('This module is not connected to live backend APIs.', { exact: false })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
 });
+
+test('Partner deletion records a verified inbox case and requires a separate confirmation', async ({ page }) => {
+  await authenticated(page, fixture());
+  const deletion = `/api/backend/admin/onboarding/drivers/${id}/deletion`;
+  const writes: Record<string, unknown>[] = [];
+  let state: { inboxReference: string; completedAt: string | null } | null = null;
+  await page.route(/\/admin\/onboarding\/drivers\/[^/]+\/deletion(?:\/fulfill)?$/, async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      writes.push(body);
+      if (new URL(request.url()).pathname === deletion) {
+        state = { inboxReference: body.inboxReference, completedAt: null };
+      } else if (state) {
+        state.completedAt = new Date().toISOString();
+      }
+    }
+    await route.fulfill({ json: { hasCustomerAccount: true, request: state } });
+  });
+
+  await page.goto(`/drivers/${id}`);
+  await expect(page.getByText('The Customer account will keep the same sign-in and its data.')).toBeVisible();
+  await page.getByLabel('Inbox case reference').fill('M02-test-inbox');
+  const record = page.getByRole('button', { name: 'Record verified request' });
+  await expect(record).toBeDisabled();
+  await page.getByLabel('I verified ownership and confirmed Partner account deletion with the requester.').check();
+  await record.click();
+  await page.getByRole('button', { name: 'Delete Partner account' }).click();
+  expect(writes).toEqual([{ inboxReference: 'M02-test-inbox', ownershipVerified: true }]);
+  await page.getByRole('dialog', { name: 'Confirm Partner account deletion' })
+    .getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(page.getByText(/Partner account deletion completed on/)).toBeVisible();
+  expect(writes[1]).toEqual({ confirmed: true });
+});

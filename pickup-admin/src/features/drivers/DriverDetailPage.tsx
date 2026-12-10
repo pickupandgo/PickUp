@@ -14,6 +14,7 @@ import { useReviewData } from '@/features/onboarding/useReviewData';
 import { ReviewAction } from '@/features/onboarding/ReviewAction';
 import { ReviewHistory } from '@/features/onboarding/ReviewHistory';
 import { StatusBadge } from '@/features/onboarding/StatusBadge';
+import { PartnerDeletionPanel } from './PartnerDeletionPanel';
 import m from '@/components/ui/shared/module.module.css';
 export default function DriverDetailPage({ driverId }: { driverId: string }) {
   const router = useRouter();
@@ -37,7 +38,7 @@ export default function DriverDetailPage({ driverId }: { driverId: string }) {
           <h2 className={m.detailTitle}>{driver.name}</h2>
           <div className={m.detailHeaderRight}>
             <Button size="sm" variant="secondary" onClick={() => { void refresh(); }}>Refresh</Button>
-            {(['APPROVE', 'REJECT', 'CORRECTION', 'SUSPEND'] as const).map(decision =>
+            {!raw.partnerDeletedAt && (['APPROVE', 'REJECT', 'CORRECTION', 'SUSPEND'] as const).map(decision =>
               <ReviewAction key={decision} title={decision === 'CORRECTION' ? 'Request correction' : label(decision) + ' driver'}
                 description="This audited decision is enforced by the backend. Approval does not prove dispatch engine readiness."
                 variant={decision === 'APPROVE' ? 'primary' : decision === 'REJECT' || decision === 'SUSPEND' ? 'danger' : 'secondary'}
@@ -50,7 +51,7 @@ export default function DriverDetailPage({ driverId }: { driverId: string }) {
         <div className={m.statBoxes}>
           {[
             { label: 'Account', value: raw.user.status },
-            { label: 'Driver', value: raw.approvalStatus },
+            { label: 'Driver', value: raw.partnerDeletedAt ? 'Access closed' : raw.approvalStatus },
             { label: 'KYC', value: driver.kycStatus ?? 'Not submitted' },
             { label: 'Vehicle', value: raw.vehicles[0]?.status ?? 'Not submitted' },
           ].map((s) => (
@@ -139,6 +140,7 @@ export default function DriverDetailPage({ driverId }: { driverId: string }) {
           {raw.vehicleChangeRequests.map(change => <p key={change.id}>Replacement {label(change.status)} · {change.reason} · {dateLabel(change.createdAt)}</p>)}
         </Card>
         <ReviewHistory driver={raw} />
+        <PartnerDeletionPanel driverId={driverId} onRefresh={refresh} />
       </div>
     </AdminLayout>
   );

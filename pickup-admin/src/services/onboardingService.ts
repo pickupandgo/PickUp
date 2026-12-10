@@ -30,3 +30,25 @@ export const reviewVehicle = (id: string, decision: 'VERIFIED' | 'REJECTED' | 'I
 export const decideDriver = (id: string, decision: 'APPROVE' | 'REJECT' | 'CORRECTION' | 'SUSPEND', reason: string) =>
   apiClient('/admin/onboarding/drivers/' + encodeURIComponent(id) + '/decision',
     { method: 'PATCH', body: JSON.stringify({ decision, reason }) });
+
+export interface PartnerDeletion {
+  hasCustomerAccount: boolean;
+  request: {
+    inboxReference: string;
+    verifiedAt: string;
+    providerReviewReference: string | null;
+    purgeAfter: string | null;
+    completedAt: string | null;
+  } | null;
+}
+
+const deletionPath = (id: string) => '/admin/onboarding/drivers/' + encodeURIComponent(id) + '/deletion';
+export const getPartnerDeletion = (id: string) => apiClient<PartnerDeletion>(deletionPath(id));
+export const recordPartnerDeletion = (id: string, inboxReference: string, providerReviewReference: string) =>
+  apiClient<PartnerDeletion>(deletionPath(id), {
+    method: 'POST',
+    body: JSON.stringify({ inboxReference, ownershipVerified: true, providerReviewReference: providerReviewReference || undefined }),
+  });
+export const fulfillPartnerDeletion = (id: string) => apiClient<PartnerDeletion>(deletionPath(id) + '/fulfill', {
+  method: 'POST', body: JSON.stringify({ confirmed: true }),
+});
