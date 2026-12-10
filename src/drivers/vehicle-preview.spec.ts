@@ -20,6 +20,7 @@ function setup() {
   const prisma = {
     engineTrip: {
       findMany: jest.fn(() => Promise.resolve([{ driverSubject: 'busy' }])),
+      findFirst: jest.fn(() => Promise.resolve(null)),
     },
   };
   const backend = {
@@ -65,6 +66,18 @@ const search = {
   radiusKm: 5,
   vehicleCategory: 'TWO_WHEELER',
 };
+it('keeps a driver out of dispatch after trip release until they opt back in', async () => {
+  const { service } = setup();
+  await service.updateAvailability('bike', false);
+  service.markAvailable('bike');
+  expect(service.findById('bike').isAvailable).toBe(false);
+
+  await service.updateAvailability('bike', true);
+  service.markUnavailable('bike');
+  service.markAvailable('bike');
+  expect(service.findById('bike').isAvailable).toBe(true);
+});
+
 it('previews only fresh eligible category-compatible idle vehicles without identity', async () => {
   const { service } = setup();
   service.updateVehicleType('bike', 'Mini Truck');

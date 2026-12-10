@@ -34,6 +34,7 @@ export class DriversService {
     string,
     { start: number; requests: number }
   >();
+  private readonly explicitlyOffline = new Set<string>();
   private drivers: Driver[] = [...MOCK_DRIVERS];
   private readonly logger = new Logger(DriversService.name);
 
@@ -67,18 +68,19 @@ export class DriversService {
   }
 
   async updateAvailability(id: string, isAvailable: boolean): Promise<Driver> {
-    if (isAvailable) {
-      await this.requireEligibleForNewWork(id);
-      if (await this.hasActiveTrip(id)) {
-        return this.setAvailability(id, false);
-      }
+    if (!isAvailable) {
+      this.explicitlyOffline.add(id);
+      return this.setAvailability(id, false);
     }
-    return this.setAvailability(id, isAvailable);
+    await this.requireEligibleForNewWork(id);
+    const hasActiveTrip = await this.hasActiveTrip(id);
+    this.explicitlyOffline.delete(id);
+    return this.setAvailability(id, !hasActiveTrip);
   }
 
-  /** A post-trip local presence update never authorizes work; offers re-check the backend. */
+  /** Release the trip's busy state while honoring the driver's explicit Offline preference. */
   markAvailable(id: string): void {
-    this.setAvailability(id, true);
+    this.setAvailability(id, !this.explicitlyOffline.has(id));
   }
 
   /** Remove a driver from local dispatch without touching an in-progress trip. */
