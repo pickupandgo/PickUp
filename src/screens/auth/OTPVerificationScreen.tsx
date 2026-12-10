@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { Text, Pressable, ScrollView, View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
 import { authData } from '../../data/mockData';
@@ -107,7 +107,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.content}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Text style={styles.title}>
             {isSignUp ? 'Driver Sign Up Verification' : 'Driver Log In Verification'}
           </Text>
@@ -125,6 +125,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
             onChange={setOtp}
             onComplete={handleOtpComplete}
             hasError={hasError}
+            autoFocus={Platform.OS === 'ios'}
             style={styles.otpInput}
           />
 
@@ -155,7 +156,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
               </Pressable>
             )}
           </View>
-        </View>
+        </ScrollView>
 
         <PrimaryButton
           label="VERIFY"
@@ -179,7 +180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.containerPadding,
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     gap: spacing.xs,
     paddingTop: spacing.lg,
   },

@@ -11,6 +11,7 @@ export interface OTPInputProps {
   readonly onComplete?: (value: string) => void;
   readonly hasError?: boolean;
   readonly disabled?: boolean;
+  readonly autoFocus?: boolean;
   readonly style?: ViewStyle;
   readonly testID?: string;
 }
@@ -22,6 +23,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   onComplete,
   hasError = false,
   disabled = false,
+  autoFocus = false,
   style,
   testID,
 }) => {
@@ -112,6 +114,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
           }}
           onBlur={() => setFocusedIndex(null)}
           keyboardType="number-pad"
+          autoFocus={autoFocus && !disabled && index === 0}
           autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
           importantForAutofill="yes"
           autoCorrect={false}

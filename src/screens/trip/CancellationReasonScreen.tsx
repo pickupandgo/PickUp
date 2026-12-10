@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, FlatList, Pressable, TextInput, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Pressable, TextInput, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius, shadows } from '../../theme';
 import { cancellationReasons, cancellationLabels } from '../../data/mockData';
@@ -60,7 +60,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
         onBackPress={() => navigation.goBack()}
         showBackButton
       />
-      <View style={styles.container}>
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Text style={styles.subtitle}>{cancellationLabels.subtitle}</Text>
 
         <FlatList
@@ -68,6 +68,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={() => <View style={styles.separator} />}
         />
 
@@ -89,7 +90,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
           disabled={!selectedReason}
           style={styles.confirmButton}
         />
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

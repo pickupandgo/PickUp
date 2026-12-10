@@ -9,7 +9,7 @@ const changed = jest.fn();
 const completed = jest.fn();
 const focus = Array.from({ length: 6 }, () => jest.fn());
 
-function Harness({ length = 6, hasError = false, disabled = false }) {
+function Harness({ length = 6, hasError = false, disabled = false, autoFocus = false }) {
   const [value, setValue] = useState('');
   return (
     <OTPInput
@@ -17,6 +17,7 @@ function Harness({ length = 6, hasError = false, disabled = false }) {
       length={length}
       hasError={hasError}
       disabled={disabled}
+      autoFocus={autoFocus}
       testID="otp"
       onChange={next => { changed(next); setValue(next); }}
       onComplete={completed}
@@ -149,5 +150,13 @@ test('configures platform OTP suggestions without SMS permissions or a one-chara
     expect(cell.props.maxLength).toBeUndefined();
     expect(cell.props.editable).toBe(true);
   }
+});
+
+test('only the first editable digit can automatically receive focus', async () => {
+  expect(cells().some(cell => cell.props.autoFocus)).toBe(false);
+  await act(() => renderer.update(<Harness autoFocus />));
+  expect(cells().map(cell => cell.props.autoFocus)).toEqual([true, false, false, false, false, false]);
+  await act(() => renderer.update(<Harness autoFocus disabled />));
+  expect(cells().some(cell => cell.props.autoFocus)).toBe(false);
 });
 

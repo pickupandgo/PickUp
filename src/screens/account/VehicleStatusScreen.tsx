@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -111,6 +112,7 @@ export const VehicleStatusScreen: React.FC<VehicleStatusScreenProps> = ({
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       >
         {loading ? <ActivityIndicator color={colors.primary} /> : null}
         {loadError ? <Text style={styles.error}>{loadError}</Text> : null}

@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   Platform,
+  Keyboard,
   KeyboardAvoidingView,
   TextInput,
   Pressable,
@@ -74,6 +75,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
 
     if (remaining > 0 && hasSession) {
       console.log(`[AUTH] Active session exists within cooldown (${remaining}s remaining), navigating to OTP screen without duplicate SMS`);
+      Keyboard.dismiss();
       navigation?.navigate('OTPVerification', {
         phone: formattedPhone,
         authMode,
@@ -95,6 +97,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
       if (onSendOtp) {
         await onSendOtp(formattedPhone);
       }
+      Keyboard.dismiss();
       navigation?.navigate('OTPVerification', {
         phone: formattedPhone,
         authMode,
