@@ -1,6 +1,9 @@
 import Config from 'react-native-config';
 import { Linking } from 'react-native';
 
+// Published grievance address on the MultipleRide privacy and deletion pages.
+export const DRIVER_PRIVACY_EMAIL = 'multipleride@gmail.com';
+
 export function approvedHttpsUrl(value?: string): string | null {
   if (!value?.trim()) return null;
   try {

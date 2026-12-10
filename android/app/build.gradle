@@ -17,6 +17,22 @@ if (localPropertiesFile.exists()) {
 // Prefer the Google Maps key from `.env`; fall back to local.properties, then a dummy.
 def mapsApiKey = project.env.get("GOOGLE_MAPS_API_KEY") ?: localProperties.getProperty('MAPS_API_KEY', "DUMMY_API_KEY")
 
+// Signing credentials stay outside react-native-config so they cannot enter the app bundle.
+def releaseProperty = { String name -> System.getenv(name) ?: localProperties.getProperty(name) }
+def releaseSigning = [
+    storePath: releaseProperty('RELEASE_STORE_FILE'),
+    storePassword: releaseProperty('RELEASE_STORE_PASSWORD'),
+    keyAlias: releaseProperty('RELEASE_KEY_ALIAS'),
+    keyPassword: releaseProperty('RELEASE_KEY_PASSWORD')
+]
+def releaseSigningConfigured = releaseSigning.values().every { it != null && !it.trim().isEmpty() }
+def releaseStoreFile = releaseSigningConfigured ? file(releaseSigning.storePath) : null
+def minimumPlayVersionCode = 6
+def playVersionCode = releaseProperty('DRIVER_PLAY_VERSION_CODE') ?: minimumPlayVersionCode.toString()
+if (!playVersionCode.isInteger() || playVersionCode.toInteger() < minimumPlayVersionCode || playVersionCode.toInteger() > 2100000000) {
+    throw new GradleException("DRIVER_PLAY_VERSION_CODE must be an integer from ${minimumPlayVersionCode} to 2100000000.")
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -97,11 +113,19 @@ android {
         applicationId "com.multipleride.driver"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode playVersionCode.toInteger()
+        versionName "1.1"
         manifestPlaceholders = [GOOGLE_MAPS_API_KEY: mapsApiKey]
     }
     signingConfigs {
+        if (releaseSigningConfigured) {
+            release {
+                storeFile releaseStoreFile
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -114,11 +138,62 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig(releaseSigningConfigured ? signingConfigs.release : null)
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+        internal {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            versionNameSuffix '-internal'
+            manifestPlaceholders.usesCleartextTraffic = 'false'
+        }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def releaseTasks = ['assembleRelease', 'bundleRelease', 'packageRelease', 'packageReleaseBundle', 'signReleaseBundle', 'validateSigningRelease']
+    if (!graph.allTasks.any { it.project == project && releaseTasks.contains(it.name) }) {
+        return
+    }
+    if (project.env.get('ENABLE_TEST_CANCELLATION')?.trim()?.equalsIgnoreCase('true')) {
+        throw new GradleException('Set ENABLE_TEST_CANCELLATION=false for the Driver release build.')
+    }
+    def reviewerSettings = ['PROJECT_ID', 'APP_ID', 'API_KEY', 'UID'].collect { key ->
+        project.env.get("PLAY_REVIEW_FIREBASE_${key}")?.trim()
+    }
+    if (reviewerSettings.any { it } && (!reviewerSettings.every { it } || reviewerSettings.last() == 'bootstrap-pending')) {
+        throw new GradleException('Configure all Play reviewer settings with the verified reviewer UID before signing a release.')
+    }
+    if (!releaseSigningConfigured || !releaseStoreFile.isFile()) {
+        throw new GradleException('Configure the existing Driver upload keystore with RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD. Use assembleInternal for device testing.')
+    }
+    if (releaseStoreFile.canonicalFile == file('debug.keystore').canonicalFile ||
+        releaseSigning.keyAlias.equalsIgnoreCase('androiddebugkey')) {
+        throw new GradleException('The Android debug key cannot sign the Driver Play release.')
+    }
+    java.security.cert.X509Certificate certificate
+    try {
+        def store = java.security.KeyStore.getInstance(releaseStoreFile, releaseSigning.storePassword.toCharArray())
+        if (store.isKeyEntry(releaseSigning.keyAlias)) {
+            certificate = store.getCertificate(releaseSigning.keyAlias)
+        }
+    } catch (Exception ignored) {
+        throw new GradleException('Could not open the Driver upload keystore. Verify its format and store password.')
+    }
+    if (certificate == null) {
+        throw new GradleException('The configured alias does not identify a signing key in the Driver upload keystore.')
+    }
+    if (certificate.subjectX500Principal.name.contains('CN=Android Debug')) {
+        throw new GradleException('The Android debug certificate cannot sign the Driver Play release.')
+    }
+    def expectedFingerprint = releaseProperty('DRIVER_PLAY_UPLOAD_CERT_SHA256')?.replace(':', '')?.trim()
+    if (expectedFingerprint) {
+        def actualFingerprint = java.security.MessageDigest.getInstance('SHA-256')
+            .digest(certificate.encoded).encodeHex().toString()
+        if (!actualFingerprint.equalsIgnoreCase(expectedFingerprint)) {
+            throw new GradleException('The configured key does not match the Play Console upload certificate SHA-256.')
         }
     }
 }

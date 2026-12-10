@@ -262,7 +262,7 @@ const AccountState: React.FC<{
         <Text style={styles.secondaryText}>{secondaryLabel}</Text>
       </Pressable>
     ) : null}
-    {showSupport ? <View style={{ width: '100%', marginTop: 24 }}><SupportContactPanel /></View> : null}
+    {showSupport ? <View style={{ width: '100%', marginTop: 24 }}><SupportContactPanel showAccountDeletion /></View> : null}
   </ScrollView>
 );
 

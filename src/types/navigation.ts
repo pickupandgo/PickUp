@@ -11,6 +11,7 @@ import type { TripOffer, ActiveTrip } from './trip';
 
 export type AuthStackParamList = {
   UnifiedAuth: undefined;
+  PlayReview: undefined;
   OTPVerification: { readonly phone: string; readonly intendedRole?: 'driver'; readonly authMode?: 'signup' | 'login' };
   VehicleSelection: { readonly language: string };
   LanguageSelection: undefined;
@@ -49,6 +50,7 @@ export type TripsStackParamList = {
 
 export type EarningsStackParamList = {
   EarningsHistory: undefined;
+  BankAccountLink: undefined;
   TripEarningsDetail: { readonly tripId: string };
 };
 

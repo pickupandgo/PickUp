@@ -124,6 +124,21 @@ npm run android
 npm run ios
 ```
 
+## Android release signing
+
+Use the Driver app's registered Play upload keystore. Set `RELEASE_STORE_FILE`,
+`RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` as
+environment variables or in the ignored `android/local.properties`. Use an
+absolute keystore path or a path relative to `android/app`. Keep these values
+out of the React Native `.env` file. Set `DRIVER_PLAY_UPLOAD_CERT_SHA256` to
+the upload certificate fingerprint in Play Console to verify the selected key.
+
+The default version code is 6. Check the highest uploaded version code in Play
+Console and set `DRIVER_PLAY_VERSION_CODE` if that default is already in use.
+Use `ENABLE_TEST_CANCELLATION=false` for release. From `android/`, run
+`./gradlew :app:bundleRelease` for a Play bundle or `./gradlew :app:assembleInternal`
+for a separately named, debug-signed device test APK.
+
 ## Available Scripts
 
 | Script | Description |

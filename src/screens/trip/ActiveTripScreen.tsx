@@ -680,6 +680,18 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
           trip.goodsType !== 'Goods description not supplied' ? (
             <Text style={styles.caption}>{trip.goodsType}</Text>
           ) : null}
+          <Pressable
+            style={styles.linkButton}
+            onPress={() => {
+              closePanel();
+              refresh();
+            }}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel={t('trip.refresh')}
+          >
+            <Text style={styles.link}>{t('trip.refresh')}</Text>
+          </Pressable>
           {!delivered && (
             <TestCancellationButton
               disabled={busy}

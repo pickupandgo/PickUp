@@ -6,6 +6,7 @@ import { colors } from '../../theme';
 
 interface AvailabilitySheetProps {
   readonly online: boolean;
+  readonly activeTrip?: boolean;
   readonly onConfirm: () => void;
   readonly onDismiss: () => void;
   readonly style?: ViewStyle;
@@ -13,9 +14,10 @@ interface AvailabilitySheetProps {
 }
 
 /** Presentation only: availability and permission changes remain owned by Home. */
-export function AvailabilitySheet({ online, onConfirm, onDismiss, style, testID }: AvailabilitySheetProps) {
+export function AvailabilitySheet({ online, activeTrip, onConfirm, onDismiss, style, testID }: AvailabilitySheetProps) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const confirmLabel = online ? 'Go online' : activeTrip ? 'Go offline after this trip' : 'Go offline';
   return (
     <View testID={testID} accessibilityViewIsModal
       style={[styles.sheet, { maxHeight: Math.max(0, height - insets.top - 20) }, style]}>
@@ -31,7 +33,7 @@ export function AvailabilitySheet({ online, onConfirm, onDismiss, style, testID 
             <Icon name="close" size={22} color={colors.primary} />
           </Pressable>
         </View>
-        <Text style={styles.title} accessibilityRole="header">{online ? 'Ready to go online?' : 'Take a break?'}</Text>
+        <Text style={styles.title} accessibilityRole="header">{online ? 'Ready to go online?' : activeTrip ? 'Take a break after this trip?' : 'Take a break?'}</Text>
         <Text style={styles.subtitle}>{online ? 'Receive trip requests near you.' : 'Go offline to pause new trip requests.'}</Text>
         {online ? (
           <View style={styles.onlineDetails}>
@@ -59,16 +61,16 @@ export function AvailabilitySheet({ online, onConfirm, onDismiss, style, testID 
             </View>
             <View style={styles.detailRow}>
               <Icon name="location_on" size={21} color={colors.onSurfaceMuted} />
-              <Text style={styles.detailText}>Location sharing stops when no trip is active.</Text>
+              <Text style={styles.detailText}>{activeTrip ? 'Location sharing continues for this trip and stops when it ends.' : 'Location sharing stops when no trip is active.'}</Text>
             </View>
             <Text style={styles.footnote}>Come back online whenever you’re ready.</Text>
           </View>
         )}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Pressable onPress={onConfirm} accessibilityRole="button" accessibilityLabel={online ? 'Go online' : 'Go offline'}
+        <Pressable onPress={onConfirm} accessibilityRole="button" accessibilityLabel={confirmLabel}
           style={({ pressed }) => [styles.primaryButton, online && styles.onlineButton, pressed && styles.pressed]}>
-          <Text style={styles.primaryLabel}>{online ? 'Go online' : 'Go offline'}</Text>
+          <Text style={styles.primaryLabel}>{confirmLabel}</Text>
           {online && <View style={styles.arrow}><Icon name="arrow_forward" size={20} color={colors.onPrimary} /></View>}
         </Pressable>
         <Pressable onPress={onDismiss} accessibilityRole="button" accessibilityLabel={online ? 'Not now' : 'Stay online'}

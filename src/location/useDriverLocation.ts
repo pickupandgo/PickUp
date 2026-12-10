@@ -29,8 +29,10 @@ export function useDriverLocation() {
       // Only override trackingState to idle if it wasn't already stopped or background.
       // The native layer returns a boolean, so we map true to tracking, false to stopped.
       setTrackingState(isTrack ? 'tracking' : 'stopped');
+      return pState;
     } catch (e: unknown) {
       setError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : 'Failed to check status' });
+      return 'not_determined' as const;
     }
   }, []);
 
@@ -84,26 +86,30 @@ export function useDriverLocation() {
     }
   }, [permissionState, currentLocation]);
 
-  const requestPermission = useCallback(async () => {
+  const requestPermission = useCallback(async (): Promise<PermissionState> => {
+    let blocked = false;
     if (Platform.OS === 'android') {
       try {
         const grants = await PermissionsAndroid.requestMultiple([
           PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
           PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
         ]);
-        if (grants[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] !== PermissionsAndroid.RESULTS.GRANTED) {
-          throw new Error('Precise location permission is required for live delivery tracking.');
-        }
-        if (Number(Platform.Version) >= 33) {
+        const precise = grants[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION];
+        blocked = precise === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN;
+        if (precise === PermissionsAndroid.RESULTS.GRANTED && Number(Platform.Version) >= 33) {
           await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
         }
       } catch (err) {
         console.warn('Failed to request permissions:', err);
       }
     }
-    await checkStatus();
-    return permissionState;
-  }, [checkStatus, permissionState]);
+    const status = await checkStatus();
+    if (blocked && status === 'denied') {
+      setPermissionState('permanently_denied');
+      return 'permanently_denied';
+    }
+    return status;
+  }, [checkStatus]);
 
   const getCurrentLocation = useCallback(async () => {
     setError(null);

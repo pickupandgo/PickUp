@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.ResultReceiver
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -36,6 +37,9 @@ class LocationService : Service() {
 
         private const val ACTION_START = "com.multipleride.driver.location.ACTION_START"
         private const val ACTION_STOP = "com.multipleride.driver.location.ACTION_STOP"
+        private const val START_RESULT = "startResult"
+        const val STARTED = 1
+        private const val START_FAILED = 0
 
         @Volatile
         private var isRunning: Boolean = false
@@ -52,10 +56,11 @@ class LocationService : Service() {
         /**
          * Convenience: start the foreground location service.
          */
-        fun start(context: Context, tripId: String? = null) {
+        fun start(context: Context, tripId: String? = null, result: ResultReceiver? = null) {
             val intent = Intent(context, LocationService::class.java).apply {
                 action = ACTION_START
                 putExtra("tripId", tripId)
+                putExtra(START_RESULT, result)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -88,10 +93,15 @@ class LocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                @Suppress("DEPRECATION")
+                val result = intent.getParcelableExtra<ResultReceiver>(START_RESULT)
+                val tripId = intent.getStringExtra("tripId")
                 try {
-                    publisher?.configure(intent.getStringExtra("tripId"))
-                    startForegroundTracking(intent.getStringExtra("tripId"))
-                } catch (_: Exception) { stopSelf() }
+                    startForegroundTracking(tripId, result)
+                } catch (_: Exception) {
+                    result?.send(START_FAILED, null)
+                    stopSelf()
+                }
             }
             ACTION_STOP -> stopForegroundTracking()
             else -> stopSelf() // No silent resurrection of location sharing after process death.
@@ -113,12 +123,12 @@ class LocationService : Service() {
 
     // ─── Foreground Tracking ───────────────────────────────────────────
 
-    private fun startForegroundTracking(tripId: String?) {
+    private fun startForegroundTracking(tripId: String?, result: ResultReceiver?) {
         if (isRunning) {
+            publisher?.configure(tripId)
             if (activeTrip != (tripId != null) || locationManager?.isCurrentlyTracking() != true) {
-                locationManager?.stopTracking()
-                startLocationUpdates(tripId != null)
-            }
+                startLocationUpdates(tripId != null, result)
+            } else result?.send(STARTED, null)
             return
         }
 
@@ -150,14 +160,11 @@ class LocationService : Service() {
                     .setContentTitle("Driver location sharing").setContentText(message).setOngoing(true).build())
             if (terminal) stopSelf()
         }.also { it.configure(tripId) }
-        startLocationUpdates(tripId != null)
         isRunning = true
-        LocationModule.foregroundEmitter?.emitTrackingStateChanged(TrackingState.TRACKING)
-        PartnerFloatingPanel.refresh()
-        Log.d(TAG, "Foreground tracking started")
+        startLocationUpdates(tripId != null, result)
     }
 
-    private fun startLocationUpdates(inTrip: Boolean) {
+    private fun startLocationUpdates(inTrip: Boolean, result: ResultReceiver?) {
         activeTrip = inTrip
         locationManager?.startTracking(
             priority = LocationConfig.PRIORITY_HIGH_ACCURACY,
@@ -172,7 +179,15 @@ class LocationService : Service() {
 
                 override fun onLocationError(error: LocationErrorCode) {
                     LocationModule.foregroundEmitter?.emitLocationError(error)
+                    result?.send(START_FAILED, null)
+                    stopSelf()
                 }
+            },
+            onStarted = {
+                LocationModule.foregroundEmitter?.emitTrackingStateChanged(TrackingState.TRACKING)
+                PartnerFloatingPanel.refresh()
+                Log.d(TAG, "Foreground tracking started")
+                result?.send(STARTED, null)
             },
         )
 

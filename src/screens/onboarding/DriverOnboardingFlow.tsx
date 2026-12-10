@@ -1114,7 +1114,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               />
             </>
           ) : null}
-          {step === 'HELP' ? <SupportContactPanel /> : null}
+          {step === 'HELP' ? <SupportContactPanel showAccountDeletion /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={s.tabs}>

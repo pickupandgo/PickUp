@@ -75,6 +75,21 @@ test('authoritative empty recovery retires old active UI data', async () => {
   expect(controller.getResource().status).toBe('ready');
 });
 
+test('an active-index poll keeps the last confirmed availability usable until Engine replies', async () => {
+  const first = deferred<ActiveTrip | null>();
+  service.getActiveTrip.mockReturnValueOnce(first.promise);
+  const initialRead = controller.loadInitialTrip(); await settle();
+  expect(controller.getResource()).toMatchObject({ trip: null, status: 'idle' });
+  first.resolve(null); await initialRead;
+
+  const later = deferred<ActiveTrip | null>();
+  service.getActiveTrip.mockReturnValueOnce(later.promise);
+  const poll = controller.loadInitialTrip(); await settle();
+  expect(controller.getResource()).toMatchObject({ trip: null, status: 'ready' });
+  later.resolve(trip()); await poll;
+  expect(controller.getResource()).toMatchObject({ trip: { id: 'trip-a' }, status: 'ready' });
+});
+
 test('an exact-id read started before authoritative retirement cannot restore that stale view', async () => {
   controller.setTrip(trip()); const pending = deferred<ActiveTrip>();
   service.getTripById.mockReturnValue(pending.promise);

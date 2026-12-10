@@ -35,6 +35,7 @@ export async function recoverTrackedTrip(
 export class TrackingService {
   private static instance: TrackingService;
   private online = false;
+  private confirmedOnline = false;
   private session = false;
   private tripId: string | null = null;
   private applied = '';
@@ -50,9 +51,12 @@ export class TrackingService {
   private availabilityWork: Promise<void> = Promise.resolve();
   private preferenceRevision = 0;
   private onlineListeners = new Set<() => void>();
-  getOnline = () => this.online;
+  getOnline = () => this.confirmedOnline;
   subscribeOnline = (listener: () => void) => { this.onlineListeners.add(listener); return () => { this.onlineListeners.delete(listener); }; };
-  private publishOnline() { this.onlineListeners.forEach(listener => listener()); }
+  private publishOnline() {
+    this.confirmedOnline = this.online;
+    this.onlineListeners.forEach(listener => listener());
+  }
 
   constructor(private readonly deps: TrackingDependencies) {}
 
@@ -120,17 +124,21 @@ export class TrackingService {
     if (!this.session || generation !== this.generation) return;
     try {
       await this.deps.saveOnline?.(online);
+      if (!this.session || generation !== this.generation) return;
       this.online = online;
       this.ready = true;
       await this.sync();
     }
     catch (error) {
-      this.online = before;
-      await this.deps.saveOnline?.(before).catch(() => {});
-      await this.deps.availability?.(before).catch(() => {});
+      if (this.session && generation === this.generation) {
+        this.online = before;
+        await this.deps.saveOnline?.(before).catch(() => {});
+        await this.deps.availability?.(before).catch(() => {});
+        await this.sync(true).catch(() => {});
+      }
       throw error;
     }
-    this.publishOnline();
+    if (this.session && generation === this.generation) this.publishOnline();
   }
 
   async recover() {
@@ -177,19 +185,18 @@ export class TrackingService {
     await this.availabilityWork.catch(() => {});
     try { await this.deps.availability?.(false); }
     finally {
-      await this.deps.saveOnline?.(false);
-      await this.stopSession();
+      try { await this.deps.saveOnline?.(false); }
+      finally { await this.stopSession(); }
     }
   }
 
   private sync(recoverNative = false): Promise<void> {
-    if (this.session && !this.ready) return Promise.resolve();
-    const enabled = this.session && (this.online || this.tripId !== null);
-    const tripId = this.tripId;
-    const key = `${enabled}:${tripId ?? ''}`;
     const generation = this.generation;
     const work = this.configuring.catch(() => {}).then(async () => {
-      if (enabled && (generation !== this.generation || tripId !== this.tripId || !this.session)) return;
+      if (generation !== this.generation || (this.session && !this.ready)) return;
+      const tripId = this.tripId;
+      const enabled = this.session && (this.online || tripId !== null);
+      const key = `${enabled}:${tripId ?? ''}`;
       if (key === this.applied && (!recoverNative || !enabled)) return;
       await this.deps.configure(enabled, tripId);
       this.applied = key;

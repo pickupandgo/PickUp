@@ -5,6 +5,7 @@ import {
 } from '../../components/account/SettingsLayout';
 import { SettingsRow } from '../../components/molecules/SettingsRow';
 import { useI18n } from '../../i18n';
+import { showDriverAccountDeletionRequest } from '../../services/accountDeletion';
 import { floatingPanel } from '../../services/tracking/FloatingPanel';
 import type { AccountScreenProps } from '../../types/navigation';
 
@@ -54,8 +55,15 @@ export function SettingsScreen({ navigation, testID }: SettingsScreenProps) {
           subtitle="Device access, policies and data requests"
           iconName="shield"
           compact
-          last
           onPress={() => navigation.navigate('Privacy')}
+        />
+        <SettingsRow
+          label="Delete account"
+          subtitle="Request deletion of your Partner account and data"
+          iconName="delete_outline"
+          compact
+          last
+          onPress={showDriverAccountDeletionRequest}
         />
       </SettingsSection>
       <SettingsSection title="Help">

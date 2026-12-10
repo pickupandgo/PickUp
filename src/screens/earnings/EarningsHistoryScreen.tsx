@@ -90,6 +90,7 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
 
   const notice = useMemo(() => bankNotice(bankAccount), [bankAccount]);
   const handleHelp = useCallback(() => navigation.navigate('Support'), [navigation]);
+  const handleBank = useCallback(() => navigation.navigate('BankAccountLink'), [navigation]);
 
   const header = useMemo(() => (
     <View style={styles.headerContent}>
@@ -110,9 +111,9 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
           <Text style={styles.bankText}>
             {bankAccount ? t(notice.key, notice.vars ? { ...notice.vars } : undefined) : 'Bank account not linked'}
           </Text>
-          {!notice.ok && <Pressable onPress={handleHelp} style={styles.helpLink} accessibilityRole="button" accessibilityLabel="Get help with bank account setup">
-            <Text style={styles.helpLabel}>Get help</Text>
-          </Pressable>}
+          <Pressable onPress={handleBank} style={styles.helpLink} accessibilityRole="button">
+            <Text style={styles.helpLabel}>{bankAccount ? 'Change bank account' : 'Add bank account'}</Text>
+          </Pressable>
         </View> : null}
       </View>
 
@@ -178,7 +179,7 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
         </ScrollView>
       </View>
     </View>
-  ), [error, handleRefresh, handleHelp, t, summary, isLoading, bankAccount, bankAccountKnown, notice, filter, toggleFilter, payouts]);
+  ), [error, handleRefresh, handleHelp, handleBank, t, summary, isLoading, bankAccount, bankAccountKnown, notice, filter, toggleFilter, payouts]);
 
   const renderItem: ListRenderItem<EarningDto> = useCallback(
     ({ item }) => {

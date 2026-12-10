@@ -121,6 +121,7 @@ class LocationManager(private val context: Context) {
         fastestIntervalMs: Long = LocationConfig.DEFAULT_FASTEST_INTERVAL_MS,
         minDisplacementMeters: Float = LocationConfig.DEFAULT_MIN_DISPLACEMENT_METERS,
         updateListener: LocationUpdateListener,
+        onStarted: () -> Unit = {},
     ) {
         // Prevent duplicate listeners
         stopTracking()
@@ -137,23 +138,30 @@ class LocationManager(private val context: Context) {
             .setMinUpdateDistanceMeters(minDisplacementMeters)
             .build()
 
-        locationCallback = object : LocationCallback() {
+        val callback = object : LocationCallback() {
             override fun onLocationResult(result: GmsLocationResult) {
+                if (locationCallback !== this) return
                 val location = result.lastLocation ?: return
                 listener?.onLocationUpdate(location.toLocationResult())
             }
         }
+        locationCallback = callback
 
         fusedClient.requestLocationUpdates(
             locationRequest,
-            locationCallback!!,
+            callback,
             Looper.getMainLooper(),
-        ).addOnFailureListener { e ->
+        ).addOnSuccessListener {
+            if (locationCallback === callback) {
+                isTracking = true
+                onStarted()
+            }
+        }.addOnFailureListener { e ->
+            if (locationCallback !== callback) return@addOnFailureListener
+            stopTracking()
             Log.w(TAG, "requestLocationUpdates failed", e)
             updateListener.onLocationError(LocationErrorCode.TRACKING_UNAVAILABLE)
         }
-
-        isTracking = true
     }
 
     /**

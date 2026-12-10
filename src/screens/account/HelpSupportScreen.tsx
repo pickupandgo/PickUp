@@ -1,13 +1,13 @@
 ﻿import React from 'react';
 import {
-  SettingsNote,
   SettingsPage,
   SettingsSection,
 } from '../../components/account/SettingsLayout';
 import { SettingsRow } from '../../components/molecules/SettingsRow';
 import { SupportContactPanel } from '../../components/account/SupportContactPanel';
-import { SUPPORT_EMAIL } from '../../config/support';
-import { openSupportContact } from '../../services/supportContact';
+import { DRIVER_PRIVACY_EMAIL } from '../../config/legal';
+import { showDriverAccountDeletionRequest } from '../../services/accountDeletion';
+import { openPrivacyContact } from '../../services/supportContact';
 import type { AccountScreenProps } from '../../types/navigation';
 
 interface HelpSupportScreenProps {
@@ -35,25 +35,27 @@ export function HelpSupportScreen({
               compact
               mint
               label="Email privacy support"
-              subtitle={SUPPORT_EMAIL}
+              subtitle={DRIVER_PRIVACY_EMAIL}
               iconName="mail_outline"
-              onPress={() => void openSupportContact('email')}
+              onPress={() => void openPrivacyContact()}
             />
             <SettingsRow
               compact
-              last
               label="Privacy Policy"
               iconName="policy"
               onPress={() =>
                 navigation.navigate('LegalInformation', { document: 'privacy' })
               }
             />
+            <SettingsRow
+              compact
+              last
+              label="Delete account"
+              subtitle="Request deletion by email"
+              iconName="delete_outline"
+              onPress={showDriverAccountDeletionRequest}
+            />
           </SettingsSection>
-          <SettingsNote>
-            For questions about your data or account removal, contact support or
-            follow the published Privacy Policy. In-app account removal is
-            currently unavailable.
-          </SettingsNote>
         </>
       ) : (
         <SupportContactPanel />

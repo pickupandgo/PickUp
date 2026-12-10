@@ -261,6 +261,18 @@ describe('unified active trip', () => {
   const action = (renderer: ReactTestRenderer.ReactTestRenderer, label: string) =>
     renderer.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0]?.props;
 
+  it('can refresh a trip from the stops sheet after payment and OTP verification', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockState.trip = trip('DROP_PROGRESS', [{ ...pickup, status: 'completed' }, drop({ otpVerified: true })], 1);
+    const refresh = jest.spyOn(TripController.prototype, 'refreshTrip').mockResolvedValue(mockState.trip);
+    const r = await render(<ActiveTripScreen navigation={navigation()} route={{ params: { tripId: TRIP_ID } } as any} />);
+    await ReactTestRenderer.act(async () => action(r, 'All stops')!.onPress());
+    await ReactTestRenderer.act(async () => action(r, 'trip.refresh')!.onPress());
+    expect(refresh).toHaveBeenCalledWith(TRIP_ID);
+    expect(action(r, 'Close details')).toBeUndefined();
+    await ReactTestRenderer.act(async () => r.unmount());
+  });
+
   it('marks pickup arrival on the map, gates OTP, and keeps starting a separate action', async () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const nav = navigation();

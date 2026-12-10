@@ -17,7 +17,7 @@ const permissions = [
   {
     title: 'Location',
     icon: 'location_on',
-    text: 'Used for nearby trip requests, navigation and live tracking.',
+    text: 'Precise location is shared with our trip service while you are online or on an active trip, including when the app is minimized or the screen is locked. Your assigned customer can see your location during their delivery. Tracking stops when you sign out or go offline with no active trip.',
   },
   {
     title: 'Camera and document uploads',

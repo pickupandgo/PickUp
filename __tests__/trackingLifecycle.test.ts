@@ -43,7 +43,52 @@ it('does not confirm Offline after a backend failure and rolls back failed persi
   expect(service.getOnline()).toBe(true);
   service.detachSession();
 });
+it('keeps the Driver Offline while native startup is pending and rolls back a failed start', async () => {
+  const configure = jest.fn(async (_enabled: boolean, _tripId: string | null) => {});
+  const availability = jest.fn(async () => {}), saveOnline = jest.fn(async () => {});
+  const service = new TrackingService({ configure, recover: async () => null, apply: () => {},
+    subscribe: () => () => {}, loadOnline: async () => false, saveOnline, availability });
+  service.startSession(); await settle();
+
+  let failStart!: (error: Error) => void;
+  configure.mockImplementationOnce(() => new Promise((_resolve, reject) => { failStart = reject; }));
+  const goingOnline = service.setOnline(true);
+  await settle();
+  expect(configure).toHaveBeenLastCalledWith(true, null);
+  expect(service.getOnline()).toBe(false);
+  failStart(new Error('location subscription failed'));
+  await expect(goingOnline).rejects.toThrow('location subscription failed');
+  expect(saveOnline).toHaveBeenLastCalledWith(false);
+  expect(availability).toHaveBeenLastCalledWith(false);
+  expect(service.getOnline()).toBe(false);
+
+  await service.setOnline(true);
+  expect(service.getOnline()).toBe(true);
+  await service.stopSession();
+});
+it('stops native sharing on logout when saving the Offline preference fails', async () => {
+  const configure = jest.fn(async () => {});
+  const service = new TrackingService({ configure, recover: async () => null, apply: () => {},
+    subscribe: () => () => {}, loadOnline: async () => true,
+    saveOnline: async () => { throw new Error('storage'); } });
+  service.startSession(); await settle();
+  await expect(service.logout()).rejects.toThrow('storage');
+  expect(configure).toHaveBeenLastCalledWith(false, null);
+  expect(service.getOnline()).toBe(false);
+});
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+it('checks for an active trip every 15 seconds while signed in, even while Offline', async () => {
+  const h = setup(); h.service.startSession(); await settle();
+  expect(h.service.getOnline()).toBe(false);
+  expect(h.recover).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(14_999); await settle();
+  expect(h.recover).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1); await settle();
+  expect(h.recover).toHaveBeenCalledTimes(2);
+  await h.service.stopSession();
+  jest.advanceTimersByTime(15_000); await settle();
+  expect(h.recover).toHaveBeenCalledTimes(2);
+});
 it('has one publisher through acceptance, navigation-equivalent subscriptions and all trip stages', async () => {
   const h = setup(); h.service.startSession(); h.service.startSession(); await settle();
   await h.service.setOnline(true); h.notify(trip('DRIVER_ASSIGNED')); await settle();

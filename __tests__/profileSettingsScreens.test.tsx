@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Image, Linking, Platform, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
+import { Alert, Image, Linking, Platform, Pressable, SectionList, StyleSheet, Text, TextInput } from 'react-native';
 import { PartnerAppHeader } from '../src/components/molecules/PartnerAppHeader';
 import { PrimaryButton } from '../src/components/atoms/PrimaryButton';
 import { AppHeader } from '../src/components/molecules/AppHeader';
@@ -52,8 +52,8 @@ test('Settings retains preferences and privacy once; documents and logout remain
   jest.spyOn(floatingPanel, 'isAvailable').mockReturnValue(true);
   await render(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
-  expect(rows.map(row => row.props.label)).toEqual(['Language', 'Notification settings', 'Floating window', 'Privacy & permissions', 'Help & support']);
-  for (const row of rows) await act(() => row.props.onPress());
+  expect(rows.map(row => row.props.label)).toEqual(['Language', 'Notification settings', 'Floating window', 'Privacy & permissions', 'Delete account', 'Help & support']);
+  for (const row of rows.filter(item => item.props.label !== 'Delete account')) await act(() => row.props.onPress());
   expect(navigation.navigate.mock.calls).toEqual([['LanguageSelection'], ['NotificationSettings'], ['FloatingWindow'], ['Privacy'], ['Support']]);
   expect(text()).not.toMatch(/Subscription|Logout/);
   await act(() => view.root.findByType(AppHeader).props.onBackPress()); expect(navigation.goBack).toHaveBeenCalled();
@@ -72,14 +72,35 @@ test('approved supplied Privacy Policy opens safely, with useful feedback if bro
   await press('View Privacy Policy'); expect(open).toHaveBeenCalledWith('https://www.multipleride.com/privacy');
   open.mockRejectedValue(new Error('No handler')); await press('View Privacy Policy'); expect(text()).toContain('Could not open this page');
 });
-test('missing Terms and account removal have clear states and privacy support opens the email composer', async () => {
+test('missing Terms and privacy support have clear states', async () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(<LegalInformationScreen navigation={navigation as never} route={{ params: { document: 'terms' } } as never} />);
   expect(text()).toContain('unavailable'); expect(view.root.findAllByType(SettingsRow)).toHaveLength(0);
   await act(() => view.unmount()); await render(<HelpSupportScreen navigation={navigation as never} route={{ params: { topic: 'privacy' } } as never} />);
-  expect(text()).toContain('In-app account removal is currently unavailable');
-  await press('Email privacy support'); expect(open.mock.calls[0][0]).toMatch(/^mailto:/);
+  expect(text()).toContain('Delete account');
+  await press('Email privacy support'); expect(open.mock.calls[0][0]).toMatch(/^mailto:multipleride@gmail\.com\?/);
   await press('Privacy Policy'); expect(navigation.navigate).toHaveBeenCalledWith('LegalInformation', { document: 'privacy' });
+});
+test('Settings deletion asks first, then opens a blank editable request to the grievance inbox', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  await render(<SettingsScreen navigation={navigation as never} />);
+  await press('Delete account');
+  expect(alert.mock.calls[0][0]).toBe('Delete account');
+  expect(open).not.toHaveBeenCalled();
+  const proceed = alert.mock.calls[0][2]?.find(button => button.text === 'Continue by email');
+  expect(proceed).toBeDefined();
+  await act(async () => { proceed?.onPress?.(); });
+  expect(open).toHaveBeenCalledTimes(1);
+  const request = open.mock.calls[0][0];
+  expect(request).toMatch(/^mailto:multipleride@gmail\.com\?/);
+  expect(decodeURIComponent(request)).toContain('MultipleRide Partner account deletion request');
+  expect(decodeURIComponent(request)).not.toContain(profile.phone);
+  expect(decodeURIComponent(request)).not.toContain(profile.email);
+
+  open.mockRejectedValue(new Error('No email app'));
+  await act(async () => { proceed?.onPress?.(); });
+  expect(alert).toHaveBeenLastCalledWith('Could not open email', expect.stringContaining('multipleride@gmail.com'));
 });
 test('configured Terms URL opens and unsafe URL schemes/credentials are rejected', async () => {
   const previous = legalLinks.terms; const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
@@ -95,6 +116,8 @@ test('Data and Permissions opens actual app settings and handles missing setting
   const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
   await render(<DataPermissionsScreen navigation={navigation as never} route={{} as never} />);
   expect(text()).toContain('Location'); expect(text()).toContain('Camera and document uploads');
+  expect(text()).toContain('when the app is minimized or the screen is locked');
+  expect(text()).toContain('go offline with no active trip');
   const label = Platform.OS === 'android' ? 'Open Android app settings' : 'Open app settings';
   await press(label); expect(open).toHaveBeenCalledTimes(1);
   open.mockRejectedValue(new Error('Unavailable')); await press(label); expect(text()).toContain('Could not open app settings');

@@ -4,6 +4,8 @@ import type { AuthStackParamList } from '../../types/navigation';
 import { UnifiedAuthScreen } from '../../screens/auth/UnifiedAuthScreen';
 import { OTPVerificationScreen } from '../../screens/auth/OTPVerificationScreen';
 import { useAuth } from '../../hooks/useAuth';
+import { PlayReviewScreen } from '../../screens/auth/PlayReviewScreen';
+import { playReviewConfigured } from '../../services/auth/playReviewAuth';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -29,11 +31,13 @@ export const AuthStack: React.FC<AuthStackProps> = ({ initialRouteName }) => {
             onSendOtp={sendOtp}
             onLoginWithEmail={loginWithEmail}
             onSignUpWithEmail={signUpWithEmail}
+            onReviewSignIn={playReviewConfigured ? () => navigation.navigate('PlayReview') : undefined}
             isLoading={isLoading}
             error={error}
           />
         )}
       </Stack.Screen>
+      {playReviewConfigured && <Stack.Screen name="PlayReview" component={PlayReviewScreen} />}
       <Stack.Screen name="OTPVerification">
         {({ navigation, route }) => (
           <OTPVerificationScreen

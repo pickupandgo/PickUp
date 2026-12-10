@@ -4,10 +4,11 @@ import Icon from '../atoms/Icon';
 import { colors, spacing, typography, borderRadius } from '../../theme';
 import { SUPPORT_EMAIL, SUPPORT_PHONE_LABEL } from '../../config/support';
 import { openSupportContact } from '../../services/supportContact';
+import { showDriverAccountDeletionRequest } from '../../services/accountDeletion';
 import { legalLinks, openApprovedLink } from '../../config/legal';
 import { AccountGroup, AccountMenuRow } from './AccountLayout';
 
-export function SupportContactPanel() {
+export function SupportContactPanel({ showAccountDeletion = false }: { showAccountDeletion?: boolean } = {}) {
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Partner support</Text>
@@ -50,6 +51,17 @@ export function SupportContactPanel() {
                 Alert.alert('Could not open support', error.message),
               );
             }}
+          />
+        </AccountGroup>
+      )}
+      {showAccountDeletion && (
+        <AccountGroup>
+          <AccountMenuRow
+            title="Delete account"
+            subtitle="Request deletion of your Partner account and data"
+            icon="delete_outline"
+            last
+            onPress={showDriverAccountDeletionRequest}
           />
         </AccountGroup>
       )}

@@ -3,6 +3,10 @@ package com.multipleride.driver.location
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -28,6 +32,7 @@ class LocationModule(reactContext: ReactApplicationContext) :
 
     companion object {
         const val NAME = "PickUpLocationModule"
+        private const val START_TIMEOUT_MS = 10_000L
         @Volatile var foregroundEmitter: LocationEventEmitter? = null
             private set
     }
@@ -55,8 +60,38 @@ class LocationModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun setPublishing(enabled: Boolean, tripId: String?, promise: Promise) {
+        if (enabled) {
+            startPublishing(tripId, promise)
+            return
+        }
         try {
-            if (enabled) {
+            LocationService.stop(reactApplicationContext)
+            promise.resolve(true)
+        } catch (_: Exception) {
+            promise.reject("TRACKING_UNAVAILABLE", "Location sharing could not stop. Reopen the app and try again.")
+        }
+    }
+
+    private fun startPublishing(tripId: String?, promise: Promise) {
+        val main = Handler(Looper.getMainLooper())
+        main.post {
+            val message = "Location sharing could not start. Check permission and reopen the app."
+            var settled = false
+            val timeout = Runnable {
+                settled = true
+                runCatching { LocationService.stop(reactApplicationContext) }
+                promise.reject("TRACKING_UNAVAILABLE", message)
+            }
+            val response = object : ResultReceiver(main) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    if (settled) return
+                    settled = true
+                    main.removeCallbacks(timeout)
+                    if (resultCode == LocationService.STARTED) promise.resolve(true)
+                    else promise.reject("TRACKING_UNAVAILABLE", message)
+                }
+            }
+            try {
                 if (!LocationService.isServiceRunning() && reactApplicationContext.lifecycleState != LifecycleState.RESUMED) {
                     throw IllegalStateException("Open the Driver App to start location sharing")
                 }
@@ -64,11 +99,12 @@ class LocationModule(reactContext: ReactApplicationContext) :
                     throw SecurityException("Precise location permission required")
                 }
                 locationManager.stopTracking()
-                LocationService.start(reactApplicationContext, tripId)
-            } else LocationService.stop(reactApplicationContext)
-            promise.resolve(true)
-        } catch (_: Exception) {
-            promise.reject("TRACKING_UNAVAILABLE", "Location sharing could not start. Check permission and reopen the app.")
+                LocationService.start(reactApplicationContext, tripId, response)
+                main.postDelayed(timeout, START_TIMEOUT_MS)
+            } catch (_: Exception) {
+                settled = true
+                promise.reject("TRACKING_UNAVAILABLE", message)
+            }
         }
     }
 

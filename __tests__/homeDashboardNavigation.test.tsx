@@ -9,6 +9,7 @@ import { StyleSheet, Text } from 'react-native';
 import { mockActiveTrip } from '../src/data/mockData';
 import type { TripResource } from '../src/services/trip/TripController';
 import { GoLiveSheet } from '../src/components/organisms/GoLiveSheet';
+import { GoOfflineSheet } from '../src/components/organisms/GoOfflineSheet';
 import { EngineApiError } from '../src/services/engine/engineClient';
 
 
@@ -54,7 +55,7 @@ jest.mock('../src/components/molecules/EarningsCard', () => ({ EarningsCard: () 
 jest.mock('../src/components/molecules/WalletCard', () => ({ WalletCard: () => null }));
 jest.mock('../src/components/molecules/CurrentVehicleCard', () => ({ CurrentVehicleCard: () => null }));
 jest.mock('../src/components/molecules/CollectPaymentBanner', () => ({ CollectPaymentBanner: () => null }));
-jest.mock('../src/location', () => ({ useDriverLocation: () => ({ requestPermission: jest.fn(), currentLocation: null }) }));
+jest.mock('../src/location', () => ({ useDriverLocation: () => ({ requestPermission: mockNativePermission, currentLocation: null }) }));
 jest.mock('../src/hooks/useActiveTrip', () => ({ useActiveTrip: () => mockRecovery.trip, useTripResource: () => mockRecovery }));
 jest.mock('../src/hooks/useIncomingDriverDispatch', () => ({ useIncomingDriverDispatch: (config: unknown) => mockDispatch(config) }));
 jest.mock('../src/hooks/useConnectionHealth', () => ({ useConnectionHealth: () => 'CONNECTED' }));
@@ -84,6 +85,17 @@ test('home actions navigate to the existing earnings, recharge and vehicle regis
   ]);
   expect(view.root.findByType(EarningsCard).props.amount).toBeNull();
   expect(view.root.findByType(WalletCard).props.balance).toBeNull();
+  await act(() => view.unmount());
+});
+
+test('Home renders without a trip-check message while the first check is pending', async () => {
+  mockRecovery = { ...mockRecovery, status: 'idle' };
+  let view!: Renderer.ReactTestRenderer;
+  await act(() => { view = Renderer.create(<DriverHomeScreen navigation={{ navigate: jest.fn() } as never} />); });
+  expect(view.root.findAllByType(Text).map(node => node.props.children)).not.toContain('Checking your trip…');
+  const toggle = view.root.findAllByProps({ testID: 'home-availability-toggle' })[0];
+  expect(toggle.props.disabled).toBe(true);
+  expect(mockDispatch).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
   await act(() => view.unmount());
 });
 
@@ -155,12 +167,51 @@ test('Home waits for the Go Live acknowledgement and ignores repeat confirmation
   await act(async () => view.unmount());
 });
 
-test('denied native location permission never advertises Online', async () => {
-  const view = await openLive(); mockNativePermission.mockResolvedValue('denied');
+test.each(['denied', 'permanently_denied'])('location permission %s prevents going Online', async status => {
+  const view = await openLive(); mockNativePermission.mockResolvedValue(status);
   await act(async () => { view.root.findByType(GoLiveSheet).props.onContinue(); await flush(); });
   expect(mockAvailability.mock.calls.some(call => call[1])).toBe(false);
   expect(mockTrackingOnline).not.toHaveBeenCalledWith(true);
   expect(mockDispatch).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  await act(async () => view.unmount());
+});
+
+test('device location services must be on before going Online', async () => {
+  const view = await openLive(); mockNativeProvider.mockResolvedValue(false);
+  await act(async () => { view.root.findByType(GoLiveSheet).props.onContinue(); await flush(); });
+  expect(mockTrackingOnline).not.toHaveBeenCalledWith(true);
+  expect(mockDispatch).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  await act(async () => view.unmount());
+});
+
+test('a Driver can opt out of new trips while keeping the current trip visible', async () => {
+  mockOnline = true;
+  mockRecovery = { ...mockRecovery, trip: mockActiveTrip };
+  let view!: Renderer.ReactTestRenderer;
+  await act(async () => { view = Renderer.create(<DriverHomeScreen navigation={{ navigate: jest.fn() } as never} />); });
+  const action = view.root.findAll(node => typeof node.props.onPress === 'function' &&
+    node.findAll(child => child.type === Text && child.props.children === 'Go offline after this trip').length > 0)[0];
+  await act(() => action.props.onPress());
+  const sheet = view.root.findByType(GoOfflineSheet);
+  expect(sheet.props.activeTrip).toBe(true);
+  await act(async () => { sheet.props.onGoOffline(); await flush(); });
+  expect(mockTrackingOnline).toHaveBeenCalledWith(false);
+  expect(view.root.findAllByType(Text).map(node => node.props.children)).toContain('Offline after this trip');
+  expect(view.root.findAllByType(Text).map(node => node.props.children)).toContain('home.openTrip');
+  await act(async () => view.unmount());
+});
+
+test('a failed active-trip refresh still lets an Online Driver go Offline', async () => {
+  mockOnline = true;
+  mockRecovery = { ...mockRecovery, status: 'error', error: new Error('network') };
+  let view!: Renderer.ReactTestRenderer;
+  await act(async () => { view = Renderer.create(<DriverHomeScreen navigation={{ navigate: jest.fn() } as never} />); });
+  expect(view.root.findAllByType(Text).map(node => node.props.children)).toContain("You're online");
+  const toggle = view.root.findAll(node => node.props.testID === 'home-availability-toggle' && typeof node.props.onPress === 'function')[0];
+  await act(() => toggle.props.onPress());
+  await act(async () => { view.root.findByType(GoOfflineSheet).props.onGoOffline(); await flush(); });
+  expect(mockTrackingOnline).toHaveBeenCalledWith(false);
+  expect(view.root.findAllByType(Text).map(node => node.props.children)).toContain("You're offline");
   await act(async () => view.unmount());
 });
 

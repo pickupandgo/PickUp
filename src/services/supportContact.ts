@@ -1,4 +1,5 @@
 import { Alert, Linking } from 'react-native';
+import { DRIVER_PRIVACY_EMAIL } from '../config/legal';
 import {
   SUPPORT_EMAIL,
   SUPPORT_PHONE,
@@ -24,6 +25,15 @@ export async function openSupportContact(channel: 'call' | 'email') {
     );
   }
 }
+export async function openPrivacyContact() {
+  const subject = encodeURIComponent('MultipleRide Partner privacy enquiry');
+  try {
+    await Linking.openURL(`mailto:${DRIVER_PRIVACY_EMAIL}?subject=${subject}`);
+  } catch {
+    Alert.alert('Could not open email', `Contact privacy support at ${DRIVER_PRIVACY_EMAIL}.`);
+  }
+}
+
 export async function openDeviceSettings() {
   try {
     await Linking.openSettings();

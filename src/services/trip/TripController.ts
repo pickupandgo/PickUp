@@ -350,8 +350,12 @@ export class TripController {
     return this.once(`read:${key}`, async () => {
       const revision = this.revision;
       const tripRevision = tripId ? this.tripRevisions.get(tripId) : undefined;
-      this.loads.set(key, { status: 'loading', error: null });
-      this.notifyListeners();
+      // The signed-in session polls the active index. Keep the last known state
+      // usable throughout that read. Only opening an exact trip needs a spinner.
+      if (tripId) {
+        this.loads.set(key, { status: 'loading', error: null });
+        this.notifyListeners();
+      }
       try {
         const service = TripService.getInstance();
         const trip = await (tripId ? service.getTripById(tripId) : service.getActiveTrip());
@@ -374,7 +378,7 @@ export class TripController {
         this.notifyListeners();
         return trip;
       } catch (error) {
-        if (this.current(context) && (!tripId || this.tripRevisions.get(tripId) === tripRevision)) {
+        if (this.current(context) && (tripId ? this.tripRevisions.get(tripId) === tripRevision : this.revision === revision)) {
           this.loads.set(key, { status: 'error', error });
           this.notifyListeners();
         }
