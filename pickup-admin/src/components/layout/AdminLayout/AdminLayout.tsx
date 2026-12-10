@@ -14,7 +14,7 @@ interface AdminLayoutProps {
 
 export function AdminLayout({ children, pageTitle }: AdminLayoutProps) {
   const pathname = usePathname();
-  const connected = /^\/(dashboard|drivers|kyc|vehicles)(\/|$)/.test(pathname);
+  const connected = /^\/(dashboard|drivers|kyc|vehicles|bank-approvals|payouts)(\/|$)/.test(pathname);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 

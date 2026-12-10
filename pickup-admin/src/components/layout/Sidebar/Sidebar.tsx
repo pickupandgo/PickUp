@@ -61,6 +61,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: 'Drivers', href: '/drivers', icon: <Car size={18} /> },
       { label: 'KYC Verification', href: '/kyc', icon: <CheckSquare size={18} /> },
+      { label: 'Bank Approvals', href: '/bank-approvals', icon: <CreditCard size={18} /> },
     ],
   },
   {
@@ -93,6 +94,7 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'Pricing', href: '/pricing', icon: <DollarSign size={18} />, disabled: true },
       { label: 'Wallet & Commission', href: '/wallet', icon: <Wallet size={18} />, disabled: true },
       { label: 'Payments', href: '/payments', icon: <CreditCard size={18} />, disabled: true },
+      { label: 'Driver Payouts', href: '/payouts', icon: <Wallet size={18} /> },
       { label: 'Subscriptions', href: '/subscriptions', icon: <BadgeCheck size={18} />, disabled: true },
       { label: 'Cancellations', href: '/cancellations', icon: <XCircle size={18} />, disabled: true },
       { label: 'Service Area', href: '/service-area', icon: <Globe size={18} />, disabled: true },

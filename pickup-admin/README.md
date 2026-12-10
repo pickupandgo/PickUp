@@ -41,12 +41,9 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### 4. Mock Login Credentials
+### 4. Admin sign-in
 
-| Field | Value |
-|---|---|
-| **Email** | `admin@pickupjodhpur.in` |
-| **Password** | `Admin@123` |
+Sign in with your registered phone number and Firebase SMS code. The Firebase account must be linked to an active Admin in the Payments Backend. Open **Drivers → Bank Approvals** to review submitted driver bank accounts.
 
 ---
 
@@ -70,10 +67,14 @@ src/
 Create a `.env.local` file in the root (never commit real secrets):
 
 ```env
-NEXT_PUBLIC_APP_NAME="MultipleRide Admin"
-NEXT_PUBLIC_API_BASE_URL="http://localhost:4000/api/v1"
-NEXT_PUBLIC_SOCKET_URL="ws://localhost:4000"
+NEXT_PUBLIC_FIREBASE_API_KEY=
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=multipleride-customer
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=multipleride-customer.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_APP_ID=
+ADMIN_ORIGIN=http://localhost:3000
 ```
+
+Use the Firebase browser configuration for the approved project. Set `ADMIN_ORIGIN` to the exact browser-facing origin so the API relay accepts review actions from this Admin Panel.
 
 ---
 
@@ -90,7 +91,7 @@ NEXT_PUBLIC_SOCKET_URL="ws://localhost:4000"
 
 ## 📋 Current Status
 
-> **MOCK DATA MODE** — The application currently runs entirely on frontend mock data located in `src/mock/` and `src/services/`. No real backend is required to run or test the UI.
+Driver onboarding, KYC, vehicle reviews, and Bank Approvals use the Payments Backend through the shared Admin session. Bank Approvals displays masked account details, records approval or rejection, and lets an Admin start or refresh bank validation. Starting a validation may incur a provider fee.
 
 Before integrating with the real backend, read [`ADMIN_BACKEND_INTEGRATION_NOTES.md`](./ADMIN_BACKEND_INTEGRATION_NOTES.md).
 

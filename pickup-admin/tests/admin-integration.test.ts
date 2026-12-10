@@ -100,6 +100,67 @@ test('Partner deletion exposes only status, verified intake and fulfillment', ()
   assert.equal(allowedProxyQuery(path, new URLSearchParams('limit=10')), false);
 });
 
+test('bank review permits the exact list, detail and supported decisions', () => {
+  const account = 'admin/bank-accounts/' + id;
+  assert.equal(allowedProxyRoute('GET', 'admin/bank-accounts'), true);
+  assert.equal(allowedProxyRoute('GET', account), true);
+  for (const action of ['approve', 'reject', 'validations', 'validations/' + id + '/refresh']) {
+    assert.equal(allowedProxyRoute('POST', account + '/' + action), true);
+    assert.equal(allowedProxyRoute('GET', account + '/' + action), false);
+    assert.equal(allowedProxyRoute('PATCH', account + '/' + action), false);
+  }
+  assert.equal(allowedProxyRoute('POST', account + '/suspend'), false);
+  assert.equal(allowedProxyRoute('POST', 'admin/payout-batches'), false);
+  assert.equal(allowedProxyQuery('admin/bank-accounts', new URLSearchParams('status=PENDING_VERIFICATION')), true);
+  assert.equal(allowedProxyQuery('admin/bank-accounts', new URLSearchParams('status=UNKNOWN')), false);
+  assert.equal(allowedProxyQuery('admin/bank-accounts', new URLSearchParams('status=VERIFIED&status=REJECTED')), false);
+  assert.equal(allowedProxyQuery(account, new URLSearchParams('status=VERIFIED')), false);
+});
+test('bank approval proxy rejects simulation actions', () => {
+  const path = 'admin/bank-accounts/' + id + '/simulation/';
+  assert.equal(allowedProxyRoute('POST', path + 'validate'), false);
+  assert.equal(allowedProxyRoute('POST', path + 'payout'), false);
+});
+test('payout review allows batch reads and refresh with no transfer actions', async () => {
+  const batch = 'admin/payout-batches/' + id;
+  const payout = 'admin/payouts/' + id;
+  const refresh = payout + '/refresh-status';
+  const auth = session();
+  const requests: string[] = [];
+  const client = createApiClient(auth, async (input, options) => {
+    requests.push(options?.method + ' ' + input);
+    return Response.json({});
+  });
+  assert.equal(allowedProxyRoute('GET', 'admin/payout-batches'), true);
+  assert.equal(allowedProxyRoute('GET', batch), true);
+  assert.equal(allowedProxyRoute('GET', 'admin/payout-batches/not-a-uuid'), false);
+  assert.equal(allowedProxyRoute('POST', refresh), true);
+  assert.equal(allowedProxyRoute('GET', refresh), false);
+  assert.equal(allowedProxyQuery(batch, new URLSearchParams('limit=1')), false);
+  for (const path of [batch + '/execute', payout + '/sync', 'admin/payout-batches', 'admin/payout-schedule/run']) {
+    assert.equal(allowedProxyRoute('POST', path), false);
+    await assert.rejects(client('/' + path, { method: 'POST' }));
+  }
+  await client('/' + batch);
+  await client('/' + refresh, { method: 'POST', body: '{}' });
+  assert.deepEqual(requests, ['GET /api/backend/' + batch, 'POST /api/backend/' + refresh]);
+});
+test('bank approval uses the shared admin token and sends a decision only once', async () => {
+  const auth = session();
+  let calls = 0;
+  const path = '/admin/bank-accounts/' + id + '/approve';
+  const body = JSON.stringify({ verificationId: id });
+  const client = createApiClient(auth, async (url, options) => {
+    calls++;
+    assert.equal(url, '/api/backend' + path);
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'Bearer fixture.token');
+    assert.equal(options?.body, body);
+    return new Response('', { status: 401 });
+  });
+  await assert.rejects(client(path, { method: 'POST', body }), (error: unknown) => error instanceof ApiError && error.status === 401);
+  assert.equal(calls, 1);
+  assert.equal(auth.invalidations, 1);
+});
 function evidence(overrides: Partial<Evidence> = {}): Evidence {
   return { id, documentType: 'IDENTITY_PROOF', version: 1, contentType: 'image/png', sizeBytes: 100,
     status: 'VERIFIED', rejectionReason: null, uploadedAt: '2026-10-01', scannedAt: '2026-10-01',

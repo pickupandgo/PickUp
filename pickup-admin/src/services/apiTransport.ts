@@ -1,3 +1,5 @@
+import { allowedProxyRoute } from './proxyPolicy';
+
 /** Transport is injectable for security tests. Never log headers, bodies, or download URLs. */
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) {
@@ -10,10 +12,13 @@ export interface TokenSession {
 }
 export function createApiClient(session: TokenSession, transport: typeof fetch = fetch) {
   return async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    if (!/^\/admin\/(session|onboarding\/)/.test(path) || path.includes('..')) {
+    const method = (options.method ?? 'GET').toUpperCase();
+    const pathname = path.split('?')[0];
+    const payoutReview = /^\/admin\/(payout-batches|payouts)(\/|$)/.test(pathname) &&
+      allowedProxyRoute(method, pathname.slice(1));
+    if ((!/^\/admin\/(session|onboarding\/|bank-accounts(?:[/?]|$))/.test(path) && !payoutReview) || path.includes('..')) {
       throw new ApiError(400, 'INVALID_ROUTE', 'Unsupported administrative request.');
     }
-    const method = (options.method ?? 'GET').toUpperCase();
     const safeRetry = method === 'GET';
     async function send(refresh = false) {
       let token: string;

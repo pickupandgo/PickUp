@@ -1,0 +1,20 @@
+.workspace, .signIn, .card { display: grid; gap: 1rem; }
+.card { background: white; border: 1px solid var(--color-gray-200); padding: 1rem; border-radius: .75rem; align-content: start; min-width: 0; }
+.row, .actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: space-between; align-items: end; }
+.actions { justify-content: flex-start; }
+.columns { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 1.5fr); gap: 1rem; align-items: start; }
+.card label, .accounts button, .validations li { display: grid; gap: .35rem; }
+.card select, .card textarea, .workspace button { font: inherit; border: 1px solid var(--color-gray-300); border-radius: .4rem; padding: .55rem .7rem; color: var(--color-gray-900); background: white; }
+.card textarea { min-height: 5rem; resize: vertical; }
+.workspace button { cursor: pointer; }
+.workspace button:disabled { opacity: .55; cursor: default; }
+.workspace .primary { background: var(--color-brand-700); border-color: var(--color-brand-700); color: white; }
+.accounts, .validations { display: grid; list-style: none; margin: 0; padding: 0; gap: .5rem; }
+.accounts button { width: 100%; text-align: left; }
+.accounts button[aria-pressed='true'] { border-color: var(--color-brand-600); background: var(--color-brand-50); }
+.validations li { padding: .65rem 0; border-bottom: 1px solid var(--color-gray-200); }
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem .8rem; }
+.details dd { margin: 0; }
+.accounts span, .validations span, .details dt { font-size: .875rem; color: var(--color-gray-600); }
+.error { color: var(--color-danger-700); }
+@media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }

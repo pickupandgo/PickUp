@@ -91,6 +91,124 @@ test('restored authorized identity sees queue; logout removes access', async ({ 
   await expect(page).toHaveURL(/\/login$/);
   await page.goto('/drivers'); await expect(page).toHaveURL(/\/login$/);
 });
+
+test('Partner deletion records a verified inbox case and requires a separate confirmation', async ({ page }) => {
+  await authenticated(page, fixture());
+  const deletion = `/api/backend/admin/onboarding/drivers/${id}/deletion`;
+  const writes: Record<string, unknown>[] = [];
+  let state: { inboxReference: string; completedAt: string | null } | null = null;
+  await page.route(/\/admin\/onboarding\/drivers\/[^/]+\/deletion(?:\/fulfill)?$/, async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      writes.push(body);
+      if (new URL(request.url()).pathname === deletion) {
+        state = { inboxReference: body.inboxReference, completedAt: null };
+      } else if (state) {
+        state.completedAt = new Date().toISOString();
+      }
+    }
+    await route.fulfill({ json: { hasCustomerAccount: true, request: state } });
+  });
+
+  await page.goto(`/drivers/${id}`);
+  await expect(page.getByText('The Customer account will keep the same sign-in and its data.')).toBeVisible();
+  await page.getByLabel('Inbox case reference').fill('M02-test-inbox');
+  const record = page.getByRole('button', { name: 'Record verified request' });
+  await expect(record).toBeDisabled();
+  await page.getByLabel('I verified ownership and confirmed Partner account deletion with the requester.').check();
+  await record.click();
+  await page.getByRole('button', { name: 'Delete Partner account' }).click();
+  expect(writes).toEqual([{ inboxReference: 'M02-test-inbox', ownershipVerified: true }]);
+  await page.getByRole('dialog', { name: 'Confirm Partner account deletion' })
+    .getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(page.getByText(/Partner account deletion completed on/)).toBeVisible();
+  expect(writes[1]).toEqual({ confirmed: true });
+});
+
+test('Bank Approvals uses the existing admin session and refreshes the reviewed account', async ({ page }) => {
+  await authenticated(page, fixture());
+  let approved = false;
+  const account = '/api/backend/admin/bank-accounts';
+  const verificationId = '22222222-2222-4222-8222-222222222222';
+  await page.route(/\/api\/backend\/admin\/bank-accounts(?:[/?]|$)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const summary = {
+      bankAccountId: id, accountHolderName: 'Synthetic Bank Holder', ifsc: 'TEST0001234',
+      accountNumberLast4: '1234', status: approved ? 'VERIFIED' : 'PENDING_VERIFICATION', statusReason: null,
+    };
+    const detail = {
+      ...summary, driverLegalName: 'Synthetic Bank Holder',
+      changeRequest: { stepUpAuthTime: '2026-12-09T10:00:00Z' },
+      validations: [{ validationId: verificationId, status: 'COMPLETED', accountStatus: 'ACTIVE',
+        registeredName: 'Synthetic Bank Holder', comparedName: 'Synthetic Bank Holder', nameMatchResult: 'MATCH',
+        failureReason: null, createdAt: '2026-12-09T10:00:00Z' }],
+    };
+    if (request.method() === 'POST') {
+      expect(url.pathname).toBe(account + '/' + id + '/approve');
+      expect(request.postDataJSON()).toEqual({ verificationId });
+      expect(approved).toBe(false);
+      approved = true;
+      return route.fulfill({ json: { ...detail, status: 'VERIFIED' } });
+    }
+    if (url.pathname === account) {
+      return route.fulfill({ json: url.searchParams.get('status') === summary.status ? [summary] : [] });
+    }
+    expect(url.pathname).toBe(account + '/' + id);
+    return route.fulfill({ json: detail });
+  });
+  await page.goto('/drivers');
+  await page.getByRole('link', { name: 'Bank Approvals' }).click();
+  await expect(page.getByRole('heading', { name: 'Bank Approvals' })).toBeVisible();
+  await page.getByRole('button', { name: /Synthetic Bank Holder/ }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Approve bank account' }).click();
+  await expect(page.getByText('Bank account approved.')).toBeVisible();
+  await expect(page.getByText('No accounts in this status.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve bank account' })).toHaveCount(0);
+  expect(approved).toBe(true);
+});
+test('Driver Payouts shows bank review, failure reason and provider refresh', async ({ page }) => {
+  await authenticated(page, fixture());
+  const now = '2026-12-09T10:00:00.000Z';
+  const batch = { batchId: id, cycleKey: '2026-W50', origin: 'ADMIN', cutoffAt: now,
+    status: 'EXECUTING', payoutCount: 1, totalAmountPaise: 25740, createdAt: now };
+  let payout = { payoutId: id, driverId: id, bankAccountId: id, amountPaise: 25740,
+    status: 'SUBMITTED', providerPayoutId: 'pout_fixture', providerStatus: 'processing',
+    utr: null as string | null, failureReason: null as string | null };
+  let refreshed = 0;
+  await page.route('**/api/backend/admin/payout*/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/refresh-status')) {
+      expect(route.request().method()).toBe('POST');
+      refreshed++;
+      payout = { ...payout, status: 'REVERSED', providerStatus: 'reversed',
+        utr: 'TESTUTR0001', failureReason: 'Returned by bank' };
+      return route.fulfill({ json: { payout, outcome: 'APPLIED' } });
+    }
+    expect(route.request().method()).toBe('GET');
+    expect(path).toBe('/api/backend/admin/payout-batches/' + id);
+    return route.fulfill({ json: { ...batch, status: refreshed ? 'COMPLETED' : batch.status, payouts: [payout] } });
+  });
+  await page.route('**/api/backend/admin/payout-batches', route => route.fulfill({ json: [batch] }));
+  await page.route('**/api/backend/admin/bank-accounts/' + id, route => route.fulfill({ json: {
+    driverLegalName: 'Synthetic Driver', accountHolderName: 'Synthetic Driver', accountNumberLast4: '1234',
+    status: refreshed ? 'SUSPENDED' : 'VERIFIED',
+  } }));
+  await page.goto('/drivers');
+  await page.getByRole('link', { name: 'Driver Payouts' }).click();
+  await page.getByRole('button', { name: /2026-W50/ }).click();
+  await expect(page.getByRole('cell', { name: '₹257.40' })).toBeVisible();
+  await page.getByRole('button', { name: 'View payout for driver 11111111' }).click();
+  await expect(page.getByText('Approved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh provider status' }).click();
+  await expect(page.getByRole('cell', { name: 'Reversed' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'TESTUTR0001' })).toBeVisible();
+  await expect(page.getByText('Returned by bank')).toBeVisible();
+  await expect(page.getByText('Suspended', { exact: true })).toBeVisible();
+  expect(refreshed).toBe(1);
+});
 test('KYC verification requires policy checklist, legal name, reason and confirmation', async ({ page }) => {
   const data = fixture(); let submitted = 0;
   await authenticated(page, data, false, (path, body) => {
@@ -191,38 +309,4 @@ test('unconnected modules do not display mock live records', async ({ page }) =>
   await authenticated(page, fixture()); await page.goto('/customers');
   await expect(page.getByText('This module is not connected to live backend APIs.', { exact: false })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
-});
-
-test('Partner deletion records a verified inbox case and requires a separate confirmation', async ({ page }) => {
-  await authenticated(page, fixture());
-  const deletion = `/api/backend/admin/onboarding/drivers/${id}/deletion`;
-  const writes: Record<string, unknown>[] = [];
-  let state: { inboxReference: string; completedAt: string | null } | null = null;
-  await page.route(/\/admin\/onboarding\/drivers\/[^/]+\/deletion(?:\/fulfill)?$/, async route => {
-    const request = route.request();
-    if (request.method() === 'POST') {
-      const body = request.postDataJSON();
-      writes.push(body);
-      if (new URL(request.url()).pathname === deletion) {
-        state = { inboxReference: body.inboxReference, completedAt: null };
-      } else if (state) {
-        state.completedAt = new Date().toISOString();
-      }
-    }
-    await route.fulfill({ json: { hasCustomerAccount: true, request: state } });
-  });
-
-  await page.goto(`/drivers/${id}`);
-  await expect(page.getByText('The Customer account will keep the same sign-in and its data.')).toBeVisible();
-  await page.getByLabel('Inbox case reference').fill('M02-test-inbox');
-  const record = page.getByRole('button', { name: 'Record verified request' });
-  await expect(record).toBeDisabled();
-  await page.getByLabel('I verified ownership and confirmed Partner account deletion with the requester.').check();
-  await record.click();
-  await page.getByRole('button', { name: 'Delete Partner account' }).click();
-  expect(writes).toEqual([{ inboxReference: 'M02-test-inbox', ownershipVerified: true }]);
-  await page.getByRole('dialog', { name: 'Confirm Partner account deletion' })
-    .getByRole('button', { name: 'Confirm deletion' }).click();
-  await expect(page.getByText(/Partner account deletion completed on/)).toBeVisible();
-  expect(writes[1]).toEqual({ confirmed: true });
 });
