@@ -1,8 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { Principal, SignedInIdentity } from '../auth/principal';
 import { AppError, notFound } from '../common/errors/app-error';
 import { ErrorCode } from '../common/errors/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
 import { DocumentStorageService } from './document-storage.service';
+
+const receiptFields = {
+  inboxReference: true,
+  verifiedAt: true,
+  purgeAfter: true,
+  completedAt: true,
+} as const;
+
+function receipt(request: {
+  inboxReference: string;
+  verifiedAt: Date;
+  purgeAfter: Date | null;
+  completedAt: Date | null;
+} | null) {
+  if (!request) return null;
+  return {
+    reference: request.inboxReference,
+    requestedAt: request.verifiedAt,
+    state: request.completedAt ? 'COMPLETED' : request.purgeAfter ? 'PROCESSING' : 'REQUESTED',
+  } as const;
+}
 
 const blockers: Readonly<Partial<Record<string, readonly [ErrorCode, string]>>> = {
   CASE_REQUIRED: [
@@ -38,20 +61,65 @@ export class PartnerDeletionService {
     const driver = await this.prisma.driver.findUnique({
       where: { id: driverId },
       select: {
+        userId: true,
         deletionCase: {
           select: {
-            inboxReference: true,
-            verifiedAt: true,
+            ...receiptFields,
+            verifiedByUserId: true,
             providerReviewReference: true,
-            purgeAfter: true,
-            completedAt: true,
           },
         },
         user: { select: { customer: { select: { id: true } } } },
       },
     });
     if (!driver) throw notFound(ErrorCode.DRIVER_NOT_FOUND, 'Driver not found');
-    return { request: driver.deletionCase, hasCustomerAccount: Boolean(driver.user.customer) };
+    const deletion = driver.deletionCase;
+    const request = deletion && {
+      inboxReference: deletion.inboxReference,
+      verifiedAt: deletion.verifiedAt,
+      providerReviewReference: deletion.providerReviewReference,
+      purgeAfter: deletion.purgeAfter,
+      completedAt: deletion.completedAt,
+      source: deletion.verifiedByUserId === driver.userId ? 'APP' : 'INBOX',
+    };
+    return { request, hasCustomerAccount: Boolean(driver.user.customer) };
+  }
+
+  async ownerStatus(identity: SignedInIdentity) {
+    const record = await this.prisma.authIdentity.findUnique({
+      where: { provider_subject: { provider: identity.provider, subject: identity.subject } },
+      select: {
+        user: { select: { status: true, driver: { select: { deletionCase: { select: receiptFields } } } } },
+      },
+    });
+    const user = record?.user;
+    if (!user?.driver || (user.status !== 'ACTIVE' && !user.driver.deletionCase)) {
+      throw notFound(ErrorCode.DRIVER_NOT_FOUND, 'No Partner account is linked to this sign-in');
+    }
+    return { request: receipt(user.driver.deletionCase) };
+  }
+
+  async requestFromApp(principal: Principal) {
+    const driverId = principal.driver?.id;
+    if (!driverId) throw notFound(ErrorCode.DRIVER_NOT_FOUND, 'Driver not found');
+
+    // The authenticated owner already confirmed their intent. Keep one case per Driver,
+    // including when the request races with an inbox case or the network retries the POST.
+    const where = { driverId };
+    const select = receiptFields;
+    let request = await this.prisma.partnerDeletionCase.findUnique({ where, select });
+    if (!request) {
+      try {
+        request = await this.prisma.partnerDeletionCase.create({
+          data: { driverId, inboxReference: `APP-${randomUUID()}`, verifiedByUserId: principal.userId },
+          select,
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'P2002') throw error;
+        request = await this.prisma.partnerDeletionCase.findUniqueOrThrow({ where, select });
+      }
+    }
+    return { request: receipt(request) };
   }
 
   async record(

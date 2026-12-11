@@ -12,14 +12,15 @@ import { TokenVerifier } from './token-verifier.service';
 const BEARER_TOKEN = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
 const TOKEN_POLICIES: ReadonlySet<AccessPolicy> = new Set([
   'SIGNED_IN',
+  'IDENTITY_ONLY',
   'DRIVER',
   'CUSTOMER',
   'ADMIN',
 ]);
 
 /**
- * Global guard. Every route must declare @Public, @SignedIn, @DriverOnly, @CustomerOnly,
- * @AdminOnly or @InternalOnly; anything else is denied (fail closed). Object-level checks (e.g.
+ * Global guard. Every route must declare an access policy. Missing policies fail closed.
+ * Object-level checks (e.g.
  * "this booking belongs to you") happen in the services, on every query.
  */
 @Injectable()
@@ -69,10 +70,7 @@ export class AuthGuard implements CanActivate {
     }
 
     const identity = await this.verifier.verify(token);
-    if (policy === 'SIGNED_IN') {
-      // Registration routes require only a verified sign-in; shared routes (e.g. notifications,
-      // chat) also allow any registered principal. Resolve principal if registered, but allow
-      // unregistered identities to proceed for registration.
+    if (policy === 'SIGNED_IN' || policy === 'IDENTITY_ONLY') {
       request.identity = {
         provider: this.config.auth.provider,
         subject: identity.subject,
@@ -81,6 +79,10 @@ export class AuthGuard implements CanActivate {
         email: identity.email,
         name: identity.name,
       };
+      // A deletion receipt remains readable to its owner after Driver access ends.
+      if (policy === 'IDENTITY_ONLY') return true;
+
+      // Shared signed-in routes also allow a principal when one is registered.
       const principal = await this.principals.findPrincipal(identity);
       if (principal) {
         request.principal = principal;

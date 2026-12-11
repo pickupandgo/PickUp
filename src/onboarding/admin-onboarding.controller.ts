@@ -36,7 +36,7 @@ enum DocumentKind {
 export class AdminOnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
   @Get('drivers') @AdminOnly() queue(@Query() query: AdminReviewQuery) {
-    return this.onboarding.adminReviewQueue(query.approvalStatus, query.limit);
+    return this.onboarding.adminReviewQueue(query.approvalStatus, query.limit, query.deletionPending === 'true');
   }
   @Get('drivers/:id') @AdminOnly() @Header('Cache-Control', 'no-store') driver(
     @Param('id', ParseUUIDPipe) id: string,

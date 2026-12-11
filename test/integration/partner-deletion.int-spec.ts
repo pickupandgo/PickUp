@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client';
-import { bearer, createAdmin, createDriver } from '../helpers/fixtures';
+import { bearer, createAdmin, createCustomer, createDriver } from '../helpers/fixtures';
 import { createTestApp, type TestContext } from '../helpers/test-app';
 import { TEST_INTERNAL_API_KEY } from '../helpers/test-config';
 import { restrictedDatabaseUrl, TEST_DATABASE_URL } from '../setup/test-database';
@@ -60,6 +60,48 @@ describe('Partner deletion', () => {
     await ctx?.close();
     await owner.$disconnect();
     await new Promise<void>((resolve) => s3.close(() => resolve()));
+  });
+
+  it('accepts an idempotent request from the signed-in owner and exposes its completion only to that owner', async () => {
+    const fixtures = { prisma: owner, tokens: ctx.tokens };
+    const admin = await createAdmin(fixtures);
+    const partner = await createDriver(fixtures);
+    const other = await createDriver(fixtures);
+    const customer = await createCustomer(fixtures);
+    const call = request(ctx.server);
+    const path = '/v1/drivers/me/deletion';
+    const adminPath = `/v1/admin/onboarding/drivers/${partner.driverId}/deletion`;
+    const pending = '/v1/admin/onboarding/drivers?deletionPending=true';
+    const partnerAuth = bearer(partner.token);
+    const adminAuth = bearer(admin.token);
+    await call.get(path).expect(401);
+    await call.get(path).set(partnerAuth).expect(200, { request: null });
+    await call.post(path).set(partnerAuth).send({ confirmed: false }).expect(400);
+    await call.post(path).set(bearer(customer.token)).send({ confirmed: true }).expect(403);
+    await call.post(path).set(partnerAuth).send({ confirmed: true, driverId: other.driverId }).expect(400);
+    await call.get(pending).set(partnerAuth).expect(403);
+
+    const submit = () => call.post(path).set(partnerAuth).send({ confirmed: true }).expect(200);
+    const [first, retry] = await Promise.all([submit(), submit()]);
+    const receipt = first.body.request;
+    expect(receipt).toMatchObject({ reference: expect.stringMatching(/^APP-/), state: 'REQUESTED' });
+    expect(retry.body).toEqual(first.body);
+    await call.get(path).set(bearer(other.token)).expect(200, { request: null });
+    await call.get(path).set(bearer(customer.token)).expect(404);
+    await call.get(adminPath).set(adminAuth).expect(200).expect(res => {
+      expect(res.body.request).toMatchObject({ source: 'APP', inboxReference: receipt.reference });
+    });
+    await call.get(pending).set(adminAuth).expect(200).expect(res => {
+      expect(res.body.map((entry: { id: string }) => entry.id)).toContain(partner.driverId);
+    });
+    await call.get('/v1/drivers/me').set(partnerAuth).expect(200);
+
+    await call.post(`${adminPath}/fulfill`).set(adminAuth).send({ confirmed: true }).expect(200);
+    await call.get('/v1/drivers/me').set(partnerAuth).expect(403);
+    await call.get(path).set(partnerAuth).expect(200, { request: { ...receipt, state: 'COMPLETED' } });
+    await call.get(pending).set(adminAuth).expect(200).expect(res => {
+      expect(res.body.map((entry: { id: string }) => entry.id)).not.toContain(partner.driverId);
+    });
   });
 
   it('processes a verified Partner request, retries document cleanup and preserves the same Customer login', async () => {

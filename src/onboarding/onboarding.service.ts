@@ -1162,9 +1162,13 @@ export class OnboardingService {
   async adminReviewQueue(
     approvalStatus: 'PENDING' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | undefined,
     limit: number,
+    deletionPending = false,
   ) {
     return this.prisma.driver.findMany({
-      where: approvalStatus ? { approvalStatus } : undefined,
+      where: {
+        approvalStatus,
+        ...(deletionPending && { deletionCase: { is: { completedAt: null } } }),
+      },
       take: limit,
       orderBy: { updatedAt: 'asc' },
       select: {

@@ -19,7 +19,7 @@ export const INTERNAL_API_KEY_HEADER = 'X-Internal-Api-Key';
  * Every route must declare exactly one policy. Routes without a policy are denied by the
  * global AuthGuard, so a forgotten decorator fails closed instead of open.
  */
-export type AccessPolicy = 'PUBLIC' | 'SIGNED_IN' | 'DRIVER' | 'CUSTOMER' | 'ADMIN' | 'INTERNAL';
+export type AccessPolicy = 'PUBLIC' | 'SIGNED_IN' | 'IDENTITY_ONLY' | 'DRIVER' | 'CUSTOMER' | 'ADMIN' | 'INTERNAL';
 
 /** No authentication (health checks, provider webhooks that carry their own signature). */
 export const Public = () => SetMetadata(ACCESS_POLICY_KEY, 'PUBLIC' satisfies AccessPolicy);
@@ -32,6 +32,13 @@ export const Public = () => SetMetadata(ACCESS_POLICY_KEY, 'PUBLIC' satisfies Ac
 export const SignedIn = () =>
   applyDecorators(
     SetMetadata(ACCESS_POLICY_KEY, 'SIGNED_IN' satisfies AccessPolicy),
+    ApiBearerAuth(),
+  );
+
+/** A verified sign-in without an active app role, for reading an owned deletion receipt. */
+export const IdentityOnly = () =>
+  applyDecorators(
+    SetMetadata(ACCESS_POLICY_KEY, 'IDENTITY_ONLY' satisfies AccessPolicy),
     ApiBearerAuth(),
   );
 
@@ -74,7 +81,7 @@ export const CurrentPrincipal = createParamDecorator(
   },
 );
 
-/** The verified sign-in on a @SignedIn() route. */
+/** The verified sign-in on a @SignedIn() or @IdentityOnly() route. */
 export const CurrentIdentity = createParamDecorator(
   (_data: unknown, context: ExecutionContext): SignedInIdentity => {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();

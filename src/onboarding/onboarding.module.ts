@@ -8,7 +8,7 @@ import { OnboardingService } from './onboarding.service';
 import { DocumentStorageService } from './document-storage.service';
 import { GuardDutyScanController } from './guardduty-scan.controller';
 import { GuardDutyScanService } from './guardduty-scan.service';
-import { PartnerDeletionController } from './partner-deletion.controller';
+import { DriverDeletionController, PartnerDeletionController } from './partner-deletion.controller';
 import { PartnerDeletionService } from './partner-deletion.service';
 @Module({
   controllers: [
@@ -17,6 +17,7 @@ import { PartnerDeletionService } from './partner-deletion.service';
     InternalEligibilityController,
     GuardDutyScanController,
     PartnerDeletionController,
+    DriverDeletionController,
   ],
   providers: [OnboardingService, DocumentStorageService, GuardDutyScanService, PartnerDeletionService],
   exports: [OnboardingService],

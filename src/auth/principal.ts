@@ -12,7 +12,7 @@ export interface CustomerPrincipal {
 
 /**
  * A verified sign-in (identity provider token), before or without an account here. Only routes
- * declared @SignedIn() see it; everything else needs a registered Principal.
+ * declared @SignedIn() or @IdentityOnly() see it.
  */
 export interface SignedInIdentity {
   /** Identity provider name, e.g. "firebase". */

@@ -9,8 +9,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, Matches } from 'class-validator';
-import { AdminOnly, CurrentPrincipal } from '../auth/decorators';
-import type { Principal } from '../auth/principal';
+import { AdminOnly, CurrentIdentity, CurrentPrincipal, DriverOnly, IdentityOnly } from '../auth/decorators';
+import type { Principal, SignedInIdentity } from '../auth/principal';
 import { PartnerDeletionService } from './partner-deletion.service';
 
 const reference = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,99}$/;
@@ -32,6 +32,26 @@ class VerifiedInboxRequest {
 class ConfirmPartnerDeletion {
   @IsIn([true])
   confirmed!: true;
+}
+
+@Controller({ path: 'drivers/me/deletion', version: '1' })
+export class DriverDeletionController {
+  constructor(private readonly deletion: PartnerDeletionService) {}
+
+  @Get()
+  @IdentityOnly()
+  @Header('Cache-Control', 'no-store')
+  status(@CurrentIdentity() identity: SignedInIdentity) {
+    return this.deletion.ownerStatus(identity);
+  }
+
+  @Post()
+  @DriverOnly()
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  request(@CurrentPrincipal() driver: Principal, @Body() _body: ConfirmPartnerDeletion) {
+    return this.deletion.requestFromApp(driver);
+  }
 }
 
 @AdminOnly()
