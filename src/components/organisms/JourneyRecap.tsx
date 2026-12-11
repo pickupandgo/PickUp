@@ -5,7 +5,7 @@ import { colors, typography, spacing, borderRadius } from '../../theme';
 import type { TripStop } from '../../types/trip';
 
 export interface JourneyRecapProps {
-  readonly stops: readonly TripStop[];
+  readonly stops: readonly Pick<TripStop, 'id' | 'type' | 'label' | 'address' | 'status' | 'engineStatus'>[];
   readonly title?: string;
   readonly style?: ViewStyle;
   readonly testID?: string;

@@ -1,5 +1,6 @@
 import { TripController } from '../src/services/trip/TripController';
 import { TripService } from '../src/services/trip/TripService';
+import { EngineApiError } from '../src/services/engine/engineClient';
 
 // Firebase's native auth module and react-native-config cannot load under Jest (both ship ESM).
 // The trip service is mocked below anyway; these only let its module graph load.
@@ -45,6 +46,27 @@ describe('TripController', () => {
 
     expect(mockService.getActiveTrip).toHaveBeenCalled();
     expect(controller.getTrip()).toEqual(mockTrip);
+  });
+
+  it.each([true, false])('recovers a timed-out acceptance only when the active ride matches (%s)', async match => {
+    const timeout = new EngineApiError('TIMEOUT', 'Network timeout', 0);
+    const trip = { id: 'trip-1', rideId: match ? 'ride-1' : 'other-ride', engineStatus: 'DRIVER_ASSIGNED', stops: [] };
+    const service: Partial<ReturnType<typeof TripService.getInstance>> = {
+      acceptTrip: jest.fn().mockRejectedValue(timeout),
+      getActiveTrip: jest.fn().mockResolvedValue(trip),
+    };
+    jest.mocked(TripService.getInstance).mockReturnValue(service as ReturnType<typeof TripService.getInstance>);
+
+    const accepting = controller.acceptOffer('ride-1');
+    if (match) {
+      await expect(accepting).resolves.toEqual(trip);
+      expect(controller.getTrip()).toEqual(trip);
+    } else {
+      await expect(accepting).rejects.toBe(timeout);
+      expect(controller.getTrip()).toBeNull();
+    }
+    expect(service.acceptTrip).toHaveBeenCalledTimes(1);
+    expect(service.getActiveTrip).toHaveBeenCalledTimes(1);
   });
 
   // Updated in Phase 9. This test used to assert

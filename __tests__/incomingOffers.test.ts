@@ -61,6 +61,40 @@ test.each([true, false])('rechecks backend cancellation/taken offers before acti
   expect(await inbox.respond(accept)).toBeNull();
   expect(deps.accept).not.toHaveBeenCalled(); expect(deps.decline).not.toHaveBeenCalled();
 });
+test.each([true, false])('a replacement dispatch offer for the same ride requires a new Driver action (%s)', async accept => {
+  const { inbox, deps } = setup();
+  const firstOffer = { ...offer, dispatchOfferId: 'first-attempt' };
+  const nextOffer = { ...offer, dispatchOfferId: 'next-attempt', expiresAt: offer.expiresAt + 60_000 };
+  deps.fetch.mockResolvedValue([firstOffer]);
+  await inbox.refresh();
+  deps.fetch.mockResolvedValue([nextOffer]);
+  expect(await inbox.respond(accept)).toBeNull();
+  expect(deps.accept).not.toHaveBeenCalled();
+  expect(deps.decline).not.toHaveBeenCalled();
+  await inbox.refresh();
+  expect(inbox.getSnapshot().offer).toBe(nextOffer);
+});
+test('an expired card cannot accept a refreshed deadline before the UI timer runs', async () => {
+  const { inbox, deps } = setup();
+  await inbox.refresh();
+  deps.now.mockReturnValue(offer.expiresAt);
+  deps.fetch.mockResolvedValue([{ ...offer, expiresAt: offer.expiresAt + 60_000 }]);
+  expect(await inbox.respond(true)).toBeNull();
+  expect(deps.accept).not.toHaveBeenCalled();
+});
+test('a tap on the previous card cannot act after the inbox refreshes to a new attempt', async () => {
+  const { inbox, deps } = setup();
+  const previous = { ...offer, dispatchOfferId: 'first-attempt' };
+  const replacement = { ...offer, dispatchOfferId: 'new-attempt' };
+  deps.fetch.mockResolvedValue([previous]);
+  await inbox.refresh();
+  deps.fetch.mockResolvedValue([replacement]);
+  await inbox.refresh();
+  expect(await inbox.respond(true, previous)).toBeNull();
+  expect(deps.accept).not.toHaveBeenCalled();
+  expect(await inbox.respond(true, replacement)).toBe(trip);
+  expect(deps.accept).toHaveBeenCalledTimes(1);
+});
 test.each([true, false])('retains an actionable error on failed mutation %s', async accept => {
   const { inbox, deps } = setup(); await inbox.refresh();
   (accept ? deps.accept : deps.decline).mockRejectedValue(new Error('network'));

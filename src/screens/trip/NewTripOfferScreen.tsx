@@ -26,10 +26,10 @@ export function NewTripOfferScreen({ navigation, testID }: NewTripOfferScreenPro
     return () => clearInterval(timer);
   }, []);
   const respond = async (accept: boolean) => {
-    if (submitting.current) return;
+    if (submitting.current || !state.offer) return;
     submitting.current = true;
     try {
-      const trip = await incomingOffers.respond(accept);
+      const trip = await incomingOffers.respond(accept, state.offer);
       if (trip) navigation.navigate('ActiveTrip', { tripId: trip.id });
     } finally { submitting.current = false; }
   };

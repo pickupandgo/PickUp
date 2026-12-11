@@ -15,6 +15,17 @@ export interface OfferSnapshot {
   error: string | null;
 }
 
+function isLive(offer: TripOffer, now: number) {
+  return Number.isFinite(offer.expiresAt) && offer.expiresAt > now;
+}
+
+function sameDispatchAttempt(previous: TripOffer, current: TripOffer) {
+  if (previous.id !== current.id) return false;
+  const previousId = previous.dispatchOfferId ?? previous.offerId;
+  const currentId = current.dispatchOfferId ?? current.offerId;
+  return previousId || currentId ? previousId === currentId : previous.expiresAt === current.expiresAt;
+}
+
 /** One authenticated offer inbox. Push is only a refresh hint; the engine decides validity. */
 export class IncomingOffers {
   private state: OfferSnapshot = { offer: null, collapsed: false, busy: false, error: null };
@@ -57,7 +68,7 @@ export class IncomingOffers {
   }
   collapse = () => this.update({ collapsed: !this.state.collapsed });
   expire = () => {
-    if (this.state.offer && this.state.offer.expiresAt <= this.deps.now() && !this.state.busy) {
+    if (this.state.offer && !isLive(this.state.offer, this.deps.now()) && !this.state.busy) {
       this.update({ offer: null, error: null });
     }
   };
@@ -72,8 +83,9 @@ export class IncomingOffers {
         if (!this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
         const offers = await this.deps.fetch(uid);
         if (!this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
-        const offer = offers.find(candidate => Number.isFinite(candidate.expiresAt) && candidate.expiresAt > this.deps.now()) ?? null;
-        const same = offer?.id === this.state.offer?.id;
+        const offer = offers.find(candidate => isLive(candidate, this.deps.now())) ?? null;
+        const previous = this.state.offer;
+        const same = !!offer && !!previous && sameDispatchAttempt(previous, offer);
         this.update({ offer, collapsed: same && this.state.collapsed, error: same ? this.state.error : null });
       } catch {
         if (this.sameSession(uid, epoch) && this.searching && !this.state.busy) {
@@ -86,19 +98,24 @@ export class IncomingOffers {
     work.finally(() => { if (this.polling === work) this.polling = null; });
     return work;
   };
-  respond(accept: boolean): Promise<ActiveTrip | null> {
-    if (this.action) return this.action;
+  respond(accept: boolean, displayedOffer?: TripOffer): Promise<ActiveTrip | null> {
     const offer = this.state.offer, uid = this.owner, epoch = this.epoch;
     if (!offer || !uid || !this.searching || !this.sameSession(uid, epoch)) return Promise.resolve(null);
+    if (displayedOffer && !sameDispatchAttempt(displayedOffer, offer)) return Promise.resolve(null);
+    if (this.action) return this.action;
+    if (!isLive(offer, this.deps.now())) {
+      this.expire();
+      return Promise.resolve(null);
+    }
     this.update({ busy: true, error: null });
     const work = (async () => {
       try {
         // Let a pending presence write settle before the backend can mark the driver busy.
         await this.polling;
         if (!this.searching || !this.sameSession(uid, epoch)) return null;
-        const current = (await this.deps.fetch(uid)).find(candidate => candidate.id === offer.id);
+        const current = (await this.deps.fetch(uid)).find(candidate => sameDispatchAttempt(offer, candidate));
         if (!this.searching || !this.sameSession(uid, epoch)) return null;
-        if (!current || !Number.isFinite(current.expiresAt) || current.expiresAt <= this.deps.now()) {
+        if (!current || !isLive(offer, this.deps.now()) || !isLive(current, this.deps.now())) {
           this.update({ offer: null, error: null });
           return null;
         }

@@ -6,7 +6,7 @@ import { colors, typography, spacing, borderRadius, shadows } from '../../theme'
 import { tripCompletedLabels } from '../../data/mockData';
 import { useLiveTrip } from '../../hooks/useActiveTrip';
 import { TripLoadNotice } from '../../components/molecules/TripLoadNotice';
-import { JourneyRecap } from '../../components/organisms/JourneyRecap';
+import { JourneyRecap, type JourneyRecapProps } from '../../components/organisms/JourneyRecap';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { SecondaryButton } from '../../components/atoms/SecondaryButton';
 import { TripController } from '../../services/trip/TripController';
@@ -36,9 +36,9 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
 }) => {
   const tripId = route.params.tripId;
   const trip = useLiveTrip(tripId);
-  const history = useTripHistory(route.params.tripId);
-  const record = history.items.find(item => item.id === route.params.tripId);
-  const completed = trip?.engineStatus === 'COMPLETED' || record?.status === 'COMPLETED';
+  const history = useTripHistory(tripId);
+  const record = history.items.find(item => item.id === tripId);
+  const completedTrip = trip?.id === tripId && trip.engineStatus === 'COMPLETED' ? trip : null;
   const collectable = useCollectableTrips();
 
   const handleCollect = useCallback(
@@ -57,10 +57,23 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
     navigation.getParent()?.navigate('EarningsTab', { screen: 'EarningsHistory' });
   }, [navigation]);
 
-  if (!trip || trip.id !== tripId || (trip.engineStatus ? trip.engineStatus !== 'COMPLETED' : trip.status !== 'completed')) {
+  if (!completedTrip && record?.status !== 'COMPLETED') {
     return <TripLoadNotice tripId={tripId} onHome={() => navigation.popToTop()}
       message="Completion has not been confirmed for this trip. Return Home to check its current status." />;
   }
+
+  const paymentTripId = completedTrip?.paymentTripId ?? record?.paymentTripId;
+  const recapStops: JourneyRecapProps['stops'] = completedTrip?.stops ?? (record ? [
+    { id: `${tripId}-pickup`, type: 'pickup', label: 'Pickup', address: record.pickupAddress ?? 'Address unavailable', status: 'completed' },
+    ...record.stops.map(stop => ({
+      id: stop.id,
+      type: 'drop' as const,
+      label: `Drop ${stop.sequence}`,
+      address: stop.address ?? 'Address unavailable',
+      status: stop.status === 'DELIVERED' ? 'completed' as const : 'pending' as const,
+      engineStatus: stop.status,
+    })),
+  ] : []);
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
@@ -68,13 +81,13 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
         {/* Hero section */}
         <View style={styles.heroSection}>
           <View style={styles.checkIcon}>
-            <Icon name={completed ? 'verified' : 'schedule'} style={styles.checkIconText} />
+            <Icon name="verified" style={styles.checkIconText} />
           </View>
-          <Text style={styles.title}>{completed ? tripCompletedLabels.title : 'Checking trip completion'}</Text>
+          <Text style={styles.title}>{tripCompletedLabels.title}</Text>
         </View>
 
         {/* Pay-at-delivery fare still to collect (payments backend) */}
-        <CollectPaymentBanner trips={collectable.filter(value => value.tripId === trip.paymentTripId)} onPress={handleCollect} />
+        {paymentTripId ? <CollectPaymentBanner trips={collectable.filter(value => value.tripId === paymentTripId)} onPress={handleCollect} /> : null}
 
         <TripFinancialDetails earning={record?.earning ?? null} loading={history.financeLoading} />
         {history.error ? <Text style={styles.statValue}>{history.error}</Text> : null}
@@ -100,7 +113,7 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
         {/* Journey Recap */}
         <View style={styles.recapSection}>
           <Text style={styles.recapTitle}>{tripCompletedLabels.journeyRecapTitle}</Text>
-          {trip ? <JourneyRecap stops={trip.stops} /> : <Text style={styles.statValue}>Loading trip route…</Text>}
+          <JourneyRecap stops={recapStops} />
           {record ? <>
             <Text style={styles.recapTitle}>{historicalVehicle(record).title}</Text>
             <Text style={styles.statValue}>{historicalVehicle(record).detailsNote}</Text>

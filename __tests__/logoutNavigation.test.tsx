@@ -23,6 +23,8 @@ jest.mock('@react-navigation/native-stack', () => {
 });
 let view: Renderer.ReactTestRenderer;
 const routes = () => view.root.findAll(node => typeof node.props.name === 'string').map(node => node.props.name);
+const partnerRoutes = ['Main', 'Support', 'Privacy', 'LegalInformation', 'DataPermissions',
+  'HelpSupport', 'TripChat', 'NotificationSettings', 'Notifications'];
 const mount = async () => { await act(() => { view = Renderer.create(<RootNavigator />); }); };
 const authenticate = async () => { mockUser = { uid: 'partner' }; await act(async () => { await mockObserve(mockUser); }); };
 beforeEach(() => { jest.clearAllMocks(); mockUser = null; mockBootstrap.mockResolvedValue({ approvalStatus: 'APPROVED' }); mockOnboarding.mockResolvedValue({ eligible: true }); });
@@ -33,13 +35,13 @@ test('signed-out startup registers only login/sign-up, without partner routes', 
   expect(routes()).toEqual(['Auth']); expect(mockBootstrap).not.toHaveBeenCalled();
 });
 test('logout replaces the complete partner stack with Auth, removing back access to Main/Notifications', async () => {
-  await mount(); await authenticate(); expect(routes()).toEqual(['Main', 'Notifications']);
+  await mount(); await authenticate(); expect(routes()).toEqual(partnerRoutes);
   mockUser = null; await act(async () => { await mockObserve(null); });
   expect(routes()).toEqual(['Auth']);
 });
 test('signing in again restores the authorized partner stack', async () => {
   await mount(); await act(async () => { await mockObserve(null); });
-  await authenticate(); expect(routes()).toEqual(['Main', 'Notifications']);
+  await authenticate(); expect(routes()).toEqual(partnerRoutes);
 });
 test('bootstrap finishing after logout cannot restore the old account', async () => {
   let resolve: (value: unknown) => void = () => {};

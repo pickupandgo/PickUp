@@ -93,6 +93,7 @@ test('new offer does not navigate; only explicit confirmed Accept opens ActiveTr
     await Promise.resolve();
   });
   expect(mockRespond).toHaveBeenCalledTimes(1);
+  expect(mockRespond).toHaveBeenCalledWith(true, offer);
   expect(mockNavigate.mock.calls).toEqual([['Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: 'trip' } } }]]);
 });
 test('decline/refused or unknown acceptance never navigates', async () => {

@@ -51,10 +51,13 @@ afterEach(() => {
 });
 test('Settings has unique working destinations and the actual selected language', async () => {
   const navigation = nav();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(floatingPanel, 'isAvailable').mockReturnValue(false);
   const view = await mount(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
-  expect(rows).toHaveLength(4);
+  expect(rows.map(row => row.props.label)).toEqual([
+    'Language', 'Notification settings', 'Privacy & permissions', 'Delete account', 'Help & support',
+  ]);
   expect(rows[0].props.value).toBe('Hindi');
   await act(async () => {
     for (const row of rows) row.props.onPress();
@@ -65,6 +68,8 @@ test('Settings has unique working destinations and the actual selected language'
     ['Privacy'],
     ['Support'],
   ]);
+  expect(alert).toHaveBeenCalledWith('Delete account', expect.stringContaining('Partner'),
+    expect.arrayContaining([expect.objectContaining({ text: 'Continue by email' })]));
   expect(text(view)).not.toContain('Subscriptions');
   expect(text(view)).not.toContain('Logout');
   await act(async () => view.unmount());

@@ -8,47 +8,85 @@ import { TripHistoryScreen } from '../src/screens/trips/TripHistoryScreen';
 import { HistoricalTripDetailScreen } from '../src/screens/trips/HistoricalTripDetailScreen';
 import { TripHistoryCard } from '../src/components/trips/TripHistoryCard';
 import { useTripHistory } from '../src/hooks/useTripHistory';
+import { useEngineTripHistory } from '../src/hooks/useEngineTripHistory';
+import type { HistoricalTrip } from '../src/types/trip';
+import { I18nProvider } from '../src/i18n';
 import { historyTrip, earning, uuid } from '../__fixtures__/tripHistory';
 jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(jest.requireActual('react-native')), Pressable: { value: 'Pressable' } }));
 jest.mock('../src/hooks/useTripHistory');
+jest.mock('../src/hooks/useEngineTripHistory');
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
-jest.mock('../src/i18n', () => ({ useI18n: () => ({ t: (key: string) => ({ 'tripHistory.title': 'Trip History', 'tripHistory.all': 'All Trips', 'tripHistory.completed': 'Completed', 'tripHistory.cancelled': 'Cancelled' }[key] ?? key) }) }));
 const refresh = jest.fn(async () => {});
+const loadMore = jest.fn(async () => {});
 const navigate = jest.fn(); const goBack = jest.fn();
 const base = { uid: 'partner-test-uid', items: [historyTrip(), historyTrip({ id: uuid(99), status: 'CANCELLED', cancellationReason: 'Customer cancellation from server', completedAt: null, cancelledAt: '2026-11-03T00:00:00Z' })],
   counts: { all: 2, completed: 1, cancelled: 1 }, truncated: false, ready: true, loading: false, refreshing: false, financeLoading: false, error: null, financeError: null, refresh };
+const completedTrip: HistoricalTrip = {
+  id: uuid(1), date: '02/11/2026', time: '10:00', status: 'completed',
+  stops: [], loadType: 'other', goodsType: 'Not available', totalWeight: '250 kg',
+  vehicleType: 'MINI_TRUCK', vehicleRegistration: 'Registration unavailable', earnings: null,
+};
+const cancelledTrip: HistoricalTrip = { ...completedTrip, id: uuid(99), status: 'cancelled' };
+const engineHistory = {
+  trips: [completedTrip, cancelledTrip], nextCursor: null, isLoading: false, error: null,
+  fetchHistory: refresh, loadMore,
+};
 let view: Renderer.ReactTestRenderer;
-const render = async () => { await act(() => { view = Renderer.create(<TripHistoryScreen navigation={{ navigate } as never} />); }); };
+const historyScreen = () => <I18nProvider><TripHistoryScreen navigation={{ navigate } as never} /></I18nProvider>;
+const render = async () => { await act(() => { view = Renderer.create(historyScreen()); }); };
 const text = () => view.root.findAllByType(Text).map(node => node.props.children).flat(Infinity).join(' ').replace(/\s+/g, ' ');
 const press = (label: string) => view.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
-beforeEach(() => { jest.mocked(useTripHistory).mockReturnValue(base); jest.clearAllMocks(); });
+const pressTab = (title: string) => view.root.findAllByType(Pressable).find(node =>
+  node.props.accessibilityRole === 'tab' && node.findByType(Text).props.children === title,
+)!.props.onPress();
+const list = () => view.root.findByType(FlatList).props;
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(useTripHistory).mockReturnValue(base);
+  jest.mocked(useEngineTripHistory).mockReturnValue(engineHistory);
+});
 afterEach(async () => { if (view) await act(() => view.unmount()); });
 test('All, Completed and Cancelled filter actual statuses and preserve selection after refresh', async () => {
-  await render(); expect(view.root.findByType(FlatList).props.data).toHaveLength(2); expect(text()).toContain('All Trips');
-  await act(() => press('Completed')); expect(view.root.findByType(FlatList).props.data.map((item: { status: string }) => item.status)).toEqual(['COMPLETED']);
-  await act(async () => view.root.findByType(FlatList).props.refreshControl.props.onRefresh()); expect(refresh).toHaveBeenCalled();
-  expect(view.root.findByType(FlatList).props.data).toHaveLength(1);
-  await act(() => press('Cancelled')); expect(view.root.findByType(FlatList).props.data[0].cancellationReason).toBe('Customer cancellation from server');
+  await render();
+  expect(list().data).toHaveLength(2);
+  expect(text()).toContain('All Trips');
+  await act(() => pressTab('Completed'));
+  expect(list().data).toMatchObject([{ trip: completedTrip }]);
+  await act(async () => list().onRefresh());
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(list().data).toMatchObject([{ trip: completedTrip }]);
+  await act(() => pressTab('Cancelled'));
+  expect(list().data).toMatchObject([{ trip: cancelledTrip }]);
 });
 test('card opens dedicated detail with the real engine UUID, not the booking label', async () => {
   await render();
-  const card = view.root.findByType(FlatList).props.renderItem({ item: base.items[0] });
+  const card = list().renderItem({ item: list().data[0] });
   await act(() => view.update(card));
-  await act(() => press('View trip details'));
+  await act(() => press(`Open trip ${completedTrip.id}`));
   expect(navigate).toHaveBeenCalledWith('HistoricalTripDetail', { tripId: uuid(1) });
 });
 test('empty state appears for a genuine successful zero result, not during loading or errors', async () => {
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], ready: false, loading: true, counts: null }); await render();
-  expect(view.root.findAllByType(TripLoadingSkeleton)).toHaveLength(1); expect(text()).not.toContain('No trips found');
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], ready: false, loading: false, counts: null, error: 'Sign in again' });
-  await act(() => view.update(<TripHistoryScreen navigation={{ navigate } as never} />));
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...engineHistory, trips: [], isLoading: true });
+  await render();
+  expect(text()).toContain('Loading trips'); expect(text()).not.toContain('No trips found');
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...engineHistory, trips: [], error: 'Sign in again' });
+  await act(() => view.update(historyScreen()));
   expect(text()).toContain('Sign in again'); expect(text()).not.toContain('No trips found');
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [], counts: { all: 0, completed: 0, cancelled: 0 } });
-  await act(() => view.update(<TripHistoryScreen navigation={{ navigate } as never} />)); expect(text()).toContain('No trips found');
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...engineHistory, trips: [] });
+  await act(() => view.update(historyScreen()));
+  expect(text()).toContain('No trips found');
 });
-test('a filtered empty capped window never claims that no older matching trips exist', async () => {
-  jest.mocked(useTripHistory).mockReturnValue({ ...base, items: [base.items[1]], counts: null, truncated: true }); await render();
-  await act(() => press('Completed')); expect(text()).toContain('Limited trip history'); expect(text()).not.toContain('No trips found');
+test('a filtered empty page still lets the Driver find older matching trips', async () => {
+  jest.mocked(useEngineTripHistory).mockReturnValue({ ...engineHistory, trips: [cancelledTrip], nextCursor: uuid(100) });
+  await render();
+  await act(() => pressTab('Completed'));
+  expect(text()).toContain('No matches in loaded trips');
+  expect(text()).not.toContain('No trips found');
+  await act(async () => list().ListFooterComponent.props.onPress());
+  expect(loadMore).toHaveBeenCalledTimes(1);
+  jest.mocked(useEngineTripHistory).mockReturnValue(engineHistory);
+  await act(() => view.update(historyScreen()));
+  expect(list().data).toMatchObject([{ trip: completedTrip }]);
 });
 test('compact rows show short pickup/destination, missing historical vehicle, stop summary and real net', async () => {
   await act(() => { view = Renderer.create(<TripHistoryCard trip={{ ...historyTrip(), earning: earning() }} onPress={navigate} />); });

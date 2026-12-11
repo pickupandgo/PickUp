@@ -42,7 +42,7 @@ function renderedBarStyle(bottom: number) {
   const bar = view.root.findByType(BottomTabBar);
   const rendered = bar.findAllByType(Animated.View).find(node => {
     const style = StyleSheet.flatten(node.props.style);
-    return style?.height === 56 + bottom && style?.borderTopColor === colors.outlineVariant;
+    return style?.height === 56 + bottom && style?.borderTopColor === colors.homeBorder;
   });
   expect(rendered).toBeDefined();
   return StyleSheet.flatten(rendered!.props.style);

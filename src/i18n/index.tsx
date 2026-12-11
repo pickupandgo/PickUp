@@ -88,6 +88,10 @@ const en: Dict = {
   'tripHistory.cancelledByUser': 'Cancelled by user',
   'tripHistory.emptyTitle': 'No trips found.',
   'tripHistory.emptySubtitle': 'Your completed journeys will appear here.',
+  'tripHistory.loadedEmptyTitle': 'No matches in loaded trips',
+  'tripHistory.loadedEmptySubtitle': 'Load more trips to check older results.',
+  'tripHistory.searchEmptyTitle': 'No matching trips',
+  'tripHistory.searchEmptySubtitle': 'Try a different search.',
 
   // Earnings
   'earnings.title': 'Earnings',
@@ -428,6 +432,10 @@ const hi: Dict = {
   'tripHistory.cancelledByUser': 'उपयोगकर्ता द्वारा रद्द',
   'tripHistory.emptyTitle': 'कोई ट्रिप नहीं मिली।',
   'tripHistory.emptySubtitle': 'आपकी पूरी हुई यात्राएँ यहाँ दिखेंगी।',
+  'tripHistory.loadedEmptyTitle': 'लोड की गई ट्रिप में कोई नतीजा नहीं मिला',
+  'tripHistory.loadedEmptySubtitle': 'पुराने नतीजे देखने के लिए और ट्रिप लोड करें।',
+  'tripHistory.searchEmptyTitle': 'खोज से मेल खाने वाली कोई ट्रिप नहीं मिली',
+  'tripHistory.searchEmptySubtitle': 'दूसरे शब्दों से खोजें।',
 
   // Earnings
   'earnings.title': 'कमाई',

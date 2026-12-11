@@ -319,7 +319,8 @@ describe('translations for the collection and earnings screens', () => {
 
   it('finds the keys the screens use', () => {
     expect(used.size).toBeGreaterThan(50);
-    expect(used.has('collect.confirmCashMsg')).toBe(true);
+    expect(used.has('collect.confirmCashTitle')).toBe(true);
+    expect(used.has('collect.confirmCash')).toBe(true);
     expect(used.has('earnings.awaitingSettlement')).toBe(true);
     for (const view of Object.values(PAYOUT_STATUS_VIEW)) {
       expect(used.has(view.labelKey)).toBe(true);

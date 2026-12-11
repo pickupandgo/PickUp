@@ -43,6 +43,11 @@ export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { trips: allTrips, isLoading, error, fetchHistory, nextCursor, loadMore } = useTripHistory();
+  const emptyCopy = nextCursor
+    ? { title: t('tripHistory.loadedEmptyTitle'), subtitle: t('tripHistory.loadedEmptySubtitle') }
+    : query.trim()
+      ? { title: t('tripHistory.searchEmptyTitle'), subtitle: t('tripHistory.searchEmptySubtitle') }
+      : { title: t('tripHistory.emptyTitle'), subtitle: t('tripHistory.emptySubtitle') };
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const groups = new Map<string, HistoricalTrip[]>();
@@ -154,8 +159,8 @@ export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation
       ListEmptyComponent={isLoading ? <View style={styles.empty}><ActivityIndicator color={colors.homeGreen} /><Text style={styles.emptySubtitle}>Loading trips...</Text></View> : error ? undefined :
         <View style={styles.empty}>
           <Icon name="history" size={32} color={colors.onSurfaceMuted} />
-          <Text style={styles.emptyTitle}>{query.trim() ? 'No matching trips' : t('tripHistory.emptyTitle')}</Text>
-          <Text style={styles.emptySubtitle}>{query.trim() ? 'Search applies to loaded trips. Load more or change your search.' : t('tripHistory.emptySubtitle')}</Text>
+          <Text style={styles.emptyTitle}>{emptyCopy.title}</Text>
+          <Text style={styles.emptySubtitle}>{emptyCopy.subtitle}</Text>
         </View>}
     />
   </SafeAreaView>;

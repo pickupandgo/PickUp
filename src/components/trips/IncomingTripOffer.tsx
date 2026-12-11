@@ -31,11 +31,12 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
     const check = async () => {
       if (AppState.currentState !== 'active' || !incomingOffers.getSnapshot().offer) return;
       const action = await floatingPanel.takeAction();
-      if (!action || action.offerId !== incomingOffers.getSnapshot().offer?.id) return;
+      const offer = incomingOffers.getSnapshot().offer;
+      if (!action || !offer || action.offerId !== (offer.dispatchOfferId ?? offer.offerId ?? offer.id)) return;
       if (responding.current) return;
       responding.current = true;
       try {
-        const trip = await incomingOffers.respond(action.action === 'accept');
+        const trip = await incomingOffers.respond(action.action === 'accept', offer);
         if (trip) navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
       } finally { responding.current = false; }
     };
@@ -50,11 +51,12 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
     return () => clearInterval(timer);
   }, [state.offer, onHeight]);
   if (!state.offer) return null;
+  const displayedOffer = state.offer;
   const respond = async (accept: boolean) => {
     if (responding.current) return;
     responding.current = true;
     try {
-      const trip = await incomingOffers.respond(accept);
+      const trip = await incomingOffers.respond(accept, displayedOffer);
       if (trip) navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'ActiveTrip', params: { tripId: trip.id } } });
     } finally { responding.current = false; }
   };
