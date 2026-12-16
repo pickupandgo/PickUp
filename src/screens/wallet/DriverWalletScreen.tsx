@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,413 +8,303 @@ import {
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
-import Icon from '../../components/atoms/Icon';
+import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CommonActions } from '@react-navigation/native';
-import { colors, typography, spacing, borderRadius } from '../../theme';
+import Icon from '../../components/atoms/Icon';
+import { HomeBrandMark } from '../../components/molecules/HomeArtwork';
 import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
-import { PartnerAppHeader } from '../../components/molecules/PartnerAppHeader';
 import { useWallet } from '../../hooks/useWallet';
-import { useEarnings } from '../../hooks/useEarnings';
 import { useI18n } from '../../i18n';
-import { formatRupees as formatMoney } from '../../services/payments/money';
+import { formatRupees } from '../../services/payments/money';
 import { TRANSACTION_ICON } from './transactionIcons';
-import type { Transaction } from '../../types/wallet';
 import type { WalletScreenProps } from '../../types/navigation';
+import type { Transaction } from '../../types/wallet';
+import { Art, s, red, pink } from './WalletReceipt';
+import { ledger, fee, money, recharge, signed } from './WalletLedger';
+import { green, ink, muted, mint } from '../earnings/PayoutArt';
 
 export interface DriverWalletScreenProps {
   readonly navigation: WalletScreenProps<'DriverWallet'>['navigation'];
   readonly testID?: string;
 }
-
-export const DriverWalletScreen: React.FC<DriverWalletScreenProps> = ({ navigation, testID }) => {
-  const { balance, transactions, isLoading, isRefreshing, error, mode, refresh } = useWallet();
-  const { summary } = useEarnings();
+export const DriverWalletScreen: React.FC<DriverWalletScreenProps> = ({
+  navigation,
+  testID,
+}) => {
+  const {
+    balance,
+    transactions,
+    isLoading,
+    isRefreshing,
+    isLoadingMore,
+    hasMore,
+    error,
+    mode,
+    refresh,
+    loadMore,
+  } = useWallet();
   const { t } = useI18n();
-
-  const currency = balance?.currency ?? '₹';
-  const isBlocked = balance?.status === 'BLOCKED';
-
-  const handleRefresh = useCallback(() => {
-    refresh().catch(() => undefined);
-  }, [refresh]);
-  const handleRecharge = useCallback(() => navigation.navigate('Recharge'), [navigation]);
-  const handleViewHistory = useCallback(() => navigation.navigate('TransactionHistory'), [navigation]);
-  const handleMenu = useCallback(() => {
-    navigation.dispatch(CommonActions.navigate('AccountTab'));
-  }, [navigation]);
-  const handleNotifications = useCallback(() => {
-    navigation.navigate('Notifications');
-  }, [navigation]);
-
-  const recent = transactions.slice(0, 3);
-
-  const renderTransaction = (txn: Transaction, isLast: boolean) => {
-    const isCredit = txn.type === 'credit';
-    const sign = isCredit ? '+' : '-';
-    return (
-      <View key={txn.id} style={[styles.txnRow, !isLast && styles.txnRowBorder]}>
-        <View style={styles.txnLeft}>
-          <View style={styles.txnIcon}>
-            <Icon name={TRANSACTION_ICON[txn.category] ?? 'receipt_long'} size={20} color={colors.onSurfaceVariant} />
-          </View>
-          <View>
-            <Text style={styles.txnTitle}>{txn.title}</Text>
-            <Text style={styles.txnDate}>
-              {txn.date}
-              {txn.time ? `, ${txn.time}` : ''}
-            </Text>
-          </View>
-        </View>
-        <Text style={[styles.txnAmount, isCredit ? styles.txnCredit : styles.txnDebit]}>
-          {sign}
-          {formatMoney(txn.amount, currency)}
-        </Text>
-      </View>
-    );
-  };
-
+  const focused = useIsFocused();
+  const now = Date.now();
+  const today = ledger(transactions, 'Today', now, hasMore);
+  const recent = transactions.slice(0, 4);
+  const yesterday = ledger(recent, 'Yesterday', now, false).filtered;
+  const blocked = balance?.status === 'BLOCKED';
+  const disabled = blocked || mode !== 'backend' || !balance;
+  const ready = !!balance && !today.incomplete && !error;
+  // Fetch only until today's last entry is known. Never show a partial sum.
+  useEffect(() => {
+    if (
+      focused &&
+      today.incomplete &&
+      !isLoading &&
+      !isLoadingMore &&
+      !error &&
+      transactions.length
+    ) {
+      loadMore().catch(() => undefined);
+    }
+  }, [
+    focused,
+    today.incomplete,
+    isLoading,
+    isLoadingMore,
+    error,
+    transactions.length,
+    loadMore,
+  ]);
+  function group(row: Transaction) {
+    return today.filtered.includes(row)
+      ? t('earnings.today')
+      : yesterday.includes(row)
+      ? t('wallet.yesterday')
+      : row.date;
+  }
   return (
-    <SafeAreaView style={styles.safeArea} testID={testID} edges={['top']}>
-      {/* Top app bar */}
-      <PartnerAppHeader onMenu={handleMenu} onNotifications={handleNotifications} />
-
+    <SafeAreaView
+      style={s.page}
+      testID={testID}
+      edges={['top', 'left', 'right']}
+    >
+      <View style={s.head}>
+        <HomeBrandMark />
+        <View style={w.bar} />
+        <Text style={s.heading}>{t('wallet.title')}</Text>
+        <Pressable
+          style={s.hit}
+          accessibilityRole="button"
+          accessibilityLabel={t('wallet.help')}
+          onPress={() => navigation.navigate('Support')}
+        >
+          <Icon name="help_outline" size={22} color={ink} />
+        </Pressable>
+      </View>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={s.content}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            colors={[colors.primary]}
-            tintColor={colors.primary}
+            onRefresh={() => refresh()}
+            colors={[green]}
           />
         }
       >
-        <Text style={styles.pageTitle}>{t('wallet.title')}</Text>
-
-        {mode === 'mock' ? <Text style={styles.sampleNote}>{t('wallet.sampleData')}</Text> : null}
-        {error ? (
-          <InlineErrorBanner message={error} onRetry={handleRefresh} retryLabel={t('wallet.retry')} />
+        {mode === 'mock' ? (
+          <Text style={s.small}>{t('wallet.sampleData')}</Text>
         ) : null}
-
-        {/* Balance */}
-        <View style={styles.card}>
-          <Text style={styles.balanceLabel}>{t('wallet.availableBalance')}</Text>
-          {balance ? (
-            <Text style={styles.balanceValue}>{formatMoney(balance.balance, currency)}</Text>
-          ) : isLoading ? (
-            <ActivityIndicator
-              style={styles.balanceLoading}
-              color={colors.primary}
-              accessibilityLabel={t('wallet.availableBalance')}
-            />
-          ) : (
-            <Text style={styles.balanceValue}>—</Text>
-          )}
+        {error ? (
+          <InlineErrorBanner
+            message={error}
+            onRetry={() => refresh()}
+            retryLabel={t('wallet.retry')}
+          />
+        ) : null}
+        <View style={w.card}>
+          <View style={s.flex}>
+            <View style={s.grow}>
+              <Text style={s.small}>{t('wallet.availableBalance')}</Text>
+              {!balance && isLoading ? (
+                <ActivityIndicator color={green} />
+              ) : (
+                <Text adjustsFontSizeToFit numberOfLines={1} style={s.amount}>
+                  {balance
+                    ? formatRupees(balance.balance, balance.currency)
+                    : '—'}
+                </Text>
+              )}
+            </View>
+            <Art kind="balance" />
+          </View>
           {balance?.minimumBalance != null ? (
-            <Text style={styles.balanceMin}>
-              {t('wallet.minRequired', { amount: formatMoney(balance.minimumBalance, currency) })}
+            <Text style={s.small}>
+              {t('wallet.minRequired', {
+                amount: formatRupees(balance.minimumBalance),
+              })}
             </Text>
           ) : null}
-          {isBlocked ? <Text style={styles.blockedText}>{t('wallet.blocked')}</Text> : null}
+          {blocked ? (
+            <Text style={w.warning}>{t('wallet.blocked')}</Text>
+          ) : null}
           <Pressable
-            style={[styles.rechargeBtn, isBlocked && styles.rechargeBtnDisabled]}
-            onPress={handleRecharge}
-            disabled={isBlocked}
+            disabled={disabled}
             accessibilityRole="button"
-            accessibilityState={{ disabled: isBlocked }}
+            accessibilityState={{ disabled }}
+            onPress={() => navigation.navigate('Recharge')}
+            style={[s.action, w.recharge, disabled && w.dim]}
           >
-            <Text style={styles.rechargeBtnText}>{t('wallet.rechargeWallet')}</Text>
+            <Icon name="add_circle_outline" size={21} color="white" />
+            <Text style={s.white}>{t('wallet.rechargeWallet')}</Text>
           </Pressable>
         </View>
-
-        {/* Today's Earnings */}
-        <View style={styles.earningsCard}>
-          <View style={styles.earningsHeader}>
-            <Text style={styles.earningsHeaderText}>{t('wallet.todaysEarnings')}</Text>
-          </View>
-          <View style={styles.earningsBody}>
-            <View>
-              <Text style={styles.earningsTotal}>
-                {formatMoney(summary?.netEarnings ?? summary?.totalEarnings ?? 0, currency)}
-              </Text>
-              <Text style={styles.earningsTrips}>{t('wallet.tripsCount', { count: summary?.totalTrips ?? 0 })}</Text>
-            </View>
-            <View style={styles.earningsBreakdown}>
-              <View style={styles.breakdownRow}>
-                <View style={[styles.dot, styles.dotMuted]} />
-                <Text style={styles.breakdownText}>
-                  {t('wallet.gross')}: {formatMoney(summary?.grossEarnings ?? 0, currency)}
-                </Text>
+        <View style={w.stats}>
+          {(['credit', 'debit'] as const).map(k => {
+            const credit = k === 'credit';
+            return (
+              <View key={k} style={[w.stat, !credit && w.split]}>
+                <Icon
+                  name={credit ? 'south_west' : 'north_east'}
+                  size={20}
+                  color={credit ? green : red}
+                />
+                <View style={s.grow}>
+                  <Text style={s.small}>
+                    {credit ? t('wallet.added') : t('wallet.debited')}
+                  </Text>
+                  <Text style={w.sum}>
+                    {ready ? money(today.totals[k]) : '—'}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.breakdownRow}>
-                <View style={[styles.dot, styles.dotPrimary]} />
-                <Text style={styles.breakdownText}>
-                  {t('wallet.net')}: {formatMoney(summary?.netEarnings ?? 0, currency)}
-                </Text>
-              </View>
-            </View>
-          </View>
+            );
+          })}
         </View>
-
-        {/* Recent Transactions */}
-        <View style={styles.txnSection}>
-          <Text style={styles.sectionTitle}>{t('wallet.recent')}</Text>
-          {recent.length > 0 ? (
-            <View style={styles.txnCard}>
-              {recent.map((txn, i) => renderTransaction(txn, i === recent.length - 1))}
-            </View>
-          ) : (
-            <View style={styles.emptyCard}>
-              <Icon name="receipt_long" size={32} color={colors.outline} />
-              <Text style={styles.emptyText}>{t('wallet.noTxns')}</Text>
-            </View>
-          )}
-          <Pressable style={styles.viewAllBtn} onPress={handleViewHistory} accessibilityRole="button">
-            <Text style={styles.viewAllText}>{t('wallet.viewAll')}</Text>
+        <View style={w.section}>
+          <Text style={s.heading}>{t('wallet.recent')}</Text>
+          <Pressable
+            style={w.all}
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('TransactionHistory')}
+          >
+            <Text style={w.link}>{t('wallet.viewAll')}</Text>
+            <Icon name="chevron_right" color={green} size={18} />
           </Pressable>
+        </View>
+        {!recent.length && !isLoading && !error ? (
+          <Text style={w.empty}>{t('wallet.noTxns')}</Text>
+        ) : null}
+        {recent.map((row, i) => {
+          const credit = row.type === 'credit',
+            color = credit ? green : red;
+          const title = fee(row)
+            ? t('wallet.commission')
+            : recharge(row)
+            ? t('wallet.credit')
+            : row.title;
+          const hint = fee(row)
+            ? t('wallet.cashTrip') + (row.tripId ? ' #' + row.tripId : '')
+            : recharge(row)
+            ? row.paymentMethod
+            : undefined;
+          return (
+            <React.Fragment key={row.id}>
+              {i === 0 || group(row) !== group(recent[i - 1]) ? (
+                <Text style={[w.day, i > 0 && w.space]}>{group(row)}</Text>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  navigation.navigate('WalletReceipt', { transaction: row })
+                }
+                style={w.row}
+              >
+                <View
+                  style={[w.tile, { backgroundColor: credit ? mint : pink }]}
+                >
+                  <Icon
+                    name={TRANSACTION_ICON[row.category] ?? 'receipt_long'}
+                    color={color}
+                    size={22}
+                  />
+                  {recharge(row) ? (
+                    <View style={w.plus}>
+                      <Icon name="add_circle" size={14} color={green} />
+                    </View>
+                  ) : null}
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.title}>{title}</Text>
+                  <Text style={w.detail} numberOfLines={2}>
+                    {[hint, row.time].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+                <Text style={[w.amount, { color }]}>{signed(row)}</Text>
+                <Icon name="chevron_right" color={ink} size={18} />
+              </Pressable>
+            </React.Fragment>
+          );
+        })}
+        <View style={w.note}>
+          <Icon name="info_outline" size={17} color={muted} />
+          <Text style={[w.text, s.grow]}>{t('wallet.note')}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 };
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
+const border = '#DFE5ED';
+const w = StyleSheet.create({
+  bar: { width: 1, height: 22, backgroundColor: border, marginHorizontal: 12 },
+  card: { padding: 13, borderRadius: 16, backgroundColor: mint },
+  recharge: { marginTop: 9, minHeight: 43 },
+  dim: { opacity: 0.5 },
+  warning: { fontSize: 13, color: red },
+  stats: {
+    flexDirection: 'row',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderColor: border,
   },
-  header: {
+  stat: { flexDirection: 'row', gap: 9, paddingLeft: 7, flex: 1 },
+  split: { borderLeftWidth: 1, borderColor: border, paddingLeft: 19 },
+  sum: { fontSize: 17, fontWeight: '700', marginTop: 3, color: ink },
+  section: { flexDirection: 'row', alignItems: 'center', marginTop: 5, gap: 5 },
+  all: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  link: { fontSize: 14, fontWeight: '600', color: green },
+  day: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: muted,
+    marginTop: 3,
+    marginBottom: 4,
+  },
+  space: { marginTop: 14 },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 56,
-    paddingHorizontal: spacing.containerPadding,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.outlineVariant,
-    backgroundColor: colors.surface,
+    gap: 9,
+    minHeight: 57,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: border,
   },
-  headerBtn: {
-    padding: 4,
-  },
-  headerTitle: {
-    ...typography.headlineSm,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.containerPadding,
-    paddingBottom: spacing.xxl,
-    gap: spacing.gutter,
-  },
-  pageTitle: {
-    ...typography.headlineMd,
-    color: colors.primary,
-    paddingTop: spacing.containerPadding,
-    paddingBottom: spacing.xs,
-  },
-  // Balance card
-  card: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.xl,
-    padding: spacing.containerPadding,
-    gap: spacing.containerPadding,
-  },
-  balanceLabel: {
-    ...typography.labelSm,
-    color: colors.onSurfaceVariant,
-  },
-  balanceValue: {
-    fontFamily: typography.headlineMd.fontFamily,
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '700',
-    color: colors.primary,
-    marginTop: 2,
-  },
-  balanceMin: {
-    ...typography.labelSm,
-    color: colors.outline,
-    marginTop: -spacing.xs,
-  },
-  balanceLoading: {
-    alignSelf: 'flex-start',
+  tile: {
+    width: 38,
     height: 38,
-    marginTop: 2,
-  },
-  blockedText: {
-    ...typography.labelSm,
-    color: colors.error,
-    marginTop: -spacing.xs,
-  },
-  sampleNote: {
-    ...typography.labelSm,
-    color: colors.outline,
-  },
-  rechargeBtn: {
-    height: 44,
-    backgroundColor: colors.primary,
-    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 10,
   },
-  rechargeBtnDisabled: {
-    backgroundColor: colors.outlineVariant,
+  plus: {
+    position: 'absolute',
+    bottom: 5,
+    right: 3,
+    borderRadius: 8,
+    backgroundColor: 'white',
   },
-  rechargeBtnText: {
-    ...typography.labelSm,
-    color: colors.onPrimary,
-    letterSpacing: 0.5,
-  },
-  // Earnings card
-  earningsCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.xl,
-    overflow: 'hidden',
-    marginTop: spacing.sm,
-  },
-  earningsHeader: {
-    paddingHorizontal: spacing.containerPadding,
-    paddingVertical: spacing.gutter,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  earningsHeaderText: {
-    ...typography.headlineSm,
-    color: colors.primary,
-  },
-  earningsBody: {
-    padding: spacing.containerPadding,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  earningsTotal: {
-    ...typography.headlineMd,
-    color: colors.primary,
-  },
-  earningsTrips: {
-    ...typography.labelSm,
-    color: colors.onSurfaceVariant,
-  },
-  earningsBreakdown: {
-    gap: 4,
-    alignItems: 'flex-end',
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  dotMuted: {
-    backgroundColor: colors.outlineVariant,
-  },
-  dotPrimary: {
-    backgroundColor: colors.primary,
-  },
-  breakdownText: {
-    ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
-  },
-  // Transactions
-  txnSection: {
-    marginTop: spacing.lg,
-    gap: spacing.xs,
-  },
-  sectionTitle: {
-    ...typography.headlineSm,
-    color: colors.primary,
-    paddingHorizontal: spacing.unit,
-  },
-  txnCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.xl,
-    overflow: 'hidden',
-  },
-  txnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.containerPadding,
-    paddingVertical: spacing.gutter,
-  },
-  txnRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.outlineVariant,
-  },
-  txnLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flexShrink: 1,
-  },
-  txnIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  txnTitle: {
-    ...typography.bodyMd,
-    fontWeight: '500',
-    color: colors.primary,
-  },
-  txnDate: {
-    ...typography.labelSm,
-    color: colors.outline,
-  },
-  txnAmount: {
-    ...typography.dataMono,
-  },
-  txnCredit: {
-    color: colors.primary,
-  },
-  txnDebit: {
-    color: colors.onSurfaceVariant,
-  },
-  emptyCard: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl,
-    gap: spacing.xs,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.xl,
-  },
-  emptyText: {
-    ...typography.bodyMd,
-    color: colors.outline,
-  },
-  viewAllBtn: {
-    height: 44,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.gutter,
-  },
-  viewAllText: {
-    ...typography.labelSm,
-    color: colors.primary,
-    letterSpacing: 0.5,
-  },
+  amount: { fontSize: 15, fontWeight: '700', maxWidth: '36%' },
+  detail: { fontSize: 12, color: muted, marginTop: 3 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 18 },
+  text: { fontSize: 12, lineHeight: 17, color: muted },
+  empty: { color: muted, textAlign: 'center', paddingVertical: 28 },
 });
-
 export default DriverWalletScreen;

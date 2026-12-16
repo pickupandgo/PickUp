@@ -61,6 +61,8 @@ export const RechargeProcessingScreen: React.FC<
   const { amountPaise, idempotencyKey } = route.params;
   const [phase, setPhase] = useState<TopUpPhase>('CREATING_ORDER');
   const [result, setResult] = useState<ResultParams | null>(null);
+  const startedAt = useRef(Date.now());
+  const provider = useRef<{ orderId?: string; providerPaymentId?: string }>({});
   const paymentIdRef = useRef<string | undefined>(undefined);
   const stopRunRef = useRef<() => void>(() => undefined);
 
@@ -88,13 +90,18 @@ export const RechargeProcessingScreen: React.FC<
 
     runTopUp(amountPaise, idempotencyKey, {
       api,
-      openCheckout: checkout =>
-        openRazorpayCheckout(checkout, {
+      openCheckout: async checkout => {
+        provider.current.orderId = checkout.orderId;
+        const response = await openRazorpayCheckout(checkout, {
           name: CHECKOUT_NAME,
           description: 'Wallet recharge',
           contact: getSignedInPhoneNumber(),
-          themeColor: colors.primary,
-        }),
+          themeColor: '#007E4B',
+        });
+        if (response.razorpay_order_id === checkout.orderId)
+          provider.current.providerPaymentId = response.razorpay_payment_id;
+        return response;
+      },
       onPhase: (next, paymentId) => {
         if (!active) {
           return;
@@ -140,7 +147,11 @@ export const RechargeProcessingScreen: React.FC<
 
   useEffect(() => {
     if (result) {
-      navigation.replace('RechargeResult', result);
+      navigation.replace('RechargeResult', {
+        ...result,
+        ...provider.current,
+        startedAt: startedAt.current,
+      });
     }
   }, [navigation, result]);
 

@@ -17,6 +17,7 @@ export interface UseDriverEarningsResult {
   readonly available: boolean;
   readonly summary: EarningsSummaryDto | null;
   readonly earnings: readonly EarningDto[];
+  readonly payoutsKnown: boolean;
   readonly payouts: readonly PayoutDto[];
   readonly bankAccount: BankAccountDto | null;
   /** True once the bank account has been looked up (null then means "none linked"). */
@@ -35,12 +36,13 @@ export interface UseDriverEarningsResult {
 
 /**
  * The driver's earnings from the payments backend: totals per state, the per-trip list
- * (optionally one state only), recent weekly payouts and the payout bank account. Reloaded
+ * (optionally one state only), recent bank payouts and the payout bank account. Reloaded
  * whenever the screen comes into focus. Every number and state is the server's.
  */
 export function useDriverEarnings(): UseDriverEarningsResult {
   const [summary, setSummary] = useState<EarningsSummaryDto | null>(null);
   const [earnings, setEarnings] = useState<readonly EarningDto[]>([]);
+  const [payoutsKnown, setPayoutsKnown] = useState(false);
   const [payouts, setPayouts] = useState<readonly PayoutDto[]>([]);
   const [bankAccount, setBankAccount] = useState<BankAccountDto | null>(null);
   const [bankAccountKnown, setBankAccountKnown] = useState(false);
@@ -78,7 +80,7 @@ export function useDriverEarnings(): UseDriverEarningsResult {
     }
     setIsLoading(true);
     try {
-      const [page, nextSummary, nextPayouts, nextBank] = await Promise.all([
+      const results = await Promise.allSettled([
         api.listEarnings({ status, limit: PAGE_SIZE }),
         listOnly ? Promise.resolve(null) : api.getEarningsSummary(),
         listOnly ? Promise.resolve(null) : api.listPayouts(),
@@ -87,19 +89,30 @@ export function useDriverEarnings(): UseDriverEarningsResult {
       if (!isCurrent()) {
         return;
       }
-      setEarnings(page.items);
-      setNextCursor(page.nextCursor);
-      if (nextSummary) {
-        setSummary(nextSummary);
+      const [page, nextSummary, nextPayouts, nextBank] = results;
+      if (page.status === 'fulfilled') {
+        setEarnings(page.value.items);
+        setNextCursor(page.value.nextCursor);
       }
-      if (nextPayouts) {
-        setPayouts(nextPayouts);
+      if (!listOnly) {
+        setSummary(
+          nextSummary.status === 'fulfilled' ? nextSummary.value : null,
+        );
+        setPayouts(
+          nextPayouts.status === 'fulfilled' ? nextPayouts.value ?? [] : [],
+        );
+        setPayoutsKnown(nextPayouts.status === 'fulfilled');
+        setBankAccount(
+          nextBank.status === 'fulfilled' ? nextBank.value ?? null : null,
+        );
+        setBankAccountKnown(nextBank.status === 'fulfilled');
       }
-      if (nextBank !== undefined) {
-        setBankAccount(nextBank);
-        setBankAccountKnown(true);
-      }
-      setError(null);
+      const failure = results.find(r => r.status === 'rejected');
+      setError(
+        failure?.status === 'rejected'
+          ? describePaymentsError(failure.reason)
+          : null,
+      );
     } catch (err: unknown) {
       if (isCurrent()) {
         setError(describePaymentsError(err));
@@ -124,9 +137,11 @@ export function useDriverEarnings(): UseDriverEarningsResult {
       setFilterState(next);
       setEarnings([]);
       setNextCursor(null);
-      load(false, true).catch(() => undefined);
+      load(false, Boolean(summary && bankAccountKnown && payoutsKnown)).catch(
+        () => undefined,
+      );
     },
-    [load],
+    [load, summary, bankAccountKnown, payoutsKnown],
   );
 
   const refresh = useCallback(() => load(true), [load]);
@@ -173,6 +188,7 @@ export function useDriverEarnings(): UseDriverEarningsResult {
     available: getPaymentsApi() !== null,
     summary,
     earnings,
+    payoutsKnown,
     payouts,
     bankAccount,
     bankAccountKnown,

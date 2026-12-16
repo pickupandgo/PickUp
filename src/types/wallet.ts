@@ -31,6 +31,11 @@ export interface WalletBalance {
 }
 
 export interface Transaction {
+  readonly tripId?: string;
+  readonly cashFarePaise?: number;
+  readonly paymentMethod?: string;
+  readonly balanceAfterPaise?: number;
+  readonly createdAt?: string;
   readonly id: string;
   readonly type: TransactionType;
   readonly category: TransactionCategory;
