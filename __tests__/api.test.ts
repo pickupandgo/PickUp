@@ -56,4 +56,48 @@ describe('ApiClient', () => {
     expect(result).toEqual({ success: true });
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
+  const ok = (data: string) => ({
+    ok: true, headers: { get: () => 'application/json' }, json: async () => data,
+  });
+
+  it('never reuses an in-flight request from a previous login', async () => {
+    client.setToken('first');
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(ok('old')).mockResolvedValueOnce(ok('new'));
+    const previous = client.get('/profile');
+    client.setToken('second');
+    const current = client.get('/profile');
+    await expect(previous).rejects.toThrow('Sign-in changed');
+    await expect(current).resolves.toBe('new');
+  });
+
+  it('keeps public and authenticated reads separate', async () => {
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(ok('private')).mockResolvedValueOnce(ok('public'));
+    await expect(Promise.all([client.get('/a'), client.get('/a', { withAuth: false })]))
+      .resolves.toEqual(['private', 'public']);
+  });
+
+  it('does not retry an intentional abort', async () => {
+    const ctrl = new AbortController();
+    (globalThis.fetch as jest.Mock).mockImplementationOnce((_url, opts) => new Promise((_, reject) => {
+      opts.signal.addEventListener('abort', () => reject(new Error('cancelled')));
+    }));
+    const pending = client.get('/cancel', { signal: ctrl.signal });
+    ctrl.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every attempt a fresh timeout even when a caller supplies a signal', async () => {
+    jest.useFakeTimers();
+    try {
+      (globalThis.fetch as jest.Mock).mockImplementation((_url, opts) => new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () => reject(new Error('cancelled')));
+      }));
+      const pending = client.get('/slow', { signal: new AbortController().signal, timeoutMs: 50, maxRetries: 1 });
+      const check = expect(pending).rejects.toThrow('Request timed out');
+      await jest.advanceTimersByTimeAsync(2300);
+      await check;
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
 });

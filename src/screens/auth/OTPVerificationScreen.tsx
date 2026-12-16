@@ -1,9 +1,9 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
 import { authData } from '../../data/mockData';
-import { AuthService, RESEND_COOLDOWN_SECONDS, usePhoneCooldown } from '../../services/auth/AuthService';
+import { usePhoneCooldown } from '../../services/auth/AuthService';
 import { OTPInput } from '../../components/atoms/OTPInput';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { AppHeader } from '../../components/molecules/AppHeader';
@@ -42,7 +42,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
   const isVerifyingRef = useRef(false);
 
   const handleOtpComplete = useCallback(async (value: string) => {
-    if (isVerifyingRef.current || isVerifying || isLoading) return;
+    if (isResendingRef.current || isVerifyingRef.current || isVerifying || isLoading) return;
     
     isVerifyingRef.current = true;
     setHasError(false);
@@ -71,7 +71,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
 
   const handleResend = useCallback(async () => {
     console.log('[AUTH] Resend pressed');
-    if (cooldownRemaining > 0 || isCoolingDown || isResending || isResendingRef.current) {
+    if (isLoading || isVerifyingRef.current || cooldownRemaining > 0 || isCoolingDown || isResending || isResendingRef.current) {
       console.log('[AUTH] Resend blocked by cooldown');
       return;
     }
@@ -93,7 +93,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
       isResendingRef.current = false;
       setIsResending(false);
     }
-  }, [onResendOtp, cooldownRemaining, isCoolingDown, isResending]);
+  }, [onResendOtp, isLoading, cooldownRemaining, isCoolingDown, isResending]);
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
@@ -121,6 +121,8 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
           </Pressable>
 
           <OTPInput
+            autoFocus
+            disabled={isVerifying || isResending || isLoading}
             value={otp}
             onChange={setOtp}
             onComplete={handleOtpComplete}
@@ -147,7 +149,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
             ) : (
               <Pressable
                 onPress={handleResend}
-                disabled={cooldownRemaining > 0 || isResending}
+                disabled={isLoading || isVerifying || isCoolingDown || cooldownRemaining > 0 || isResending}
                 accessibilityRole="button"
                 accessibilityLabel={authData.resendText}
               >
@@ -160,7 +162,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
         <PrimaryButton
           label="VERIFY"
           onPress={handleVerify}
-          disabled={otp.length < 6}
+          disabled={otp.length < 6 || isResending || isLoading || isVerifying}
           loading={isLoading || isVerifying}
           style={styles.verifyButton}
         />

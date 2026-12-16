@@ -12,7 +12,6 @@ import { historyPushTypes, tripHistoryEvents } from '../trip/tripHistoryEvents';
 import { incomingOffers } from '../trip/incomingOfferRuntime';
 import { notificationHistory } from './NotificationApi';
 import { chatUuid } from '../chat/ChatService';
-import { createNotificationHistory } from './NotificationHistory';
 import { createChatSummaryRequest } from './NotificationApi';
 import { ChatNotifications } from './ChatNotifications';
 

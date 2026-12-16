@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, StyleSheet, TextInput, ViewStyle } from 'react-native';
-import Icon from '../atoms/Icon';
 import { colors, typography, borderRadius, spacing } from '../../theme';
 
 export interface PhoneInputProps {

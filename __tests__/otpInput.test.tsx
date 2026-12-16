@@ -151,3 +151,10 @@ test('configures platform OTP suggestions without SMS permissions or a one-chara
   }
 });
 
+
+test('fast native typing keeps the prefix across a delayed focus change', async () => {
+  await enter('1'); await enter('2', 1); await enter('23', 1); await enter('234', 1);
+  await enter('5', 4); await enter('56', 4);
+  expect(value()).toBe('123456');
+  expect(completed).toHaveBeenCalledTimes(1);
+});

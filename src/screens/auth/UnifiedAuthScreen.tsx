@@ -56,12 +56,14 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
   const { cooldownRemaining, isCoolingDown } = usePhoneCooldown(isValidPhone ? cleanPhone : '');
 
   const busy = isLoading || isSubmitting;
-  const isGetOtpDisabled = !isValidPhone || busy || isCoolingDown || cooldownRemaining > 0;
+  const cooling = isCoolingDown || cooldownRemaining > 0;
+  const resume = isValidPhone && cooling && AuthService.getInstance().hasActiveSession?.(cleanPhone);
+  const isGetOtpDisabled = !isValidPhone || busy || (cooling && !resume);
 
   const isSignUp = authMode === 'signup';
 
   const handleSendPhoneOtp = useCallback(async () => {
-    if (isSubmittingRef.current || busy || isCoolingDown || cooldownRemaining > 0) return;
+    if (isSubmittingRef.current || busy) return;
     if (!isValidPhone) {
       setLocalError('Please enter a valid 10-digit mobile number.');
       return;
@@ -106,7 +108,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [busy, isCoolingDown, cooldownRemaining, isValidPhone, cleanPhone, onSendOtp, navigation, authMode]);
+  }, [busy, isValidPhone, cleanPhone, onSendOtp, navigation, authMode]);
 
   const activeError = localError || error;
 
@@ -215,7 +217,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
                   <Text style={styles.buttonText}>Sending OTP...</Text>
                 </View>
               ) : (
-                <Text style={styles.buttonText}>GET OTP</Text>
+                <Text style={styles.buttonText}>{resume ? 'ENTER OTP' : 'GET OTP'}</Text>
               )}
             </Pressable>
           </View>

@@ -24,7 +24,6 @@ const dotColors: Record<StopStatus, string> = {
 export const TripStopRow: React.FC<TripStopRowProps> = ({
   label,
   address,
-  type,
   status,
   notes,
   isLast = false,

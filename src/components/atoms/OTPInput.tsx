@@ -11,6 +11,7 @@ export interface OTPInputProps {
   readonly onComplete?: (value: string) => void;
   readonly hasError?: boolean;
   readonly disabled?: boolean;
+  readonly autoFocus?: boolean;
   readonly compact?: boolean;
   readonly style?: ViewStyle;
   readonly testID?: string;
@@ -23,6 +24,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   onComplete,
   hasError = false,
   disabled = false,
+  autoFocus = false,
   compact = false,
   style,
   testID,
@@ -49,12 +51,18 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   }, [value, length]);
 
   const handleChange = (text: string, index: number) => {
+    if (disabled) return;
     const sanitized = text.replace(/[^0-9]/g, '');
     // Native maxLength=1 truncates a paste before onChangeText can receive it.
     // Sanitize and cap in JS instead; a pasted code replaces the whole value
     // regardless of which cell received it (including keyboard OTP suggestions).
     if (text.length > 1 && sanitized) {
-      const pasted = sanitized.slice(0, length);
+      const current = latestValue.current;
+      // Android may keep typing into the same native cell until focus moves.
+      const suffix = current.slice(index);
+      const cumulative = index > 0 && suffix && sanitized.length < length &&
+        sanitized.length > suffix.length && sanitized.startsWith(suffix);
+      const pasted = ((cumulative ? current.slice(0, index) : '') + sanitized).slice(0, length);
       insertionIndex.current = null;
       latestValue.current = pasted;
       onChange(pasted);
@@ -85,7 +93,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
 
   const handleKeyPress = (key: string, index: number) => {
     const current = latestValue.current;
-    if (key === 'Backspace' && !current[index] && current.length > 0) {
+    if (!disabled && key === 'Backspace' && !current[index] && current.length > 0) {
       const previousIndex = Math.min(index, current.length) - 1;
       const next =
         current.slice(0, previousIndex) + current.slice(previousIndex + 1);
@@ -130,6 +138,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
           importantForAutofill="yes"
           autoCorrect={false}
           autoCapitalize="none"
+          autoFocus={autoFocus && index === 0 && !disabled}
           editable={!disabled}
           selectTextOnFocus
           selection={{ start: 0, end: value[index] ? 1 : 0 }}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPaymentsApi } from '../services/payments';
 import { isCollectable } from '../services/payments/collectionFlow';
@@ -23,38 +24,48 @@ export function useCollectableTrips(
 ): readonly DriverTripDto[] {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const [trips, setTrips] = useState<readonly DriverTripDto[]>([]);
-  const mounted = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
   useFocusEffect(
     useCallback(() => {
       const api = getPaymentsApi();
-      if (!api) {
-        return undefined;
-      }
-      let active = true;
-      const load = () => {
-        api
-          .listActiveTrips()
-          .then(list => {
-            if (active && mounted.current) {
-              // What can be collected comes from the payment gate only.
-              setTrips(list.filter(isCollectable));
-            }
-          })
-          .catch(() => undefined);
+      setTrips([]);
+      if (!api) return undefined;
+      let generation = 0;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      const stop = () => {
+        generation++;
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
       };
-      load();
-      const timer = setInterval(load, pollIntervalMs);
+      const start = () => {
+        if (timer !== undefined) return;
+        const owner = generation;
+        let busy = false;
+        const load = async () => {
+          if (busy || owner !== generation) return;
+          busy = true;
+          try {
+            const list = await api.listActiveTrips();
+            if (owner === generation) setTrips(list.filter(isCollectable));
+          } catch {
+            if (owner === generation) setTrips([]);
+          } finally {
+            busy = false;
+          }
+        };
+        timer = setInterval(load, pollIntervalMs);
+        load();
+      };
+      const subscription = AppState.addEventListener('change', state => {
+        if (state === 'active') start();
+        else {
+          stop();
+          setTrips([]);
+        }
+      });
+      if (AppState.currentState === 'active') start();
       return () => {
-        active = false;
-        clearInterval(timer);
+        subscription.remove();
+        stop();
       };
     }, [pollIntervalMs]),
   );

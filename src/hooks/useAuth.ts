@@ -10,7 +10,7 @@ export interface UseAuthResult {
   readonly error: string | null;
   readonly setPhone: (phone: string) => void;
   readonly sendOtp: (phone: string) => Promise<void>;
-  readonly verifyOtp: (otp: string) => Promise<boolean>;
+  readonly verifyOtp: (otp: string, phoneOverride?: string) => Promise<boolean>;
   readonly loginWithEmail: (email: string, password: string) => Promise<boolean>;
   readonly signUpWithEmail: (email: string, password: string) => Promise<boolean>;
   readonly resendOtp: (phoneOverride?: string) => Promise<void>;
@@ -58,11 +58,11 @@ export function useAuth(): UseAuthResult {
     }
   }, []);
 
-  const verifyOtp = useCallback(async (otp: string): Promise<boolean> => {
+  const verifyOtp = useCallback(async (otp: string, phoneOverride?: string): Promise<boolean> => {
     setIsLoading(true);
     setError(null);
     try {
-      await AuthService.getInstance().verifyOtp(phone, otp);
+      await AuthService.getInstance().verifyOtp(phoneOverride ?? phone, otp);
       setAuthState('authenticated');
       return true;
     } catch (e: any) {
@@ -134,7 +134,7 @@ export function useAuth(): UseAuthResult {
       await AuthService.getInstance().logout();
       setAuthState('unauthenticated');
       setPhone('');
-    } catch (e) {
+    } catch {
       setError('Logout failed.');
     } finally {
       setIsLoading(false);

@@ -158,6 +158,8 @@ export const mapFirebaseAuthError = (error: any): string => {
 
 export class FirebaseAuthService implements IAuthService {
   private confirmation: ConfirmationResult | null = null;
+  private verifying = false;
+  private generation = 0;
   private isRequesting: boolean = false;
   private activePhone: string | null = null;
 
@@ -190,7 +192,7 @@ export class FirebaseAuthService implements IAuthService {
   }
 
   async requestOtp(phone: string, forceResend: boolean = false): Promise<void> {
-    if (this.isRequesting) {
+    if (this.isRequesting || this.verifying) {
       console.warn('[AUTH] Duplicate SMS request blocked while in progress');
       throw new Error('Verification request already in progress.');
     }
@@ -210,7 +212,7 @@ export class FirebaseAuthService implements IAuthService {
       return;
     }
 
-    if (remaining > 0 && !forceResend) {
+    if (remaining > 0) {
       console.log(
         `[AUTH] Request blocked by cooldown (${remaining}s remaining)`,
       );
@@ -220,20 +222,7 @@ export class FirebaseAuthService implements IAuthService {
     }
 
     this.isRequesting = true;
-    if (forceResend) {
-      console.log(
-        `[AUTH] Firebase resend request started for ${maskPhoneNumber(
-          formattedPhone,
-        )}`,
-      );
-    } else {
-      console.log(
-        `[AUTH] Firebase SMS request started for ${maskPhoneNumber(
-          formattedPhone,
-        )}`,
-      );
-    }
-
+    const generation = this.generation;
     try {
       const authInstance = getAuth();
       // On React Native Firebase Android, calling (authInstance as any).signInWithPhoneNumber(phone, forceResend)
@@ -242,6 +231,7 @@ export class FirebaseAuthService implements IAuthService {
       const confirmationResult = await (
         authInstance as any
       ).signInWithPhoneNumber(formattedPhone, forceResend);
+      if (generation !== this.generation) throw new Error('Sign-in cancelled.');
       this.confirmation = confirmationResult;
       this.activePhone = formattedPhone;
       OtpCooldownManager.getInstance().setCooldown(
@@ -280,7 +270,7 @@ export class FirebaseAuthService implements IAuthService {
     otp: string,
   ): Promise<{ token: string; isNewUser: boolean }> {
     const cleanOtp = otp.trim();
-    if (cleanOtp.length !== 6) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
       throw new Error('Please enter a complete 6-digit OTP.');
     }
     if (!this.confirmation) {
@@ -289,43 +279,35 @@ export class FirebaseAuthService implements IAuthService {
       );
     }
 
-    if (phone) {
-      try {
-        const formatted = formatToE164(phone);
-        if (this.activePhone && this.activePhone !== formatted) {
-          throw new Error(
-            'Verification session does not match this phone number. Please request a new OTP.',
-          );
-        }
-      } catch (err: any) {
-        if (err?.message?.includes('Verification session')) {
-          throw err;
-        }
-      }
+    if (!phone || !this.hasActiveSession(phone)) {
+      throw new Error('Verification session does not match this phone number. Please request a new OTP.');
     }
-
-    console.log('[AUTH] OTP confirmation started');
-
+    if (this.verifying || this.isRequesting) throw new Error('Verification already in progress.');
+    this.verifying = true;
+    const challenge = this.confirmation;
     try {
-      const userCredential = await this.confirmation.confirm(cleanOtp);
-      console.log('[AUTH] OTP confirmation succeeded');
-
-      const currentUser = getAuth().currentUser;
-      const token = (await currentUser?.getIdToken()) || '';
-      if (token) {
-        ApiClient.getInstance().setToken(token);
+      const credential = await challenge.confirm(cleanOtp);
+      const user = credential?.user;
+      if (!user || user.phoneNumber !== this.activePhone || this.confirmation !== challenge ||
+          getAuth().currentUser?.uid !== user.uid) {
+        throw new Error('Your sign-in session changed. Please sign in again.');
       }
-
-      return {
-        token,
-        isNewUser: userCredential?.additionalUserInfo?.isNewUser ?? false,
-      };
+      const token = await user.getIdToken();
+      if (!token || this.confirmation !== challenge || getAuth().currentUser?.uid !== user.uid) {
+        throw new Error('Your sign-in session changed. Please sign in again.');
+      }
+      this.confirmation = null;
+      this.activePhone = null;
+      ApiClient.getInstance().setToken(token);
+      return { token, isNewUser: credential?.additionalUserInfo?.isNewUser ?? false };
     } catch (e: any) {
-      console.warn(
-        '[AUTH] Firebase authentication failed:',
-        e?.code || e?.message,
-      );
+      if (e?.code === 'auth/code-expired' || e?.code === 'auth/session-expired') {
+        this.confirmation = null;
+        this.activePhone = null;
+      }
       throw new Error(mapFirebaseAuthError(e));
+    } finally {
+      this.verifying = false;
     }
   }
 
@@ -470,6 +452,9 @@ export class FirebaseAuthService implements IAuthService {
   }
 
   async logout(): Promise<void> {
+    this.generation++;
+    this.confirmation = null;
+    this.activePhone = null;
     const driverId = getCurrentDriverId();
     TripController.getInstance().clearTrip();
     await LocalAvatarStore.clear(driverId).catch(() => {});

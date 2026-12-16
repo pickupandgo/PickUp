@@ -39,7 +39,7 @@ export const AuthStack: React.FC<AuthStackProps> = ({ initialRouteName }) => {
           <OTPVerificationScreen
             navigation={navigation}
             route={route}
-            onVerifyOtp={verifyOtp}
+            onVerifyOtp={code => verifyOtp(code, route.params.phone)}
             onResendOtp={() => resendOtp(route.params.phone)}
             isLoading={isLoading}
             error={error}
