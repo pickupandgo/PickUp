@@ -74,6 +74,11 @@ export interface EarningsSummaryDto {
   readonly onHoldPaise: number;
   readonly paidPaise: number;
   readonly settledInCashPaise: number;
+  readonly cashTrips?: {
+    readonly tripCount: number;
+    readonly grossPaise: number;
+    readonly platformFeePaise: number;
+  };
   readonly grossPaise: number;
   readonly platformFeePaise: number;
   readonly tripCount: number;
@@ -210,6 +215,7 @@ export function parseEarningPage(value: unknown): EarningPageDto {
 
 export function parseEarningsSummary(value: unknown): EarningsSummaryDto {
   const json = record(value, 'earnings summary');
+  const cash = json.cashTrips === undefined ? undefined : record(json.cashTrips, 'cash trips');
   return {
     awaitingSettlementPaise: wholeNumber(
       json.awaitingSettlementPaise,
@@ -220,6 +226,13 @@ export function parseEarningsSummary(value: unknown): EarningsSummaryDto {
     onHoldPaise: wholeNumber(json.onHoldPaise, 'on hold'),
     paidPaise: wholeNumber(json.paidPaise, 'paid'),
     settledInCashPaise: wholeNumber(json.settledInCashPaise, 'cash'),
+    cashTrips: cash
+      ? {
+          tripCount: wholeNumber(cash.tripCount, 'cash trips'),
+          grossPaise: wholeNumber(cash.grossPaise, 'cash collected'),
+          platformFeePaise: wholeNumber(cash.platformFeePaise, 'cash fees'),
+        }
+      : undefined,
     grossPaise: wholeNumber(json.grossPaise, 'gross'),
     platformFeePaise: wholeNumber(json.platformFeePaise, 'platform fee'),
     tripCount: wholeNumber(json.tripCount, 'trip count'),

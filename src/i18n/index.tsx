@@ -349,7 +349,7 @@ const en: Dict = {
   'earnings.cashKept': 'Collected in cash',
   'earnings.cashKeptHint': 'You kept the fare; the fee came from your wallet',
   'earnings.filterAll': 'All',
-  'earnings.summaryLine': '{count} trips · Fares {gross} · Platform fees {fee}',
+  'earnings.summaryLine': 'Trips {count} · Fares {gross} · Platform fees {fee}',
   'earnings.fare': 'Fare',
   'earnings.platformFee': 'Platform fee',
   'earnings.otherDeductions': 'Other deductions',

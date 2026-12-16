@@ -270,18 +270,18 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
                 <View style={styles.cashHeading}>
                   <Text style={styles.cashLabel}>Cash collected</Text>
                   <Text style={styles.cashAmount}>
-                    {summary ? money(summary.settledInCashPaise) : '\u2014'}
+                    {summary?.cashTrips ? money(summary.cashTrips.grossPaise) : '\u2014'}
                   </Text>
                 </View>
                 <Text style={styles.rowSub}>
                   You keep the cash. Fees come from your wallet.
                 </Text>
-                {summary ? (
+                {summary?.cashTrips ? (
                   <Text style={styles.summaryLine}>
                     {t('earnings.summaryLine', {
-                      count: summary.tripCount,
-                      gross: money(summary.grossPaise),
-                      fee: money(summary.platformFeePaise),
+                      count: summary.cashTrips.tripCount,
+                      gross: money(summary.cashTrips.grossPaise),
+                      fee: money(summary.cashTrips.platformFeePaise),
                     })}
                   </Text>
                 ) : null}

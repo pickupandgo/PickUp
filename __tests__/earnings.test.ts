@@ -119,6 +119,14 @@ function bankBody(overrides: Record<string, unknown> = {}) {
 }
 
 describe('earnings API', () => {
+  it('keeps fully cash trips separate from all trips and rejects malformed cash totals', async () => {
+    const cashTrips = { tripCount: 1, grossPaise: 50_000, platformFeePaise: 5_000 };
+    const api = (cash: unknown) =>
+      createPaymentsApi(fakeClient({ ...summaryBody, cashTrips: cash })).getEarningsSummary();
+    await expect(api(cashTrips)).resolves.toMatchObject({ tripCount: 5, cashTrips });
+    await expect(api({ ...cashTrips, tripCount: -1 })).rejects.toThrow();
+  });
+
   it('reads the totals per state', async () => {
     const client = fakeClient(summaryBody);
     await expect(
