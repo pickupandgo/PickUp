@@ -1,6 +1,7 @@
 import { getAuth } from '@react-native-firebase/auth';
 import type { Asset } from 'react-native-image-picker';
 import { env } from '../../config/env';
+import { NetworkError } from '../api/ApiError';
 
 export type DriverApprovalStatus =
   | 'PENDING'
@@ -216,7 +217,10 @@ export class DriverOnboardingService {
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      const payload: unknown = await response.json().catch(() => null);
+      const payload: unknown = await response.json().catch(error => {
+        if (controller.signal.aborted) throw error;
+        return null;
+      });
       if (!response.ok)
         throw new OnboardingRequestError(
           parseError(payload, 'The onboarding request could not be completed.'),
@@ -224,8 +228,10 @@ export class DriverOnboardingService {
         );
       return payload as T;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError')
-        throw new Error('The onboarding request timed out. Please try again.');
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError'))
+        throw new NetworkError('The onboarding request timed out. Please try again.');
+      if (error instanceof TypeError)
+        throw new NetworkError('Could not connect to the account service.');
       throw error;
     } finally {
       clearTimeout(timer);

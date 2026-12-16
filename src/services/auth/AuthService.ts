@@ -1,11 +1,13 @@
 import { LocalAvatarStore } from '../account/LocalAvatarStore';
 import { ApiClient } from '../api/ApiClient';
+import { ApiError, NetworkError, UnauthorizedError } from '../api/ApiError';
 import { pushSession } from '../notifications/notifications';
 import { ChatService } from '../chat/ChatService';
 import { env } from '../../config/env';
 import { TripController } from '../trip/TripController';
 import { TrackingService } from '../tracking/TrackingService';
 import { getCurrentDriverId } from '../engine/dispatch';
+import { SERVER_STARTING_MESSAGE, waitForBackend } from '../serviceReadiness';
 import {
   getAuth,
   onAuthStateChanged,
@@ -43,7 +45,7 @@ export interface IAuthService {
     email: string,
     password: string,
   ): Promise<{ token: string; isNewUser: boolean }>;
-  bootstrapDriver(): Promise<DriverAccount>;
+  bootstrapDriver(onBackendReady?: () => void): Promise<DriverAccount>;
   getOnboarding(): Promise<DriverOnboardingSummary>;
   logout(): Promise<void>;
   observeAuthState?(callback: (user: User | null) => void, onIdentityChange?: (uid: string | null) => void): () => void;
@@ -381,18 +383,26 @@ export class FirebaseAuthService implements IAuthService {
     }
   }
 
-  async bootstrapDriver(): Promise<DriverAccount> {
+  async bootstrapDriver(onBackendReady?: () => void): Promise<DriverAccount> {
     const currentUser = getAuth().currentUser;
     if (!currentUser) {
-      throw new Error(
+      throw new UnauthorizedError(
         'Your sign-in session has expired. Please sign in again.',
       );
     }
     if (!env.PAYMENTS_API_BASE_URL) {
-      throw new Error(
+      throw new ApiError(
         'Account service is not configured. Please contact support.',
+        'CONFIG_ERROR',
       );
     }
+
+    const ready = await waitForBackend();
+    if (getAuth().currentUser?.uid !== currentUser.uid) {
+      throw new Error('Your sign-in session changed. Please sign in again.');
+    }
+    if (!ready) throw new ApiError(SERVER_STARTING_MESSAGE, 'SERVICE_UNAVAILABLE', 503);
+    onBackendReady?.();
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.REQUEST_TIMEOUT_MS);
@@ -419,7 +429,7 @@ export class FirebaseAuthService implements IAuthService {
         try {
           payload = JSON.parse(raw);
         } catch {
-          throw new Error('Account service returned an invalid response.');
+          if (response.ok) throw new Error('Account service returned an invalid response.');
         }
       }
       if (!response.ok) {
@@ -428,10 +438,12 @@ export class FirebaseAuthService implements IAuthService {
           message?: unknown;
         } | null;
         const message = error?.error?.message ?? error?.message;
-        throw new Error(
+        throw new ApiError(
           typeof message === 'string'
             ? message
             : 'Could not verify your driver account.',
+          'ACCOUNT_CHECK_FAILED',
+          response.status,
         );
       }
       if (!isDriverAccount(payload)) {
@@ -441,8 +453,11 @@ export class FirebaseAuthService implements IAuthService {
       }
       return payload;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error('Account verification timed out. Please try again.');
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        throw new NetworkError('Account verification timed out. Please try again.');
+      }
+      if (error instanceof TypeError) {
+        throw new NetworkError('Could not connect to the account service.');
       }
       throw error;
     } finally {

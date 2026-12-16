@@ -6,6 +6,8 @@ import {
   type DriverAccount,
 } from '../src/services/auth/AuthService';
 import { RootNavigator } from '../src/navigation/RootNavigator';
+import { NetworkError, UnauthorizedError } from '../src/services/api/ApiError';
+import { DriverAccountStatus } from '../src/components/auth/DriverAccountStatus';
 
 const mockFirebase: { currentUser: User | null } = { currentUser: null };
 let mockListener: (user: User | null) => void | Promise<void>;
@@ -111,6 +113,53 @@ describe('UAT root authentication and authoritative account gate', () => {
     expect(route('Notifications')).toHaveLength(1);
     expect(route('TripChat')).toHaveLength(1);
     expect(route('Auth')).toHaveLength(0);
+  });
+  it('shows account-check progress and retries a timeout using the same sign-in', async () => {
+    const onReadyChange = jest.fn();
+    await act(async () => renderer.update(<RootNavigator onReadyChange={onReadyChange} />));
+    let backendReady!: () => void;
+    let fail!: (error: Error) => void;
+    mockService.bootstrapDriver.mockImplementationOnce((onBackendReady: () => void) => {
+      backendReady = onBackendReady;
+      return new Promise((_, reject) => { fail = reject; });
+    });
+
+    await act(async () => {
+      mockFirebase.currentUser = user;
+      void mockListener(user);
+    });
+    const status = () => renderer.root.findByType(DriverAccountStatus).props;
+    expect(status()).toMatchObject({ title: 'Connecting to server', loading: true });
+    expect(onReadyChange).toHaveBeenLastCalledWith(true);
+    expect(route('Main')).toHaveLength(0);
+
+    await act(async () => backendReady());
+    expect(status()).toMatchObject({ title: 'Checking your account', loading: true });
+
+    await act(async () => fail(new NetworkError('Account verification timed out.')));
+    expect(status()).toMatchObject({
+      title: 'Couldn’t reach the account service',
+      primary: { label: 'Retry connection' },
+    });
+    expect(status().message).toContain('You’re still signed in');
+    expect(route('Main')).toHaveLength(0);
+
+    await act(async () => status().primary.onPress());
+    expect(mockService.bootstrapDriver).toHaveBeenCalledTimes(2);
+    expect(mockService.logout).not.toHaveBeenCalled();
+    expect(mockFirebase.currentUser).toBe(user);
+    expect(route('Main')).toHaveLength(1);
+  });
+
+  it('offers a return to sign-in when the server rejects an expired session', async () => {
+    mockService.getOnboarding.mockRejectedValueOnce(new UnauthorizedError());
+    await emit(user);
+    const status = renderer.root.findByType(DriverAccountStatus).props;
+    expect(status.title).toBe('Sign in again');
+    expect(status.primary.label).toBe('Back to sign in');
+    expect(route('Main')).toHaveLength(0);
+    await act(async () => status.primary.onPress());
+    expect(mockService.logout).toHaveBeenCalledTimes(1);
   });
   it.each([
     ['PENDING', false],

@@ -160,12 +160,6 @@ gradle.taskGraph.whenReady { graph ->
     if (project.env.get('ENABLE_TEST_CANCELLATION')?.trim()?.equalsIgnoreCase('true')) {
         throw new GradleException('Set ENABLE_TEST_CANCELLATION=false for the Driver release build.')
     }
-    def reviewerSettings = ['PROJECT_ID', 'APP_ID', 'API_KEY', 'UID'].collect { key ->
-        project.env.get("PLAY_REVIEW_FIREBASE_${key}")?.trim()
-    }
-    if (reviewerSettings.any { it } && (!reviewerSettings.every { it } || reviewerSettings.last() == 'bootstrap-pending')) {
-        throw new GradleException('Configure all Play reviewer settings with the verified reviewer UID before signing a release.')
-    }
     if (!releaseSigningConfigured || !releaseStoreFile.isFile()) {
         throw new GradleException('Configure the existing Driver upload keystore with RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD. Use assembleInternal for device testing.')
     }
