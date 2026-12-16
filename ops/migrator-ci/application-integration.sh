@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF" = refs/heads/aws/backend-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 name=mr-app-integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 state=$RUNNER_TEMP/$name
 mkdir -m 700 "$state"
