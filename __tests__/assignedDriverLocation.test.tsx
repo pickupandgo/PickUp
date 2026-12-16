@@ -1,5 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
+import { AppState } from 'react-native';
 import { useAssignedDriverLocation } from '../src/hooks/useAssignedDriverLocation';
 import { getDriver } from '../src/api/engine';
 jest.mock('../src/api/engine', () => ({ getDriver: jest.fn() }));
@@ -50,4 +51,26 @@ it('clears the marker on failure and never accepts un-timestamped GPS', async ()
   await act(async () => { jest.advanceTimersByTime(5000); });
   expect(current.status).toBe('unavailable');
   act(() => view.unmount());
+});
+it('stops tracking in background and fetches a fresh fix on return', async () => {
+  let change!: (state: any) => void;
+  const listener = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+    change = callback;
+    return { remove: jest.fn() };
+  });
+  fetchDriver.mockImplementation(async () => driver('one'));
+  let view: any;
+  await act(async () => { view = TestRenderer.create(<Harness />); });
+  expect(current.status).toBe('live');
+  await act(async () => { change('background'); });
+  expect(current.status).toBe('idle');
+  expect(current.point).toBeUndefined();
+  const count = fetchDriver.mock.calls.length;
+  await act(async () => { jest.advanceTimersByTime(10000); });
+  expect(fetchDriver).toHaveBeenCalledTimes(count);
+  await act(async () => { change('active'); });
+  expect(fetchDriver).toHaveBeenCalledTimes(count + 1);
+  expect(current.status).toBe('live');
+  act(() => view.unmount());
+  listener.mockRestore();
 });
