@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { GuardDutyScanService } from './guardduty-scan.service';
 import { randomUUID } from 'node:crypto';
 import type { Principal } from '../auth/principal';
@@ -33,6 +33,8 @@ const EDITABLE_VEHICLE = ['DRAFT', 'REJECTED'] as const;
 
 @Injectable()
 export class OnboardingService {
+  private readonly logger = new Logger(OnboardingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: DocumentStorageService,
@@ -1820,7 +1822,17 @@ export class OnboardingService {
     });
     if (!driver?.drivingLicenseCiphertext)
       throw new AppError(ErrorCode.NOT_FOUND, 404, 'Protected licence not found');
-    const number = decryptLicence(driver.drivingLicenseCiphertext, key, driverId);
+    let number: string;
+    try {
+      number = decryptLicence(driver.drivingLicenseCiphertext, key, driverId);
+    } catch {
+      this.logger.warn({ driverId }, 'Protected licence could not be decrypted');
+      throw new AppError(
+        ErrorCode.KYC_PROVIDER_UNAVAILABLE,
+        503,
+        'Protected identity access is unavailable',
+      );
+    }
     await this.prisma.adminAction.create({
       data: {
         actorUserId: admin.userId,

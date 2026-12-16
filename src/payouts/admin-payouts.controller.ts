@@ -164,7 +164,7 @@ export class AdminPayoutsController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async runSchedule(): Promise<RunScheduleResponse> {
-    const batch = await this.scheduler.tick();
+    const batch = await this.scheduler.runForAdmin();
     return { batch: batch ? toPayoutBatchResponse(batch) : null };
   }
 

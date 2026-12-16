@@ -2,7 +2,7 @@ import { paiseToNumber } from '../common/money';
 import type { Payment } from '../generated/prisma/client';
 import type { AdminPaymentResponse, BookingPaymentResponse, TopUpResponse } from './payments.dto';
 
-export function toTopUpResponse(payment: Payment, keyId: string): TopUpResponse {
+export function toTopUpResponse(payment: Payment, keyId: string | undefined): TopUpResponse {
   const amountPaise = paiseToNumber(payment.amountPaise);
   return {
     paymentId: payment.id,
@@ -10,7 +10,7 @@ export function toTopUpResponse(payment: Payment, keyId: string): TopUpResponse 
     amountPaise,
     currency: 'INR',
     checkout:
-      payment.status === 'PENDING' && payment.razorpayOrderId
+      keyId && payment.status === 'PENDING' && payment.razorpayOrderId
         ? { keyId, orderId: payment.razorpayOrderId, amountPaise, currency: 'INR' }
         : null,
     providerPaymentId: payment.razorpayPaymentId,
@@ -20,7 +20,10 @@ export function toTopUpResponse(payment: Payment, keyId: string): TopUpResponse 
   };
 }
 
-export function toAdminPaymentResponse(payment: Payment, keyId: string): AdminPaymentResponse {
+export function toAdminPaymentResponse(
+  payment: Payment,
+  keyId: string | undefined,
+): AdminPaymentResponse {
   return {
     ...toTopUpResponse(payment, keyId),
     userId: payment.userId,
@@ -30,7 +33,10 @@ export function toAdminPaymentResponse(payment: Payment, keyId: string): AdminPa
   };
 }
 
-export function toBookingPaymentResponse(payment: Payment, keyId: string): BookingPaymentResponse {
+export function toBookingPaymentResponse(
+  payment: Payment,
+  keyId: string | undefined,
+): BookingPaymentResponse {
   if (!payment.bookingId) {
     throw new Error('Not a booking payment');
   }

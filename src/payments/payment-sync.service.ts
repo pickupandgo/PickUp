@@ -1,4 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { requireRazorpay } from '../razorpay/razorpay-availability';
+import { Inject, HttpStatus, Injectable } from '@nestjs/common';
 import { AppError } from '../common/errors/app-error';
 import { ErrorCode } from '../common/errors/error-codes';
 import type { Payment } from '../generated/prisma/client';
@@ -26,6 +28,7 @@ export class PaymentSyncService {
     private readonly prisma: PrismaService,
     private readonly gateway: RazorpayGateway,
     private readonly confirmation: PaymentConfirmationService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async getPayment(paymentId: string): Promise<Payment> {
@@ -37,6 +40,7 @@ export class PaymentSyncService {
   }
 
   async sync(paymentId: string): Promise<{ payment: Payment; attempts: SyncAttempt[] }> {
+    requireRazorpay(this.config);
     const payment = await this.getPayment(paymentId);
     if (
       payment.purpose !== PaymentPurpose.DRIVER_WALLET_TOPUP &&

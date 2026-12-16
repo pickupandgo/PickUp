@@ -1,0 +1,20 @@
+[Unit]
+Description=MultipleRide HTTPS rehearsal authorization
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=test-identities.json:/etc/multipleride-test/identities.json
+ExecStart=/usr/bin/python3 -B /opt/multipleride-test/test_gate.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

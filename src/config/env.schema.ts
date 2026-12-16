@@ -36,7 +36,64 @@ const booleanString = z.enum(['true', 'false']).transform((value) => value === '
 
 const httpsOrHttpUrl = z.url({ protocol: /^https?$/ });
 
-export const envSchema = z
+const paymentProviderKeys = [
+  'COLLECTION_LINK_PROVIDER',
+  'SETTLEMENT_PROVIDER',
+  'REFUND_PROVIDER',
+  'PAYOUT_PROVIDER',
+] as const;
+
+const paymentConfirmationKeys = [
+  'SETTLEMENT_RECON_VERIFIED',
+  'REFUNDS_PROVIDER_VERIFIED',
+  'RAZORPAYX_CAPABILITIES_CONFIRMED',
+  'PAYOUT_SCHEDULE_ENABLED',
+  'PAYOUT_AUTO_EXECUTE',
+] as const;
+
+const ignoredDisabledProviderSettings = [
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET_PREVIOUS',
+  'RAZORPAY_API_BASE_URL',
+  'RAZORPAY_TIMEOUT_MS',
+  'RAZORPAYX_ACCOUNT_NUMBER',
+  'RAZORPAYX_KEY_ID',
+  'RAZORPAYX_KEY_SECRET',
+  'RAZORPAYX_WEBHOOK_SECRET',
+  'RAZORPAYX_WEBHOOK_SECRET_PREVIOUS',
+] as const;
+
+const requiredRazorpayCredentialKeys = [
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET',
+] as const;
+
+const requiredRazorpayCredentials = z
+  .object({
+    RAZORPAY_ENABLED: booleanString.optional(),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  })
+  .superRefine((settings, ctx) => {
+    if (settings.RAZORPAY_ENABLED === false) {
+      return;
+    }
+    for (const name of requiredRazorpayCredentialKeys) {
+      if (!settings[name]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'is required when Razorpay is enabled',
+        });
+      }
+    }
+  });
+
+const settingsSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
@@ -60,11 +117,13 @@ export const envSchema = z
     AUTH_ISSUER: z.string().min(1),
     AUTH_AUDIENCE: z.string().min(1),
 
+    RAZORPAY_ENABLED: booleanString.optional(),
     RAZORPAY_KEY_ID: z
       .string()
-      .regex(/^rzp_(test|live)_[A-Za-z0-9]{6,}$/, 'must look like rzp_test_xxx or rzp_live_xxx'),
-    RAZORPAY_KEY_SECRET: z.string().min(16),
-    RAZORPAY_WEBHOOK_SECRET: z.string().min(32, 'must be at least 32 characters'),
+      .regex(/^rzp_(test|live)_[A-Za-z0-9]{6,}$/, 'must look like rzp_test_xxx or rzp_live_xxx')
+      .optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(16).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
     RAZORPAY_WEBHOOK_SECRET_PREVIOUS: z
       .string()
       .min(32, 'must be at least 32 characters')
@@ -88,6 +147,10 @@ export const envSchema = z
     DOCUMENT_STORAGE_ENDPOINT: httpsOrHttpUrl.optional(),
     DOCUMENT_STORAGE_REGION: z.string().min(1).max(80).optional(),
     DOCUMENT_STORAGE_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+      .optional(),
+    DOCUMENT_ORIGINAL_READ_BUCKET: z
       .string()
       .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
       .optional(),
@@ -220,7 +283,7 @@ export const envSchema = z
     // How long a fare quote can be booked (seconds). After that the app must ask for a new
     // quote, so a customer always pays a price calculated by the current pricing version.
     GOOGLE_ROUTES_API_KEY: z.string().min(1).optional(),
-    FARE_CUSTOMER_PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(10000).default(1000),
+    FARE_CUSTOMER_PLATFORM_FEE_BPS: z.coerce.number().int().min(0).max(10000).default(0),
     FARE_QUOTE_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     // Most drops one booking may have. 5 is a technical default, not a business decision: the
     // final maximum is open (OPEN_DECISIONS D-29). The database allows up to 25 so a change
@@ -305,6 +368,18 @@ export const envSchema = z
         code: 'custom',
         path: ['WALLET_TOPUP_MAX_PAISE'],
         message: 'must be greater than or equal to WALLET_TOPUP_MIN_PAISE',
+      });
+    }
+    if (
+      env.DOCUMENT_ORIGINAL_READ_BUCKET &&
+      (env.DOCUMENT_STORAGE_PROVIDER !== 's3' ||
+        env.DOCUMENT_ORIGINAL_READ_BUCKET === env.DOCUMENT_STORAGE_BUCKET ||
+        env.DOCUMENT_STORAGE_ENDPOINT)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DOCUMENT_ORIGINAL_READ_BUCKET'],
+        message: 'requires a distinct bucket on the default Amazon S3 endpoint',
       });
     }
     if (env.DOCUMENT_STORAGE_PROVIDER === 's3') {
@@ -411,6 +486,51 @@ export const envSchema = z
       }
     }
 
+    if (env.RAZORPAY_ENABLED !== false) {
+      if (env.RAZORPAY_ENABLED === true && env.NODE_ENV === 'production') {
+        if (env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['RAZORPAY_KEY_ID'],
+            message: 'must be a live key for explicit production activation',
+          });
+        }
+        if (env.PAYOUT_PROVIDER === 'razorpayx' && env.RAZORPAYX_KEY_ID?.startsWith('rzp_test_')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['RAZORPAYX_KEY_ID'],
+            message: 'must be a live key for explicit production activation',
+          });
+        }
+      }
+    } else {
+      for (const name of paymentProviderKeys) {
+        if (env[name] !== 'disabled') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'must be disabled when RAZORPAY_ENABLED=false',
+          });
+        }
+      }
+      for (const name of paymentConfirmationKeys) {
+        if (env[name]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'must be false when RAZORPAY_ENABLED=false',
+          });
+        }
+      }
+      if (env.SETTLEMENT_SYNC_INTERVAL_MINUTES !== 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SETTLEMENT_SYNC_INTERVAL_MINUTES'],
+          message: 'must be zero when RAZORPAY_ENABLED=false',
+        });
+      }
+    }
+
     if (env.PAYOUT_PROVIDER === 'razorpayx') {
       if (!env.RAZORPAYX_ACCOUNT_NUMBER) {
         ctx.addIssue({
@@ -473,7 +593,7 @@ export const envSchema = z
       ['REFUND_PROVIDER', env.REFUND_PROVIDER],
     ].filter(([, provider]) => provider === 'simulated');
     for (const [name] of simulated) {
-      if (env.NODE_ENV === 'production' || !env.RAZORPAY_KEY_ID.startsWith('rzp_test_')) {
+      if (env.NODE_ENV === 'production' || !env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) {
         ctx.addIssue({
           code: 'custom',
           path: [name ?? 'PROVIDER'],
@@ -484,10 +604,10 @@ export const envSchema = z
     // Production-readiness gates: capabilities nobody has confirmed on the live accounts yet are
     // never assumed (OPEN_DECISIONS D-46, D-56, D-58).
     const liveRazorpay =
-      env.NODE_ENV === 'production' || env.RAZORPAY_KEY_ID.startsWith('rzp_live_');
+      env.NODE_ENV === 'production' || env.RAZORPAY_KEY_ID?.startsWith('rzp_live_');
     const liveRazorpayX =
       env.NODE_ENV === 'production' ||
-      (env.RAZORPAYX_KEY_ID ?? env.RAZORPAY_KEY_ID).startsWith('rzp_live_');
+      (env.RAZORPAYX_KEY_ID ?? env.RAZORPAY_KEY_ID)?.startsWith('rzp_live_');
     if (
       env.PAYOUT_PROVIDER === 'razorpayx' &&
       liveRazorpayX &&
@@ -562,6 +682,28 @@ export const envSchema = z
       }
     }
   });
+
+export const envSchema = z.preprocess((value) => {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('RAZORPAY_ENABLED' in value) ||
+    value.RAZORPAY_ENABLED !== 'false'
+  ) {
+    return value;
+  }
+  // Preserve legacy defaults when the switch is absent. An explicit opt-out gets inert
+  // defaults, while explicitly contradictory feature settings still fail validation.
+  const settings: Record<string, unknown> = {
+    SETTLEMENT_PROVIDER: 'disabled',
+    SETTLEMENT_SYNC_INTERVAL_MINUTES: '0',
+    ...value,
+  };
+  for (const name of ignoredDisabledProviderSettings) {
+    delete settings[name];
+  }
+  return settings;
+}, settingsSchema.and(requiredRazorpayCredentials));
 
 export type Env = z.infer<typeof envSchema>;
 

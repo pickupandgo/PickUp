@@ -1,0 +1,24 @@
+[Unit]
+Description=MultipleRide rehearsal GuardDuty scan result relay
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B /opt/multipleride-test/guardduty_relay.py
+DynamicUser=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Environment=AWS_CONFIG_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true
+UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ENDPOINT_URL AWS_ENDPOINT_URL_SQS
+LoadCredential=aws-credentials:/etc/multipleride-test/guardduty-relay-aws.ini
+LoadCredential=event-token:/etc/multipleride-test/guardduty-relay-token
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=40s
+
+[Install]
+WantedBy=multi-user.target

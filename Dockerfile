@@ -11,7 +11,7 @@
 # No secrets are baked into any image.
 
 ARG NODE_IMAGE=node:24.21.0-alpine
-ARG RUNTIME_NODE_IMAGE=node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+ARG RUNTIME_NODE_IMAGE=node:24.23.0-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 # ---- dependencies, cached on the lockfile -----------------------------------------------
 FROM ${NODE_IMAGE} AS deps
@@ -30,27 +30,34 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev --omit=optional --no-audit --no-fund
 
 # ---- migrate: run with the MIGRATOR connection string, never the API one -----------------
-FROM deps AS migrate
-RUN apk add --no-cache --upgrade openssl=3.5.10-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
-    libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 zlib=1.4-r0
+FROM ${RUNTIME_NODE_IMAGE} AS migrate
+RUN apk add --no-cache --upgrade openssl=3.5.10-r0 busybox=1.38.0-r9 busybox-binsh=1.38.0-r9 ssl_client=1.38.0-r9 \
+    musl=1.2.6-r7 musl-utils=1.2.6-r7 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 zlib=1.4-r0
+WORKDIR /app
+ENV CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=true
+COPY ops/migrator/package.json ops/migrator/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && node node_modules/@prisma/engines/scripts/postinstall.js
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 # Fetch Prisma's schema engine at build time, so the job needs no network or write access later.
 RUN node node_modules/prisma/build/index.js migrate diff \
       --from-empty --to-schema prisma/schema.prisma --script > /dev/null
 # Package managers are build tools. No service entrypoint invokes them.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
- && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg /sbin/apk
 USER node
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ---- runtime: production dependencies and compiled code only, as a non-root user ---------
 FROM ${RUNTIME_NODE_IMAGE} AS runtime
-RUN apk add --no-cache --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
-    libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 zlib=1.4-r0
+RUN apk add --no-cache --upgrade busybox=1.38.0-r9 busybox-binsh=1.38.0-r9 ssl_client=1.38.0-r9 \
+    musl=1.2.6-r7 musl-utils=1.2.6-r7 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 zlib=1.4-r0
 # Package managers are build tools. No service entrypoint invokes them.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
- && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg /sbin/apk
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json ./package.json

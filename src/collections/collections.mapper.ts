@@ -13,7 +13,11 @@ const iso = (value: Date | null): string | null => (value ? value.toISOString() 
 
 export function toCollectionResponse(
   collection: PaymentCollection,
-  options: { readonly stopSequence: number | null; readonly replayed?: boolean },
+  options: {
+    readonly stopSequence: number | null;
+    readonly onlineAvailable: boolean;
+    readonly replayed?: boolean;
+  },
 ): CollectionResponse {
   const online = collection.method === 'ONLINE_QR';
   return {
@@ -33,7 +37,10 @@ export function toCollectionResponse(
         ? {
             product: collection.providerProduct,
             // Only a payable QR is shown; once paid, expired or cancelled it is withheld.
-            url: collection.status === 'PENDING' ? collection.providerLinkUrl : null,
+            url:
+              options.onlineAvailable && collection.status === 'PENDING'
+                ? collection.providerLinkUrl
+                : null,
             expiresAt: iso(collection.expiresAt),
           }
         : null,
@@ -49,10 +56,15 @@ export function toCollectionResponse(
 export function toDriverCollectionResponse(
   collection: PaymentCollection,
   view: CollectionDriverView,
+  onlineAvailable: boolean,
   replayed = false,
 ): DriverCollectionResponse {
   return {
-    ...toCollectionResponse(collection, { stopSequence: view.stopSequence, replayed }),
+    ...toCollectionResponse(collection, {
+      stopSequence: view.stopSequence,
+      onlineAvailable,
+      replayed,
+    }),
     bookingPaymentStatus: view.bookingPaymentStatus,
     paymentGate: toPaymentGateView(view.paymentGate),
   };
@@ -61,9 +73,10 @@ export function toDriverCollectionResponse(
 export function toAdminCollectionResponse(
   collection: PaymentCollection,
   stopSequence: number | null,
+  onlineAvailable: boolean,
 ): AdminCollectionResponse {
   return {
-    ...toCollectionResponse(collection, { stopSequence }),
+    ...toCollectionResponse(collection, { stopSequence, onlineAvailable }),
     collectedByDriverId: collection.collectedByDriverId,
     provider: collection.provider,
     providerReferenceId: collection.providerReferenceId,

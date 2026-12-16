@@ -1,4 +1,6 @@
 import { DeliveryProofsService } from './delivery-proofs.service';
+import { AppError } from '../common/errors/app-error';
+import { ErrorCode } from '../common/errors/error-codes';
 
 const binding = {
   paymentTripId: 'payment-trip',
@@ -127,6 +129,25 @@ describe('private delivery evidence', () => {
     storage.assertGuardDutyClean.mockRejectedValue(new Error('not clean yet'));
     await expect(service.complete('proof', binding)).rejects.toThrow('not clean yet');
     expect(db.deliveryProof.updateMany).not.toHaveBeenCalled();
+  });
+  it('keeps pending scans unreadable and pins the clean version on retry', async () => {
+    storage.isGuardDutyScanner.mockReturnValue(true);
+    storage.assertGuardDutyClean.mockRejectedValueOnce(
+      new AppError(ErrorCode.DOCUMENT_SCAN_PENDING, 409, 'Scan pending'),
+    );
+    await expect(service.complete('proof', binding)).rejects.toMatchObject({
+      code: 'DOCUMENT_SCAN_PENDING',
+      status: 409,
+    });
+    expect(db.deliveryProof.updateMany).not.toHaveBeenCalled();
+    await expect(service.read('proof', binding)).rejects.toMatchObject({ status: 409 });
+    expect(storage.downloadUrl).not.toHaveBeenCalled();
+    await expect(service.complete('proof', binding)).resolves.toMatchObject({ ready: true });
+    expect(storage.assertGuardDutyClean).toHaveBeenLastCalledWith(
+      expect.objectContaining({ storageVersionId: 'version-1', storageETag: 'etag' }),
+    );
+    expect(storage.scan).not.toHaveBeenCalled();
+    expect(db.deliveryProof.updateMany).toHaveBeenCalledTimes(1);
   });
   it('completion is idempotent and a fresh authorised read signs the pinned version', async () => {
     db.deliveryProof.findFirst.mockResolvedValue({

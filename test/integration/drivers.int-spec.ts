@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { decryptLicence } from '../../src/onboarding/profile-policy';
 import {
   bearer,
   createCustomer,
@@ -7,6 +8,7 @@ import {
   uniqueSubject,
 } from '../helpers/fixtures';
 import { createTestApp, type TestContext } from '../helpers/test-app';
+import { restrictedDatabaseUrl } from '../setup/test-database';
 
 /**
  * Driver self-bootstrap is deliberately body-free in the mobile flow: identity facts come from
@@ -57,6 +59,47 @@ describe('Driver self-registration', () => {
     const second = await register(driver.token).expect(200);
     expect(second.body.driverId).toBe(first.body.driverId);
     expect(await ctx.prisma.user.count({ where: { phone: driver.phone } })).toBe(1);
+  });
+
+  it('fails closed on legacy registration with a licence and no identity key', async () => {
+    const driver = signIn();
+    const result = await register(driver.token, {
+      drivingLicenseNumber: 'SYNTHETIC-DL-1234',
+    }).expect(503);
+    expect(result.body.error.code).toBe('KYC_PROVIDER_UNAVAILABLE');
+    expect(await ctx.prisma.user.count({ where: { phone: driver.phone } })).toBe(0);
+  });
+
+  it('encrypts registration under the restricted runtime role and preserves it on retry', async () => {
+    const identityKey = 'ab'.repeat(32);
+    const restricted = await createTestApp({
+      databaseUrl: restrictedDatabaseUrl(),
+      configOverrides: { ONBOARDING_IDENTITY_ENCRYPTION_KEY: identityKey },
+    });
+    try {
+      const driver = signIn();
+      const token = restricted.tokens.sign(driver.subject, { phoneNumber: driver.phone });
+      const registerLicence = (number: string) =>
+        request(restricted.server)
+          .post('/v1/drivers/me')
+          .set(bearer(token))
+          .send({ drivingLicenseNumber: number });
+      const number = 'SYNTHETIC-DL-1234';
+      const result = await registerLicence(number).expect(201);
+      const driverId = result.body.driverId as string;
+      expect(result.body.drivingLicenseNumber).toBeNull();
+      const saved = () => ctx.prisma.driver.findUniqueOrThrow({ where: { id: driverId } });
+      const original = await saved();
+      expect(original.drivingLicenseNumber).toBeNull();
+      expect(original.drivingLicenseLast4).toBe('1234');
+      expect(decryptLicence(original.drivingLicenseCiphertext ?? '', identityKey, driverId)).toBe(
+        number,
+      );
+      await registerLicence('SYNTHETIC-DL-6789').expect(200);
+      expect((await saved()).drivingLicenseCiphertext).toBe(original.drivingLicenseCiphertext);
+    } finally {
+      await restricted.close();
+    }
   });
 
   it('adds a driver profile and one wallet to the existing verified customer login', async () => {

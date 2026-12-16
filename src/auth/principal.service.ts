@@ -31,7 +31,7 @@ export class PrincipalService {
             id: true,
             role: true,
             status: true,
-            driver: { select: { id: true, approvalStatus: true } },
+            driver: { select: { id: true, approvalStatus: true, partnerDeletedAt: true } },
             customer: { select: { id: true } },
           },
         },
@@ -43,7 +43,8 @@ export class PrincipalService {
     }
 
     const { user } = identity;
-    if (user.status !== 'ACTIVE') {
+    const partnerClosed = Boolean(user.driver?.partnerDeletedAt);
+    if (user.status !== 'ACTIVE' || (user.role === 'DRIVER' && partnerClosed && !user.customer)) {
       throw new AppError(
         ErrorCode.ACCOUNT_DISABLED,
         HttpStatus.FORBIDDEN,
@@ -53,8 +54,8 @@ export class PrincipalService {
 
     return {
       userId: user.id,
-      role: user.role,
-      driver: user.driver
+      role: user.role === 'DRIVER' && partnerClosed ? 'CUSTOMER' : user.role,
+      driver: user.driver && !partnerClosed
         ? { id: user.driver.id, approvalStatus: user.driver.approvalStatus }
         : null,
       customer: user.customer ? { id: user.customer.id } : null,

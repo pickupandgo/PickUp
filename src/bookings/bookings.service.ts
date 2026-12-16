@@ -591,6 +591,13 @@ export class BookingsService {
 
     const rule = await this.feeRules.resolve(tx, frozen.vehicleCategory, confirmedAt);
     const feePaise = this.feeRules.feeFor(rule, frozen.farePaise);
+    if (rule.ruleType === 'FIXED' && feePaise > 0n) {
+      throw new AppError(
+        ErrorCode.FEE_RULE_NOT_CONFIGURED,
+        HttpStatus.CONFLICT,
+        'A percentage commission rule is required for this booking',
+      );
+    }
     const shares = allocatePlatformFee(
       feePaise,
       frozen.stops.map((stop) => ({ sequence: stop.sequence, farePaise: stop.farePaise })),

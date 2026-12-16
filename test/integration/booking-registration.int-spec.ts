@@ -156,7 +156,7 @@ describe('Booking registration from fare quotes', () => {
       expect(await redeemedAt(quote.quoteId)).toEqual(booking.confirmedAt);
     });
 
-    it('rounds a percentage fee half up and takes a fixed fee as is, as the database checks', async () => {
+    it('rounds percentage commission half up and refuses a fixed charge for new bookings', async () => {
       const customer = await createCustomer(ctx);
       // 10% of Rs 100.05 is exactly Rs 10.005: half up to 1,001 paise.
       const half = await quoteFor(customer, [3_335, 6_670]);
@@ -166,10 +166,9 @@ describe('Booking registration from fare quotes', () => {
       expect(await feeShares(halfBooked.body.bookingId as string)).toEqual([334n, 667n]);
 
       const fixed = await quoteFor(customer, [25_000, 25_000], { vehicleCategory: fixedCategory });
-      const fixedBooked = await register(registration(customer, fixed.quoteId)).expect(201);
-      expect(fixedBooked.body.platformFeePaise).toBe(1_001);
-      // Equal drops tie on the remainder: the lower sequence gets the paisa.
-      expect(await feeShares(fixedBooked.body.bookingId as string)).toEqual([501n, 500n]);
+      const refused = await register(registration(customer, fixed.quoteId)).expect(409);
+      expect(refused.body.error.code).toBe('FEE_RULE_NOT_CONFIGURED');
+      expect(await redeemedAt(fixed.quoteId)).toBeNull();
     });
 
     it('shows a historical booking without a snapshot: no quote, no stops, the pinned fee', async () => {

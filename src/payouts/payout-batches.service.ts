@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { recordAdminAction } from '../audit/admin-actions';
@@ -60,6 +61,7 @@ export class PayoutBatchesService {
   ) {}
 
   async prepare(input: PrepareBatchInput): Promise<PrepareResult> {
+    requireRazorpay(this.config);
     const existing = await this.prisma.payoutBatch.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
     });

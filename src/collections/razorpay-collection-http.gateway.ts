@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -80,11 +81,12 @@ export class RazorpayCollectionHttpGateway extends CollectionLinkGateway {
 
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
     super();
+    const razorpay = requireRazorpay(config);
     this.http = new RazorpayHttpClient({
-      keyId: config.razorpay.keyId,
-      keySecret: config.razorpay.keySecret,
-      baseUrl: config.razorpay.apiBaseUrl,
-      timeoutMs: config.razorpay.timeoutMs,
+      keyId: razorpay.keyId,
+      keySecret: razorpay.keySecret,
+      baseUrl: razorpay.apiBaseUrl,
+      timeoutMs: razorpay.timeoutMs,
       name: RazorpayCollectionHttpGateway.name,
     });
   }

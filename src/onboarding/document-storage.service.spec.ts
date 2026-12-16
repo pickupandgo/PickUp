@@ -1,4 +1,10 @@
-import { GetObjectCommand, GetObjectTaggingCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  GetObjectTaggingCommand,
+  HeadObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3';
 import type { AppConfig } from '../config/app-config';
 import { DocumentStorageService } from './document-storage.service';
 
@@ -25,6 +31,51 @@ const config = {
 } as unknown as AppConfig;
 
 describe('DocumentStorageService', () => {
+  it('reads an exact original onboarding version when it is absent from test storage', async () => {
+    const service = new DocumentStorageService({
+      ...config,
+      documents: {
+        ...config.documents,
+        storage: { ...config.documents.storage!, originalReadBucket: 'original-documents' },
+      },
+    });
+    const client = Reflect.get(service, 'client') as S3Client;
+    const send = jest.spyOn(client, 'send') as jest.SpyInstance;
+    send.mockRejectedValueOnce(
+      new S3ServiceException({
+        name: 'NotFound',
+        $fault: 'client',
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
+    send.mockResolvedValueOnce({ VersionId: 'original-version', ServerSideEncryption: 'AES256' });
+
+    const url = new URL(
+      await service.downloadUrl('onboarding/test/document', 60, 'original-version'),
+    );
+
+    expect(url.pathname).toBe('/original-documents/onboarding/test/document');
+    expect(url.searchParams.get('versionId')).toBe('original-version');
+    expect(send.mock.calls.map(([command]) => command.input.Bucket)).toEqual([
+      'private-documents',
+      'original-documents',
+    ]);
+  });
+
+  it('keeps unpinned onboarding documents on test storage', async () => {
+    const service = new DocumentStorageService({
+      ...config,
+      documents: {
+        ...config.documents,
+        storage: { ...config.documents.storage!, originalReadBucket: 'original-documents' },
+      },
+    });
+    const url = new URL(await service.downloadUrl('onboarding/test/document'));
+
+    expect(url.pathname).toBe('/private-documents/onboarding/test/document');
+    expect(url.searchParams.get('versionId')).toBeNull();
+  });
+
   it('presigns unknown nonempty photo bytes without an empty-body checksum', async () => {
     const service = new DocumentStorageService(config);
     const plan = await service.uploadUrl({
@@ -97,7 +148,16 @@ describe('DocumentStorageService', () => {
     });
   });
 
-  it("requires GuardDuty's clean tag on the exact immutable object version", async () => {
+  it.each([
+    ['NO_THREATS_FOUND', 'version-1', null],
+    [undefined, 'version-1', 'DOCUMENT_SCAN_PENDING'],
+    ['THREATS_FOUND', 'version-1', 'DOCUMENT_SCAN_REJECTED'],
+    ['ACCESS_DENIED', 'version-1', 'DOCUMENT_SCAN_REJECTED'],
+    ['FAILED', 'version-1', 'DOCUMENT_SCAN_REJECTED'],
+    ['UNSUPPORTED', 'version-1', 'DOCUMENT_SCAN_REJECTED'],
+    ['NO_THREATS_FOUND', 'wrong-version', 'DOCUMENT_STORAGE_UNAVAILABLE'],
+    [undefined, 'wrong-version', 'DOCUMENT_STORAGE_UNAVAILABLE'],
+  ])('validates scan status %s and object version %s', async (scanStatus, version, code) => {
     const service = new DocumentStorageService({
       ...config,
       documents: {
@@ -118,27 +178,27 @@ describe('DocumentStorageService', () => {
             ContentType: 'image/jpeg',
             Metadata: { documentid: 'doc-1' },
             ServerSideEncryption: 'AES256',
-            VersionId: 'version-1',
+            VersionId: version,
             ETag: 'etag-1',
           });
         if (command instanceof GetObjectTaggingCommand)
           return Promise.resolve({
-            TagSet: [{ Key: 'GuardDutyMalwareScanStatus', Value: 'NO_THREATS_FOUND' }],
+            TagSet: scanStatus ? [{ Key: 'GuardDutyMalwareScanStatus', Value: scanStatus }] : [],
           });
         throw new Error('unexpected command');
       }),
     });
-    await expect(
-      service.assertGuardDutyClean({
-        key: 'private/key',
-        contentType: 'image/jpeg',
-        sizeBytes: 10,
-        documentId: 'doc-1',
-        checksumSha256: 'a'.repeat(64),
-        storageVersionId: 'version-1',
-        storageETag: 'etag-1',
-      }),
-    ).resolves.toBeUndefined();
+    const verification = service.assertGuardDutyClean({
+      key: 'private/key',
+      contentType: 'image/jpeg',
+      sizeBytes: 10,
+      documentId: 'doc-1',
+      checksumSha256: 'a'.repeat(64),
+      storageVersionId: 'version-1',
+      storageETag: 'etag-1',
+    });
+    if (code) await expect(verification).rejects.toMatchObject({ code });
+    else await expect(verification).resolves.toBeUndefined();
   });
 
   it('rejects object metadata that does not match the signed upload request', async () => {

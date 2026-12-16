@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
@@ -117,6 +118,9 @@ export class RefundsService {
     idempotencyKey: string,
     input: RefundRequestInput,
   ): Promise<RequestRefundResult> {
+    if (input.kind === 'PROVIDER') {
+      requireRazorpay(this.config);
+    }
     const key = `admin:${admin.userId}:${idempotencyKey}`;
     const existing = await this.prisma.paymentRefund.findUnique({
       where: { idempotencyKey: key },
@@ -259,6 +263,7 @@ export class RefundsService {
     if (refund.kind !== 'PROVIDER' || !refund.providerPaymentId) {
       return { refund: await this.view(refundId), outcome: 'NOT_A_PROVIDER_REFUND' };
     }
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw refundsNotConfigured();
     }
@@ -299,6 +304,7 @@ export class RefundsService {
       );
     }
     if (refund.submitAttempts > 0) {
+      requireRazorpay(this.config);
       if (!this.gateway.enabled || !refund.providerPaymentId) {
         throw refundsNotConfigured();
       }

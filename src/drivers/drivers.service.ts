@@ -1,8 +1,10 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal, SignedInIdentity } from '../auth/principal';
 import { requireDriver } from '../auth/require-driver';
 import { AppError } from '../common/errors/app-error';
 import { ErrorCode } from '../common/errors/error-codes';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { encryptLicence } from '../onboarding/profile-policy';
 import { PrismaService } from '../prisma/prisma.service';
 import type { DriverAccountResponse } from './drivers.dto';
 
@@ -36,7 +38,10 @@ export interface DriverRegistrationResult {
 export class DriversService {
   private readonly logger = new Logger(DriversService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   async register(
     identity: SignedInIdentity,
@@ -73,7 +78,17 @@ export class DriversService {
       ? params.drivingLicenseNumber.trim().toUpperCase().slice(0, 50)
       : null;
 
-    const [row] = await this.prisma.$queryRaw<RegistrationRow[]>`
+    const identityKey = this.config.onboarding.identityEncryptionKey;
+    if (trimmedLicenseNumber && !identityKey) {
+      throw new AppError(
+        ErrorCode.KYC_PROVIDER_UNAVAILABLE,
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'Protected licence submission is unavailable',
+      );
+    }
+
+    const row = await this.prisma.runInTransaction(async (tx) => {
+      const [result] = await tx.$queryRaw<RegistrationRow[]>`
       SELECT outcome,
              registered_user_id AS "userId",
              registered_driver_id AS "driverId"
@@ -86,8 +101,33 @@ export class DriversService {
           ${trimmedVehicleType},
           ${trimmedVehicleMakeModel},
           ${trimmedVehicleRegistration},
-          ${trimmedLicenseNumber}
+          NULL
         )`;
+      if (
+        trimmedLicenseNumber &&
+        identityKey &&
+        result?.driverId &&
+        (result.outcome === 'CREATED' || result.outcome === 'EXISTING')
+      ) {
+        // A registration retry must preserve previously recorded identity information.
+        await tx.driver.updateMany({
+          where: {
+            id: result.driverId,
+            drivingLicenseNumber: null,
+            drivingLicenseCiphertext: null,
+          },
+          data: {
+            drivingLicenseCiphertext: encryptLicence(
+              trimmedLicenseNumber,
+              identityKey,
+              result.driverId,
+            ),
+            drivingLicenseLast4: trimmedLicenseNumber.slice(-4),
+          },
+        });
+      }
+      return result;
+    });
 
     switch (row?.outcome) {
       case 'CREATED':

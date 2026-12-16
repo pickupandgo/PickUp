@@ -56,6 +56,22 @@ const OBLIGATION_MIGRATION = '20261018120100_obligation_collections';
 const MIXED_EARNINGS_MIGRATION = '20261019120000_mixed_earnings_payout_hold';
 const REFUND_ENUM_MIGRATION = '20261020120000_partially_refunded_enum';
 const REFUNDS_MIGRATION = '20261020120100_refunds';
+// These two historical reversals omit comments from the original PL/pgSQL body.
+// Ignore only the known comment lines when comparing the corresponding boundary.
+const REGISTRATION_COMMENTS = {
+  '20261021130000_driver_registration_details': [
+    'register_driver',
+    ['-- Ensure wallet exists'],
+  ],
+  '20261021140000_customer_registration_details': [
+    'register_customer',
+    [
+      '-- A CUSTOMER user without its profile row can only come from manual repair; add it.',
+      '-- A concurrent registration (same sign-in or same phone) committed first. The inserts',
+      '-- above were rolled back; look again and report what is there now.',
+    ],
+  ],
+};
 const PREFLIGHT_SQL = path.join(ROOT, 'prisma', 'sql', 'preflight-payment-flow.sql');
 const DEFAULT_SOURCES = [
   'multipleride_legacy_snapshot_test',
@@ -193,7 +209,8 @@ async function rowFingerprints(client, columnsByTable) {
 }
 
 /** One line per schema object; equal lists mean equal schemas. */
-async function catalog(client) {
+async function catalog(client, downBoundary) {
+  const [registrationRoutine, commentLines] = REGISTRATION_COMMENTS[downBoundary] ?? [null, []];
   const { rows } = await client.query(`
     SELECT kind || ' ' || name || ' :: ' || definition AS line FROM (
       SELECT 'table' AS kind, c.relname AS name,
@@ -233,7 +250,12 @@ async function catalog(client) {
        WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
       UNION ALL
       SELECT 'function', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
-             md5(pg_get_functiondef(p.oid))
+             md5(CASE WHEN p.proname = $1::name THEN (
+               SELECT string_agg(line, chr(10) ORDER BY ord)
+                 FROM unnest(string_to_array(pg_get_functiondef(p.oid), chr(10)))
+                      WITH ORDINALITY AS source(line, ord)
+                WHERE NOT (btrim(line, ' ' || chr(9) || chr(13)) = ANY($2::text[]))
+             ) ELSE pg_get_functiondef(p.oid) END)
         FROM pg_proc p
        WHERE p.pronamespace = 'public'::regnamespace AND p.prokind IN ('f', 'p')
       UNION ALL
@@ -243,7 +265,7 @@ async function catalog(client) {
        WHERE t.typnamespace = 'public'::regnamespace
        GROUP BY t.typname
     ) objects
-    ORDER BY 1`);
+    ORDER BY 1`, [registrationRoutine, commentLines]);
   return rows.map((row) => row.line);
 }
 
@@ -932,10 +954,8 @@ async function freshReference(admin) {
 }
 
 /**
- * The schema before each migration that has a down.sql, built by applying the migration files
- * directly, in order (independently of any down.sql). Applying all of them must give the
- * fresh-install schema. Then each down.sql runs on that empty schema, newest first, and must land
- * on the schema before its migration; and one refusal that needs the earlier schema is checked.
+ * Check each down.sql at its original schema boundary. Later forward-only migrations are
+ * validated by the full forward comparison and remain outside these individual reversals.
  */
 async function levelReferences(admin, fresh) {
   console.log(`\n== Schema before each reversible migration (${LEVELS_DB})`);
@@ -956,11 +976,11 @@ async function levelReferences(admin, fresh) {
     }
   }
   await createDatabase(admin, LEVELS_DB);
-  return withDatabase(LEVELS_DB, async (client) => {
+  const levels = await withDatabase(LEVELS_DB, async (client) => {
     const levels = new Map();
     for (const name of names) {
       if (hasDown(name)) {
-        levels.set(name, await catalog(client));
+        levels.set(name, await catalog(client, name));
         pass(`schema before ${name}: ${levels.get(name).length} schema objects`);
       }
       await client.query(migrationSql(name));
@@ -972,32 +992,34 @@ async function levelReferences(admin, fresh) {
       fresh,
     );
 
-    for (const name of [...reversible].reverse()) {
+    return levels;
+  });
+  const boundary = 'multipleride_boundary_migcheck_test';
+  for (const name of reversible) {
+    await createDatabase(admin, boundary);
+    await withDatabase(boundary, async (client) => {
+      for (const migration of names.slice(0, names.indexOf(name) + 1)) {
+        await client.query(migrationSql(migration));
+      }
       const refused = await runDown(client, name);
       if (refused) {
-        fail('levels', `${name} down.sql on an empty schema: ${refused}`);
-        return levels;
+        fail('levels', `${name} down.sql at its historical boundary: ${refused}`);
+        return;
       }
       compareCatalogs(
         'levels',
         `${name} down.sql = schema before it`,
-        await catalog(client),
+        await catalog(client, name),
         levels.get(name),
       );
-    }
-
-    // The snapshot migration again (the stop schema doesn't matter here), then a 6-drop quote.
-    await client.query(migrationSql(SNAPSHOT_MIGRATION));
-    await client.query(SIX_DROP_QUOTE_SQL);
-    await expectRefused(
-      'levels',
-      client,
-      SNAPSHOT_MIGRATION,
-      /more than 5 drops/,
-      'a quote has more than 5 drops',
-    );
-    return levels;
-  });
+      if (name === SNAPSHOT_MIGRATION) {
+        await client.query(migrationSql(name));
+        await client.query(SIX_DROP_QUOTE_SQL);
+        await expectRefused('levels', client, name, /more than 5 drops/, 'a quote has more than 5 drops');
+      }
+    });
+  }
+  return levels;
 }
 
 async function checkSource(admin, source, references) {
@@ -1092,7 +1114,7 @@ async function checkSource(admin, source, references) {
       compareCatalogs(
         scope,
         `down ${name}: schema = schema before it`,
-        await catalog(client),
+        await catalog(client, name),
         references.levels.get(name),
       );
     }

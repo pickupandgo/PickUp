@@ -1,6 +1,6 @@
 # MultipleRide Backend: Payments + Driver Wallet
 
-NestJS service that owns the money side of MultipleRide V1 for Nikhil Enterprises: driver wallet top-ups, customer booking payments, pickup/delivery collection (cash or booking-linked Razorpay link/QR), the 10% platform fee, per-trip driver earnings, Razorpay merchant-settlement tracking, bank-account validation and the weekly Monday payout to verified bank accounts. Dispatch, stops and OTPs stay in the trip engine, which reports events through `/v1/internal/*`. Decisions and their status: [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md).
+The NestJS Backend owns fare quotes, payment collections, versioned ride commission, driver wallets and per-trip earnings. Dispatch, stops and OTPs stay in the trip Engine, which reports events through `/v1/internal/*`. AWS starts with cash payments, zero customer surcharge and Razorpay explicitly disabled. Checkout, settlement, refunds and RazorpayX remain available for controlled future activation. [AWS cash-only release runbook](docs/AWS_CASH_ONLY_RELEASE.md) · [Business decisions](docs/OPEN_DECISIONS.md)
 
 Amounts are always integer paise (₹1 = 100 paise), rounded HALF_UP where a percentage applies. PostgreSQL is the only financial source of truth. Customer payment, merchant settlement, driver earning, payout and wallet are separate records.
 
@@ -54,7 +54,7 @@ npm run provision -- create-admin  --phone +91XXXXXXXXXX --subject <firebase-uid
 | `npm run test:int` | Integration tests against the local `multipleride_test` database. It is wiped on every run, and the suite refuses any database whose name doesn't end in `_test`. |
 | `npm run lint` / `npm run typecheck` / `npm run format:check` | Static checks |
 | `npm run build` | Prisma client and compiled JS in `dist/`. No database needed. |
-| `npm run e2e:local` | Builds, then runs the whole money flow through the HTTP API (₹500 fare → settlement → Monday batch → payout → PAID) on a separate `multipleride_e2e` database and port 3100, printing each call as `curl`. See [docs/RAZORPAY_INTEGRATION.md §16](docs/RAZORPAY_INTEGRATION.md). |
+| `npm run e2e:local` | Builds and runs payment, cash, settlement, payout and refund scenarios on a disposable PostgreSQL database with local identity and payment fixtures. [E2E setup](docs/RAZORPAY_INTEGRATION.md#16-end-to-end-run-with-api-calls-npm-run-e2elocal) |
 
 The integration suite includes the master prompt's financial-integrity tests (§18). The traceability doc maps each one to its test.
 

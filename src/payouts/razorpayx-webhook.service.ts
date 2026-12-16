@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { createHash } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
@@ -55,6 +56,7 @@ export class RazorpayXWebhookService {
   ) {}
 
   async handle(request: WebhookRequest): Promise<WebhookResult> {
+    requireRazorpay(this.config);
     const secrets = this.config.payouts.webhookSecrets;
     if (secrets.length === 0) {
       throw notConfigured();

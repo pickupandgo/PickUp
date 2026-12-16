@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import type { AppConfig } from '../config/app-config';
 import { assertNotes, assertPattern, RazorpayHttpClient } from '../razorpay/razorpay-http-client';
 import {
@@ -34,11 +35,12 @@ export class RazorpayRefundHttpGateway extends RefundGateway {
 
   constructor(config: AppConfig) {
     super();
+    const razorpay = requireRazorpay(config);
     this.http = new RazorpayHttpClient({
-      keyId: config.razorpay.keyId,
-      keySecret: config.razorpay.keySecret,
-      baseUrl: config.razorpay.apiBaseUrl,
-      timeoutMs: config.razorpay.timeoutMs,
+      keyId: razorpay.keyId,
+      keySecret: razorpay.keySecret,
+      baseUrl: razorpay.apiBaseUrl,
+      timeoutMs: razorpay.timeoutMs,
       name: RazorpayRefundHttpGateway.name,
     });
   }

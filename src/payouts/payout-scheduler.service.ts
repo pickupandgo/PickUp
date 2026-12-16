@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import {
   Inject,
   Injectable,
@@ -86,6 +87,11 @@ export class PayoutSchedulerService implements OnApplicationBootstrap, OnModuleD
         schedule.timeZone,
       ).toISOString(),
     };
+  }
+
+  async runForAdmin(): Promise<PayoutBatch | null> {
+    requireRazorpay(this.config);
+    return this.tick();
   }
 
   /** One scheduler pass. Public for tests and ops tooling. Returns this cycle's batch, if any. */

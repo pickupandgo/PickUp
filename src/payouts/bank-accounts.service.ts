@@ -1,4 +1,6 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { requireRazorpay } from '../razorpay/razorpay-availability';
+import { Inject, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
 import { requireDriver } from '../auth/require-driver';
 import { recordAdminAction } from '../audit/admin-actions';
@@ -74,6 +76,7 @@ export class BankAccountsService {
     private readonly prisma: PrismaService,
     private readonly gateway: PayoutGateway,
     private readonly clock: Clock,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /**
@@ -84,6 +87,7 @@ export class BankAccountsService {
   async startInitialValidation(
     account: DriverBankAccount,
   ): Promise<BankAccountVerification | null> {
+    requireRazorpay(this.config);
     try {
       return await this.startValidation(account, null);
     } catch (error) {
@@ -349,6 +353,7 @@ export class BankAccountsService {
 
   /** Admin starts a new bank validation (pending account, or a suspended one being reviewed). */
   async revalidate(admin: Principal, bankAccountId: string): Promise<BankAccountVerification> {
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw notConfigured();
     }
@@ -400,6 +405,7 @@ export class BankAccountsService {
     bankAccountId: string,
     validationId: string,
   ): Promise<BankAccountVerification> {
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw notConfigured();
     }

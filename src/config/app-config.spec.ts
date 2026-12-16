@@ -37,8 +37,8 @@ describe('loadConfig', () => {
     expect(config.swaggerEnabled).toBe(false);
     expect(config.auth.provider).toBe('firebase');
     expect(config.auth.jwksUrl).toContain('securetoken@system.gserviceaccount.com');
-    expect(config.razorpay.mode).toBe('test');
-    expect(config.razorpay.apiBaseUrl).toBe('https://api.razorpay.com');
+    expect(config.razorpay?.mode).toBe('test');
+    expect(config.razorpay?.apiBaseUrl).toBe('https://api.razorpay.com');
     expect(config.wallet.topUpMinPaise).toBe(100n);
     expect(config.wallet.topUpMaxPaise).toBe(500_000n);
     expect(Object.isFrozen(config.razorpay)).toBe(true);
@@ -49,7 +49,7 @@ describe('loadConfig', () => {
     expect(
       loadConfig(
         validEnv({ RAZORPAY_KEY_ID: 'rzp_live_AbCdEf123456', SETTLEMENT_PROVIDER: 'disabled' }),
-      ).razorpay.mode,
+      ).razorpay?.mode,
     ).toBe('live');
   });
 
@@ -269,7 +269,7 @@ describe('loadConfig', () => {
   it('accepts both webhook secrets during a rotation', () => {
     const previous = 'previous_webhook_secret_value_0123456789';
     const config = loadConfig(validEnv({ RAZORPAY_WEBHOOK_SECRET_PREVIOUS: previous }));
-    expect(config.razorpay.webhookSecrets).toEqual([WEBHOOK_SECRET, previous]);
+    expect(config.razorpay?.webhookSecrets).toEqual([WEBHOOK_SECRET, previous]);
   });
 
   it('lists every missing variable by name, treating blank values as missing', () => {
@@ -571,12 +571,86 @@ describe('loadConfig', () => {
   });
 });
 
-it('validates the independent customer platform fee policy and default 10 percent', () => {
-  expect(loadConfig(validEnv()).fare.customerPlatformFeeBps).toBe(1000);
+it('defaults the customer platform surcharge to zero and preserves explicit rates', () => {
+  expect(loadConfig(validEnv()).fare.customerPlatformFeeBps).toBe(0);
+  expect(
+    loadConfig(validEnv({ FARE_CUSTOMER_PLATFORM_FEE_BPS: '1000' })).fare.customerPlatformFeeBps,
+  ).toBe(1000);
   expect(
     loadConfig(validEnv({ FARE_CUSTOMER_PLATFORM_FEE_BPS: '0' })).fare.customerPlatformFeeBps,
   ).toBe(0);
   expect(() => loadConfig(validEnv({ FARE_CUSTOMER_PLATFORM_FEE_BPS: '-1' }))).toThrow(
     ConfigurationError,
   );
+});
+
+describe('RAZORPAY_ENABLED', () => {
+  const noCredentials = validEnv({
+    NODE_ENV: 'production',
+    RAZORPAY_KEY_ID: '',
+    RAZORPAY_KEY_SECRET: '',
+    RAZORPAY_WEBHOOK_SECRET: '',
+  });
+
+  it('can disable Razorpay in production without credentials', () => {
+    const config = loadConfig({ ...noCredentials, RAZORPAY_ENABLED: 'false' });
+    expect(config.razorpay).toBeNull();
+    expect(config.settlements).toMatchObject({ provider: null, syncIntervalMinutes: 0 });
+    expect(config.payouts).toMatchObject({ provider: null, razorpayx: null, webhookSecrets: [] });
+    expect(config.simulation.enabled).toBe(false);
+  });
+
+  it('discards valid and malformed stale credentials and endpoints', () => {
+    const config = loadConfig(
+      validEnv({
+        RAZORPAY_ENABLED: 'false',
+        RAZORPAY_API_BASE_URL: 'stale endpoint',
+        RAZORPAYX_KEY_ID: 'malformed',
+        RAZORPAYX_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      }),
+    );
+    expect(config.razorpay).toBeNull();
+    expect(config.payouts.razorpayx).toBeNull();
+    expect(config.payouts.webhookSecrets).toEqual([]);
+  });
+
+  it.each([undefined, 'true'])('requires credentials when enabled or unset (%j)', (flag) => {
+    const env = flag === undefined ? noCredentials : { ...noCredentials, RAZORPAY_ENABLED: flag };
+    expect(problemsFor(env).join('\n')).toMatch(
+      /RAZORPAY_KEY_ID:.*\nRAZORPAY_KEY_SECRET:.*\nRAZORPAY_WEBHOOK_SECRET:/,
+    );
+  });
+
+  it.each(['', 'TRUE', '0', 'yes'])('rejects invalid switch value %j', (flag) => {
+    expect(problemsFor(validEnv({ RAZORPAY_ENABLED: flag })).join()).toMatch(/RAZORPAY_ENABLED:/);
+  });
+  it('requires live key formats for explicit production activation', () => {
+    const env = validEnv({
+      NODE_ENV: 'production',
+      RAZORPAY_ENABLED: 'true',
+      SETTLEMENT_PROVIDER: 'disabled',
+    });
+    expect(problemsFor(env).join()).toMatch(/RAZORPAY_KEY_ID:.*live key/);
+    expect(loadConfig({ ...env, RAZORPAY_KEY_ID: 'rzp_live_UnitTesting' }).razorpay?.mode).toBe(
+      'live',
+    );
+  });
+
+  it.each([
+    ['REFUND_PROVIDER', 'razorpay'],
+    ['COLLECTION_LINK_PROVIDER', 'razorpay_qr_code'],
+    ['PAYOUT_PROVIDER', 'razorpayx'],
+    ['SETTLEMENT_PROVIDER', 'razorpay'],
+    ['PAYOUT_SCHEDULE_ENABLED', 'true'],
+    ['PAYOUT_AUTO_EXECUTE', 'true'],
+    ['SETTLEMENT_SYNC_INTERVAL_MINUTES', '1'],
+    ['SETTLEMENT_RECON_VERIFIED', 'true'],
+    ['REFUNDS_PROVIDER_VERIFIED', 'true'],
+    ['RAZORPAYX_CAPABILITIES_CONFIRMED', 'true'],
+    ['COLLECTION_LINK_PROVIDER', 'simulated'],
+  ])('refuses %s=%s when disabled', (key, value) => {
+    expect(
+      problemsFor({ ...noCredentials, RAZORPAY_ENABLED: 'false', [key]: value }).join(),
+    ).toContain(`${key}:`);
+  });
 });
