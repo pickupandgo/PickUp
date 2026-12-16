@@ -310,7 +310,7 @@ function RootNavigator({ splashComplete, onSplashComplete }: { splashComplete: b
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent={true} />
+      <StatusBar barStyle="dark-content" />
       <ErrorBoundary>
           <SessionProvider>
             <SessionContent />

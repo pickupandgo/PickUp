@@ -76,11 +76,6 @@ react {
 }
 
 /**
- * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
- */
-def enableProguardInReleaseBuilds = false
-
-/**
  * The preferred build flavor of JavaScriptCore (JSC)
  *
  * For example, to use the international variant, you can use:
@@ -117,7 +112,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         externalNativeBuild { cmake { arguments '-DCMAKE_OBJECT_PATH_MAX=240' } }
-        versionCode 1
+        versionCode 9
         versionName "1.0"
         manifestPlaceholders = [GOOGLE_MAPS_API_KEY: mapsApiKey]
         resValue "string", "build_config_package", "com.multipleride.customer"
@@ -147,14 +142,15 @@ android {
         }
         release {
             signingConfig(releaseSigningConfigured ? signingConfigs.release : null)
-            minifyEnabled enableProguardInReleaseBuilds
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
         internal {
             initWith release
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
-            versionNameSuffix '-internal'
+            versionNameSuffix '-aws-https'
         }
     }
 }

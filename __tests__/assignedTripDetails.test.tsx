@@ -5,13 +5,14 @@ import Screen from '../src/screens/tracking/CustomerLiveTrackingScreen';
 import { savedCollectionPreference } from '../src/state/collectionPreference';
 let mockStatus = 'DRIVER_ASSIGNED';
 let mockOtp: string | null = null;
+let mockLocationStatus = 'live';
 const mockPickup = { latitude: 26, longitude: 73, address: 'Pickup road' };
 const mockPoint = { latitude: 26.01, longitude: 73.01 };
 const mockSet = jest.fn();
 const mockTrip = () => ({ id: 'trip', rideId: 'ride', driverId: 'driver', status: mockStatus, vehicleType: 'TWO_WHEELER', pickup: mockPickup, stops: [{ sequence: 1, status: 'PENDING', location: { latitude: 26.1, longitude: 73.1, address: 'Drop road' } }], paymentBookingId: 'payment', metadata: { specialInstructions: 'Fragile\nPayment preference: UPI (driver collection).' } });
 jest.mock('../src/state/BookingContext', () => ({ useBooking: () => ({ trip: mockTrip(), setTrip: mockSet, ride: { id: 'ride', quoteId: 'quote', paymentMethod: 'PAY_AT_PICKUP' }, assignedDriver: { id: 'driver', name: 'Test driver', vehicleType: 'PICKUP_TRUCK' }, setAssignedDriver: mockSet, draft: { drops: [] } }) }));
 jest.mock('../src/hooks/useTripStatus', () => ({ useTripStatus: () => ({ trip: undefined }) }));
-jest.mock('../src/hooks/useAssignedDriverLocation', () => ({ useAssignedDriverLocation: () => ({ point: mockPoint, status: 'live', refresh: jest.fn() }) }));
+jest.mock('../src/hooks/useAssignedDriverLocation', () => ({ useAssignedDriverLocation: () => ({ point: mockLocationStatus === 'live' ? mockPoint : undefined, status: mockLocationStatus, refresh: jest.fn() }) }));
 jest.mock('../src/hooks/useBookingPayment', () => ({ useBookingPayment: () => ({ booking: { farePaise: 7700, paymentMethod: 'PAY_AT_PICKUP', paymentStatus: 'UNPAID', stops: [], paymentGate: {} }, refresh: jest.fn() }) }));
 jest.mock('../src/hooks/useRideOtps', () => ({ useRideOtps: () => ({ otps: { pickup: { otp: mockOtp, withheld: 'PAYMENT_REQUIRED' }, stops: [] }, refresh: jest.fn() }) }));
 jest.mock('../src/hooks/useRoute', () => ({ useRoadRoute: jest.fn(() => ({ polyline: [], status: 'loading', retry: jest.fn() })) }));
@@ -20,7 +21,20 @@ jest.mock('../src/api/payments', () => ({ getFareQuote: jest.fn(async () => ({ q
 jest.mock('../src/components/map/MapCanvas', () => { const { View } = require('react-native'); return (props: any) => <View testID="assigned-map" {...props} />; });
 const text = (view: any) => JSON.stringify(view.toJSON());
 Object.defineProperty(require('react-native'), 'BackHandler', { configurable: true, value: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) } });
-beforeEach(() => { mockStatus = 'DRIVER_ASSIGNED'; mockOtp = null; jest.clearAllMocks(); });
+beforeEach(() => { mockStatus = 'DRIVER_ASSIGNED'; mockOtp = null; mockLocationStatus = 'live'; jest.clearAllMocks(); });
+it('shows LIVE and the driver marker only while a fresh assigned fix is available', async () => {
+  mockStatus = 'IN_TRANSIT';
+  let view: any;
+  await act(async () => { view = TestRenderer.create(<Screen />); });
+  expect(text(view)).toContain('LIVE');
+  expect(view.root.findByProps({ testID: 'assigned-map' }).props.markers.some((m: any) => m.kind === 'driver')).toBe(true);
+  mockLocationStatus = 'stale';
+  await act(async () => { view.update(<Screen />); });
+  expect(text(view)).not.toContain('"LIVE"');
+  expect(text(view)).toContain('Live location is temporarily unavailable');
+  expect(view.root.findByProps({ testID: 'assigned-map' }).props.markers.some((m: any) => m.kind === 'driver')).toBe(false);
+  act(() => view.unmount());
+});
 it('frames fresh assigned driver and pickup using authoritative category', async () => {
   let view: any; await act(async () => { view = TestRenderer.create(<Screen />); });
   const map = view.root.findByProps({ testID: 'assigned-map' });
