@@ -1,3 +1,4 @@
+import { WalletReceipt } from '../../screens/wallet/WalletReceipt';
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { WalletStackParamList } from '../../types/navigation';
@@ -30,7 +31,11 @@ export const WalletStack: React.FC = () => {
         component={RechargeResultScreen}
         options={{ gestureEnabled: false }}
       />
-      <Stack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
+      <Stack.Screen
+        name="TransactionHistory"
+        component={TransactionHistoryScreen}
+      />
+      <Stack.Screen name="WalletReceipt" component={WalletReceipt} />
     </Stack.Navigator>
   );
 };

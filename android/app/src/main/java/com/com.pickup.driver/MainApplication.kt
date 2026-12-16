@@ -24,6 +24,7 @@ class MainApplication : Application(), ReactApplication {
           add(OnboardingFilesPackage())
           add(PrivateDocumentsPackage())
           add(DeliveryCameraPackage())
+          add(PayoutReceiptPackage())
         },
     )
   }

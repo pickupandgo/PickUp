@@ -148,6 +148,8 @@ export async function runTopUp(
     } catch {
       return null;
     }
+    if (current.paymentId !== paymentId || current.amountPaise !== amountPaise)
+      return null;
     if (current.status === 'PAID') {
       return { kind: 'success', amountPaise, paymentId, balancePaise: null };
     }
@@ -187,9 +189,7 @@ export async function runTopUp(
     if (kind === 'network') {
       // The connection dropped mid-payment: the bank may still approve it.
       const settled = await waitForServer(interruptedPollAttempts);
-      return (
-        settled ?? failed(clientError('PAYMENT_INTERRUPTED'), true, paymentId)
-      );
+      return settled ?? pending;
     }
     // Checkout can report a cancel or failure although money moved (e.g. UPI approved in
     // another app, then the driver closed Checkout). Ask the server before deciding.
@@ -199,7 +199,7 @@ export async function runTopUp(
     }
     return kind === 'cancelled'
       ? { kind: 'cancelled', amountPaise, paymentId }
-      : failed(clientError('PAYMENT_NOT_COMPLETED'), true, paymentId);
+      : pending;
   }
 
   // 3. Server-side verification.
@@ -208,6 +208,11 @@ export async function runTopUp(
   if (body) {
     try {
       const result = await deps.api.verifyTopUp(paymentId, body);
+      if (
+        result.payment.paymentId !== paymentId ||
+        result.payment.amountPaise !== amountPaise
+      )
+        return pending;
       if (result.payment.status === 'PAID') {
         return {
           kind: 'success',

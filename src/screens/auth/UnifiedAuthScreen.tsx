@@ -30,7 +30,6 @@ export interface UnifiedAuthScreenProps {
   readonly onSendOtp?: (phone: string) => Promise<void>;
   readonly onLoginWithEmail?: (email: string, password: string) => Promise<boolean>;
   readonly onSignUpWithEmail?: (email: string, password: string) => Promise<boolean>;
-  readonly onReviewSignIn?: () => void;
   readonly isLoading?: boolean;
   readonly error?: string | null;
   readonly testID?: string;
@@ -40,7 +39,6 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
   navigation,
   initialMode = 'login',
   onSendOtp,
-  onReviewSignIn,
   isLoading = false,
   error = null,
   testID,
@@ -241,11 +239,6 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
           <Text style={styles.terms}>
             By continuing, you agree to MultipleRide's <Text style={styles.termsLink}>Terms of Service</Text>.
           </Text>
-          {onReviewSignIn && !isSignUp && (
-            <Pressable accessibilityRole="button" onPress={onReviewSignIn} disabled={busy} style={styles.toggleRow}>
-              <Text style={styles.toggleLink}>Google Play reviewer sign-in</Text>
-            </Pressable>
-          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

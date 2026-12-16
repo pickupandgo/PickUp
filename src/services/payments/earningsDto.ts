@@ -13,7 +13,7 @@ import {
 } from './responseChecks';
 
 /*
- * Driver earnings, weekly payouts and the payout bank account (raj_backend /v1/earnings,
+ * Driver earnings, bank payouts and the payout bank account (raj_backend /v1/earnings,
  * /v1/payouts, /v1/bank-account). Every state and amount comes from the server; the app never
  * derives "payable" or "paid" itself. The wallet balance is a separate thing and never appears
  * here.
@@ -22,7 +22,7 @@ import {
 export type EarningStatusDto =
   /** Customer paid online; Razorpay has not settled it to Nikhil Enterprises yet. */
   | 'AWAITING_SETTLEMENT'
-  /** Settled: goes out in the next Monday payout. */
+  /** Settled: eligible for the next reviewed batch. */
   | 'PAYABLE'
   /** Held for review (dispute, reversed payout, admin). */
   | 'ON_HOLD'
@@ -88,6 +88,14 @@ export type PayoutStatusDto =
   | 'REVERSED';
 
 export interface PayoutDto {
+  readonly sandbox?: boolean;
+  readonly reversedAt?: string | null;
+  readonly issue?:
+    | 'NOT_SENT'
+    | 'TRANSFER_FAILED'
+    | 'BANK_UNAVAILABLE'
+    | 'RETURNED';
+  readonly earningIds?: readonly string[];
   readonly payoutId: string;
   readonly grossAmountPaise: number;
   readonly tdsAmountPaise: number;
@@ -111,6 +119,7 @@ export type BankAccountStatusDto =
   | 'SUSPENDED';
 
 export interface BankAccountDto {
+  readonly sandbox?: boolean;
   readonly bankAccountId: string;
   readonly accountHolderName: string;
   readonly ifsc: string;
@@ -157,9 +166,16 @@ export function parseEarning(value: unknown): EarningDto {
   const other = wholeNumber(json.otherDeductionsPaise, 'earning deductions');
   const tds = wholeNumber(json.tdsAmountPaise, 'earning TDS');
   const net = wholeNumber(json.netAmountPaise, 'earning net');
-  const netCash = json.netCashPaise === undefined ? undefined : wholeNumber(json.netCashPaise, 'cash net');
-  const payout = json.payoutAmountPaise === undefined ? undefined : wholeNumber(json.payoutAmountPaise, 'payout amount');
-  if (netCash !== undefined && payout !== undefined && netCash + payout !== net) invalid('earning cash/payout split');
+  const netCash =
+    json.netCashPaise === undefined
+      ? undefined
+      : wholeNumber(json.netCashPaise, 'cash net');
+  const payout =
+    json.payoutAmountPaise === undefined
+      ? undefined
+      : wholeNumber(json.payoutAmountPaise, 'payout amount');
+  if (netCash !== undefined && payout !== undefined && netCash + payout !== net)
+    invalid('earning cash/payout split');
   if (net !== gross - fee - other - tds) {
     // The server's own invariant; refuse to show numbers that do not add up.
     invalid('earning amounts');
@@ -220,6 +236,24 @@ export function parsePayout(value: unknown): PayoutDto {
     invalid('payout amounts');
   }
   return {
+    sandbox: json.sandbox === undefined ? false : bool(json.sandbox, 'sandbox'),
+    reversedAt: nullableTimestamp(json.reversedAt ?? null, 'return date'),
+    issue:
+      json.issue == null
+        ? undefined
+        : oneOf(
+            json.issue,
+            [
+              'NOT_SENT',
+              'TRANSFER_FAILED',
+              'BANK_UNAVAILABLE',
+              'RETURNED',
+            ] as const,
+            'payout issue',
+          ),
+    earningIds: list(json.items, 'payout items').map(item =>
+      text(record(item, 'payout item').earningId, 'earning id', UUID_PATTERN),
+    ),
     payoutId: text(json.payoutId, 'payout id', UUID_PATTERN),
     grossAmountPaise: gross,
     tdsAmountPaise: tds,
@@ -247,10 +281,13 @@ export function parseBankAccount(value: unknown): BankAccountDto {
   const json = record(value, 'bank account');
   const status = oneOf(json.status, BANK_STATUSES, 'bank account status');
   const payoutsEnabled = bool(json.payoutsEnabled, 'payouts flag');
-  if (payoutsEnabled !== (status === 'VERIFIED')) {
+  const sandbox =
+    json.sandbox === undefined ? false : bool(json.sandbox, 'sandbox');
+  if (payoutsEnabled && (sandbox || status !== 'VERIFIED')) {
     invalid('bank account state');
   }
   return {
+    sandbox,
     bankAccountId: text(json.bankAccountId, 'bank account id', UUID_PATTERN),
     accountHolderName: text(json.accountHolderName, 'account holder'),
     ifsc: text(json.ifsc, 'IFSC', IFSC_PATTERN),

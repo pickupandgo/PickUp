@@ -37,6 +37,11 @@ export function toTransaction(entry: WalletTransactionDto): Transaction {
   const validDate = !Number.isNaN(createdAt.getTime());
   return {
     id: entry.id,
+    tripId: entry.tripId,
+    cashFarePaise: entry.cashFarePaise,
+    paymentMethod: entry.paymentMethod,
+    balanceAfterPaise: entry.balanceAfterPaise,
+    createdAt: entry.createdAt,
     type: entry.direction === 'CREDIT' ? 'credit' : 'debit',
     category: CATEGORY[entry.type],
     amount: paiseToRupees(entry.amountPaise),
@@ -45,6 +50,7 @@ export function toTransaction(entry: WalletTransactionDto): Transaction {
     description: descriptionFor(entry),
     date: validDate
       ? createdAt.toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
           day: 'numeric',
           month: 'short',
           year: 'numeric',
@@ -52,6 +58,7 @@ export function toTransaction(entry: WalletTransactionDto): Transaction {
       : '',
     time: validDate
       ? createdAt.toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
           hour: 'numeric',
           minute: '2-digit',
         })

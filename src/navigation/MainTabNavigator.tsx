@@ -21,8 +21,14 @@ import { TripController } from '../services/trip/TripController';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const TRIP_SCREENS_WITHOUT_TABS = new Set([
-  'ActiveTrip', 'ActiveTripChat', 'CollectPayment', 'DeliveryProofCamera',
-  'DeliveryProofPreview', 'TripCompleted', 'CancellationReason', 'CancellationProcessing',
+  'ActiveTrip',
+  'ActiveTripChat',
+  'CollectPayment',
+  'DeliveryProofCamera',
+  'DeliveryProofPreview',
+  'TripCompleted',
+  'CancellationReason',
+  'CancellationProcessing',
   'CancellationResult',
 ]);
 
@@ -47,52 +53,95 @@ export const MainTabNavigator: React.FC = () => {
   useEffect(() => {
     const tracking = TrackingService.getInstance();
     tracking.startSession();
-    return () => { tracking.detachSession(); incomingOffers.reset(); TripController.getInstance().resetSession(); };
+    return () => {
+      tracking.detachSession();
+      incomingOffers.reset();
+      TripController.getInstance().resetSession();
+    };
   }, []);
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.container}>
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarIcon: ({ focused }) => (
-          <Icon
-            name={TAB_ICONS[route.name]}
-            color={focused ? colors.primary : colors.homeMuted}
-            style={styles.tabIcon}
-          />
-        ),
-        tabBarLabel: ({ focused }) => (
-          <View style={styles.labelWrap}>
-            <Text style={[styles.tabLabel, { color: focused ? colors.primary : colors.homeMuted }]}>{t(TAB_LABEL_KEYS[route.name])}</Text>
-            <View style={[styles.indicator, !focused && styles.indicatorHidden]} />
-          </View>
-        ),
-        tabBarAccessibilityLabel: t(TAB_LABEL_KEYS[route.name]),
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.outline,
-        tabBarLabelStyle: styles.tabLabel,
-        // Preserve the existing 56dp content area. BottomTabBar applies the live
-        // bottom inset as padding itself; the custom total height must include it.
-        tabBarStyle: [styles.tabBar, { height: 56 + insets.bottom }],
-        tabBarItemStyle: styles.tabItem,
-        tabBarHideOnKeyboard: true,
-        sceneStyle: { paddingBottom: offerHeight },
-      })}
-    >
-      <Tab.Screen name="HomeTab" component={HomeStack} options={({ route }) =>
-        TRIP_SCREENS_WITHOUT_TABS.has(getFocusedRouteNameFromRoute(route) ?? '')
-          ? { tabBarStyle: styles.hiddenTabBar }
-          : {}
-      } />
-      <Tab.Screen name="TripsTab" component={TripsStack} />
-      <Tab.Screen name="EarningsTab" component={EarningsStack} />
-      <Tab.Screen name="WalletTab" component={WalletStack} />
-      <Tab.Screen name="AccountTab" component={AccountStack} options={{ popToTopOnBlur: false }} />
-    </Tab.Navigator>
-    <NotificationBanner />
-    <IncomingTripOffer onHeight={setOfferHeight} />
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          tabBarIcon: ({ focused }) => (
+            <Icon
+              name={TAB_ICONS[route.name]}
+              color={
+                focused
+                  ? route.name === 'EarningsTab'
+                    ? colors.homeGreen
+                    : colors.primary
+                  : colors.homeMuted
+              }
+              style={styles.tabIcon}
+            />
+          ),
+          tabBarLabel: ({ focused }) => (
+            <View style={styles.labelWrap}>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  {
+                    color: focused
+                      ? route.name === 'EarningsTab'
+                        ? colors.homeGreen
+                        : colors.primary
+                      : colors.homeMuted,
+                  },
+                ]}
+              >
+                {t(TAB_LABEL_KEYS[route.name])}
+              </Text>
+              <View
+                style={[styles.indicator, !focused && styles.indicatorHidden]}
+              />
+            </View>
+          ),
+          tabBarAccessibilityLabel: t(TAB_LABEL_KEYS[route.name]),
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.outline,
+          tabBarLabelStyle: styles.tabLabel,
+          // Preserve the existing 56dp content area. BottomTabBar applies the live
+          // bottom inset as padding itself; the custom total height must include it.
+          tabBarStyle: [styles.tabBar, { height: 56 + insets.bottom }],
+          tabBarItemStyle: styles.tabItem,
+          tabBarHideOnKeyboard: true,
+          sceneStyle: { paddingBottom: offerHeight },
+        })}
+      >
+        <Tab.Screen
+          name="HomeTab"
+          component={HomeStack}
+          options={({ route }) =>
+            TRIP_SCREENS_WITHOUT_TABS.has(
+              getFocusedRouteNameFromRoute(route) ?? '',
+            )
+              ? { tabBarStyle: styles.hiddenTabBar }
+              : {}
+          }
+        />
+        <Tab.Screen name="TripsTab" component={TripsStack} />
+        <Tab.Screen
+          name="EarningsTab"
+          component={EarningsStack}
+          options={({ route }) =>
+            getFocusedRouteNameFromRoute(route) === 'BankAccountLink'
+              ? { tabBarStyle: styles.hiddenTabBar }
+              : {}
+          }
+        />
+        <Tab.Screen name="WalletTab" component={WalletStack} />
+        <Tab.Screen
+          name="AccountTab"
+          component={AccountStack}
+          options={{ popToTopOnBlur: false }}
+        />
+      </Tab.Navigator>
+      <NotificationBanner />
+      <IncomingTripOffer onHeight={setOfferHeight} />
     </View>
   );
 };
@@ -118,9 +167,13 @@ const styles = StyleSheet.create({
   tabItem: { paddingTop: 4, paddingBottom: 2 },
   hiddenTabBar: { display: 'none' },
   labelWrap: { alignItems: 'center', gap: 3 },
-  indicator: { width: 17, height: 3, borderRadius: 2, backgroundColor: colors.homeTabIndicator },
+  indicator: {
+    width: 17,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.homeTabIndicator,
+  },
   indicatorHidden: { opacity: 0 },
 });
 
 export default MainTabNavigator;
-

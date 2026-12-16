@@ -4,15 +4,21 @@
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
+import type {
+  CompositeScreenProps,
+  NavigatorScreenParams,
+} from '@react-navigation/native';
 import type { TripOffer, ActiveTrip } from './trip';
 
 // ─── Auth Stack ────────────────────────────────────────────────────
 
 export type AuthStackParamList = {
   UnifiedAuth: undefined;
-  PlayReview: undefined;
-  OTPVerification: { readonly phone: string; readonly intendedRole?: 'driver'; readonly authMode?: 'signup' | 'login' };
+  OTPVerification: {
+    readonly phone: string;
+    readonly intendedRole?: 'driver';
+    readonly authMode?: 'signup' | 'login';
+  };
   VehicleSelection: { readonly language: string };
   LanguageSelection: undefined;
 };
@@ -21,20 +27,40 @@ export type AuthStackParamList = {
 
 export type HomeStackParamList = {
   DriverHome: undefined;
-  ActiveTrip: { readonly tripId: string; readonly notificationTrip?: ActiveTrip };
+  ActiveTrip: {
+    readonly tripId: string;
+    readonly notificationTrip?: ActiveTrip;
+  };
   Navigation: { readonly tripId: string };
   MultiStopJourney: { readonly tripId: string };
   ArrivedAtPickup: { readonly tripId: string; readonly stopId: string };
   PickupOTP: { readonly tripId: string; readonly stopId: string };
   DropOTP: { readonly tripId: string; readonly stopId: string };
   DeliveryProofCamera: { readonly tripId: string; readonly stopId: string };
-  DeliveryProofPreview: { readonly tripId: string; readonly stopId: string; readonly photoUri: string; readonly photoType?: string };
-  TripCompleted: { readonly tripId: string; readonly notificationTrip?: ActiveTrip };
+  DeliveryProofPreview: {
+    readonly tripId: string;
+    readonly stopId: string;
+    readonly photoUri: string;
+    readonly photoType?: string;
+  };
+  TripCompleted: {
+    readonly tripId: string;
+    readonly notificationTrip?: ActiveTrip;
+  };
   /** Pickup / delivery payment. `tripId` is the payments backend's trip id (not the engine's). */
   CollectPayment: { readonly tripId: string };
   CancellationReason: { readonly tripId: string; readonly testOnly?: boolean };
-  CancellationProcessing: { readonly tripId: string; readonly reason: string; readonly testOnly?: boolean };
-  CancellationResult: { readonly tripId: string; readonly success: boolean; readonly message?: string; readonly syncPending?: boolean };
+  CancellationProcessing: {
+    readonly tripId: string;
+    readonly reason: string;
+    readonly testOnly?: boolean;
+  };
+  CancellationResult: {
+    readonly tripId: string;
+    readonly success: boolean;
+    readonly message?: string;
+    readonly syncPending?: boolean;
+  };
   ActiveTripChat: ChatRouteParams;
   TripOffer: { readonly offer: TripOffer; readonly driverId: string };
 };
@@ -50,21 +76,33 @@ export type TripsStackParamList = {
 
 export type EarningsStackParamList = {
   EarningsHistory: undefined;
-  BankAccountLink: undefined;
+  PayoutList: undefined;
+  PayoutReceipt: { payoutId: string };
+  BankAccountLink: { mode: 'change' | 'status' } | undefined;
   TripEarningsDetail: { readonly tripId: string };
 };
 
 // ─── Wallet Stack ──────────────────────────────────────────────────
 
-export type RechargeOutcomeKind = 'success' | 'pending' | 'cancelled' | 'failed';
+export type RechargeOutcomeKind =
+  | 'success'
+  | 'pending'
+  | 'cancelled'
+  | 'failed';
 
 export type WalletStackParamList = {
   DriverWallet: undefined;
   Recharge: undefined;
   /** One recharge attempt. The key is reused for every retry of this attempt. */
-  RechargeProcessing: { readonly amountPaise: number; readonly idempotencyKey: string };
+  RechargeProcessing: {
+    readonly amountPaise: number;
+    readonly idempotencyKey: string;
+  };
   RechargeResult: {
     readonly outcome: RechargeOutcomeKind;
+    readonly startedAt?: number;
+    readonly providerPaymentId?: string;
+    readonly orderId?: string;
     readonly amountPaise: number;
     readonly paymentId?: string;
     /** New wallet balance, when the server returned it. */
@@ -77,6 +115,7 @@ export type WalletStackParamList = {
     readonly paymentAttempted?: boolean;
   };
   TransactionHistory: undefined;
+  WalletReceipt: { transaction: import('./wallet').Transaction };
 };
 
 // ─── Account Stack ─────────────────────────────────────────────────
@@ -130,7 +169,11 @@ export type RootStackParamList = {
 };
 
 /** Engine IDs are for display/navigation only; chat uses a confirmed backend reference. */
-export type ChatRouteParams = {readonly tripId?: string; readonly paymentTripId?: string; readonly bookingId?: string};
+export type ChatRouteParams = {
+  readonly tripId?: string;
+  readonly paymentTripId?: string;
+  readonly bookingId?: string;
+};
 
 // ─── Screen Props Helpers ──────────────────────────────────────────
 
@@ -140,7 +183,10 @@ export type AuthScreenProps<T extends keyof AuthStackParamList> =
 export type HomeScreenProps<T extends keyof HomeStackParamList> =
   CompositeScreenProps<
     NativeStackScreenProps<HomeStackParamList, T>,
-    CompositeScreenProps<BottomTabScreenProps<MainTabParamList>, NativeStackScreenProps<RootStackParamList>>
+    CompositeScreenProps<
+      BottomTabScreenProps<MainTabParamList>,
+      NativeStackScreenProps<RootStackParamList>
+    >
   >;
 
 export type TripsScreenProps<T extends keyof TripsStackParamList> =
@@ -152,19 +198,28 @@ export type TripsScreenProps<T extends keyof TripsStackParamList> =
 export type EarningsScreenProps<T extends keyof EarningsStackParamList> =
   CompositeScreenProps<
     NativeStackScreenProps<EarningsStackParamList, T>,
-    CompositeScreenProps<BottomTabScreenProps<MainTabParamList>, NativeStackScreenProps<RootStackParamList>>
+    CompositeScreenProps<
+      BottomTabScreenProps<MainTabParamList>,
+      NativeStackScreenProps<RootStackParamList>
+    >
   >;
 
 export type WalletScreenProps<T extends keyof WalletStackParamList> =
   CompositeScreenProps<
     NativeStackScreenProps<WalletStackParamList, T>,
-    CompositeScreenProps<BottomTabScreenProps<MainTabParamList>, NativeStackScreenProps<RootStackParamList>>
+    CompositeScreenProps<
+      BottomTabScreenProps<MainTabParamList>,
+      NativeStackScreenProps<RootStackParamList>
+    >
   >;
 
 export type AccountScreenProps<T extends keyof AccountStackParamList> =
   CompositeScreenProps<
     NativeStackScreenProps<AccountStackParamList, T>,
-    CompositeScreenProps<BottomTabScreenProps<MainTabParamList>, NativeStackScreenProps<RootStackParamList>>
+    CompositeScreenProps<
+      BottomTabScreenProps<MainTabParamList>,
+      NativeStackScreenProps<RootStackParamList>
+    >
   >;
 
 export type RootScreenProps<T extends keyof RootStackParamList> =

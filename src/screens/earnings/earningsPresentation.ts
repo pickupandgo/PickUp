@@ -100,6 +100,12 @@ export function bankNotice(account: BankAccountDto | null): BankNotice {
   const vars = { ifsc: account.ifsc, last4: account.accountNumberLast4 };
   switch (account.status) {
     case 'VERIFIED':
+      if (!account.payoutsEnabled)
+        return {
+          key: account.sandbox ? 'earnings.bankTest' : 'earnings.bankPaused',
+          vars,
+          ok: false,
+        };
       return { key: 'earnings.bankVerified', vars, ok: true };
     case 'PENDING_VERIFICATION':
       return { key: 'earnings.bankPending', vars, ok: false };

@@ -200,6 +200,7 @@ describe('runTopUp', () => {
   it('reports a declined payment as failed, noting that money may have moved', async () => {
     const h = harness();
     h.openCheckout.mockRejectedValue(new CheckoutError('failed', 3));
+    h.api.getTopUp.mockResolvedValue(topUp('FAILED'));
 
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
@@ -227,9 +228,8 @@ describe('runTopUp', () => {
     const outcome = await runTopUp(AMOUNT, KEY, h.deps);
 
     expect(outcome).toMatchObject({
-      kind: 'failed',
-      paymentAttempted: true,
-      message: 'The payment was interrupted by a network problem.',
+      kind: 'pending',
+      paymentId: PAYMENT_ID,
     });
     expect(h.api.getTopUp).toHaveBeenCalledTimes(2);
   });
@@ -344,4 +344,15 @@ describe('runTopUp', () => {
     expect(outcome.kind).toBe('pending');
     expect(h.api.getTopUp).toHaveBeenCalledTimes(1);
   });
+});
+it('never credits a different payment or an unexpected amount', async () => {
+  const h = harness();
+  h.api.verifyTopUp.mockResolvedValue({
+    ...verified('PAID'),
+    payment: topUp('PAID', AMOUNT + 1),
+  });
+  expect((await runTopUp(AMOUNT, KEY, h.deps)).kind).toBe('pending');
+  h.openCheckout.mockRejectedValue(new CheckoutError('failed', 3));
+  h.api.getTopUp.mockResolvedValue({ ...topUp('PAID'), paymentId: 'other' });
+  expect((await runTopUp(AMOUNT, KEY, h.deps)).kind).toBe('pending');
 });

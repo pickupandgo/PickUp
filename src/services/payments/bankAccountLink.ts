@@ -68,7 +68,8 @@ export function sendBankAccountOtp(uid: string): Promise<{ verificationId: strin
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new PaymentsApiError('TIMEOUT', 'OTP delivery timed out', 0)), 60_000);
     try {
-      verifyPhoneNumber(getAuth(), phone, 0).on('state_changed', snapshot => {
+      // A login SMS may have just been consumed. This explicit bank step-up needs a fresh code.
+      verifyPhoneNumber(getAuth(), phone, 0, true).on('state_changed', snapshot => {
         if (snapshot.error || snapshot.verificationId) clearTimeout(timer);
         if (snapshot.error) reject(snapshot.error);
         else if (snapshot.verificationId) resolve({ verificationId: snapshot.verificationId, code: snapshot.code ?? '' });
