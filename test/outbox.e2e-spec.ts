@@ -262,7 +262,10 @@ describe('Engine outbox (e2e)', () => {
   it('recovers pending work after worker startup and sends it once with two pollers enabled', async () => {
     const who = people('ob-autonomous-restart');
     const trip = await acceptTrip(ctx, who);
-    ctx.backend.fail({ match: (r) => TRIP_STATUS.test(r.path), mode: 'STATUS_503' });
+    ctx.backend.fail({
+      match: (r) => TRIP_STATUS.test(r.path),
+      mode: 'STATUS_503',
+    });
     await post(ctx, `/trips/${trip.tripId}/arrive`, who.driver).expect(201);
     const pending = await arrivalRecord(trip.rideId);
     expect(pending).toMatchObject({ status: 'PENDING', attempts: 1 });
@@ -272,7 +275,10 @@ describe('Engine outbox (e2e)', () => {
     const options = {
       backend: ctx.backend,
       tokens: ctx.tokens,
-      configOverrides: { OUTBOX_POLL_INTERVAL_MS: '25', DATABASE_POOL_MAX: '3' },
+      configOverrides: {
+        OUTBOX_POLL_INTERVAL_MS: '25',
+        DATABASE_POOL_MAX: '3',
+      },
     };
     const first = await createTestApp(options);
     try {
@@ -288,11 +294,12 @@ describe('Engine outbox (e2e)', () => {
           attempts: 2,
           claimId: null,
         });
-        expect(ctx.backend.callsForOutbox(pending.id).map((call) => call.requestId)).toEqual([
-          `eng-ob-${pending.id}-1`,
-          `eng-ob-${pending.id}-2`,
-        ]);
-        expect(ctx.backend.bookings.get(trip.paymentBookingId)?.trip?.status).toBe('DRIVER_ARRIVED');
+        expect(
+          ctx.backend.callsForOutbox(pending.id).map((call) => call.requestId),
+        ).toEqual([`eng-ob-${pending.id}-1`, `eng-ob-${pending.id}-2`]);
+        expect(
+          ctx.backend.bookings.get(trip.paymentBookingId)?.trip?.status,
+        ).toBe('DRIVER_ARRIVED');
       } finally {
         await second.closeEngine();
       }

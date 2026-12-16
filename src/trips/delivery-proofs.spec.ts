@@ -19,16 +19,14 @@ describe('durable proof gate', () => {
       ],
     };
     backend = {
-      call: jest
-        .fn()
-        .mockResolvedValue({
-          kind: 'OK',
-          body: {
-            proofId: PROOF,
-            ready: true,
-            url: 'https://private.example/read',
-          },
-        }),
+      call: jest.fn().mockResolvedValue({
+        kind: 'OK',
+        body: {
+          proofId: PROOF,
+          ready: true,
+          url: 'https://private.example/read',
+        },
+      }),
     };
     outbox = {
       findPending: jest.fn().mockResolvedValue(null),
@@ -42,7 +40,9 @@ describe('durable proof gate', () => {
     jest.spyOn(service as any, 'load').mockResolvedValue(bundle);
     jest
       .spyOn(service as any, 'mutate')
-      .mockImplementation(async (...args: any[]) => args[2]({}, bundle));
+      .mockImplementation((...args: any[]) =>
+        Promise.resolve(args[2]({}, bundle)),
+      );
     jest
       .spyOn(service as any, 'awaitCommand')
       .mockResolvedValue({ changed: true });

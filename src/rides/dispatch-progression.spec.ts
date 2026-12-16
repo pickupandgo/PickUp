@@ -191,7 +191,9 @@ it('skips the booking owner and refuses self-acceptance on a shared account', as
   h.booking.customerSubject = 'first';
   await h.service['dispatch'](h.booking);
   expect(h.offers.map((offer) => offer.driverSubject)).toEqual(['second']);
-  await expect(h.service.acceptRide('first', h.booking.id)).rejects.toMatchObject({
+  await expect(
+    h.service.acceptRide('first', h.booking.id),
+  ).rejects.toMatchObject({
     response: expect.objectContaining({ code: 'SELF_ASSIGNMENT' }),
   });
   expect(h.trips).toHaveLength(0);
@@ -213,7 +215,12 @@ it('progresses rejection, then reports exhaustion separately from an individual 
   const h = setup();
   await h.service['dispatch'](h.booking);
   const ride = await h.service.rejectRide('first', h.booking.id);
-  expect(ride).toMatchObject({ status: 'REQUESTED', searchStatus: 'OFFERED', offerRequestedAt: h.offers[1].createdAt.toISOString(), offerExpiresAt: h.offers[1].expiresAt.toISOString() });
+  expect(ride).toMatchObject({
+    status: 'REQUESTED',
+    searchStatus: 'OFFERED',
+    offerRequestedAt: h.offers[1].createdAt.toISOString(),
+    offerExpiresAt: h.offers[1].expiresAt.toISOString(),
+  });
   expect(Number.isFinite(Date.parse(ride.serverTime))).toBe(true);
   h.offers[1].expiresAt = new Date(Date.now() - 1);
   await h.service.progressDispatch();

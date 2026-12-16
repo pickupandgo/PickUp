@@ -275,8 +275,9 @@ export class DriversService {
         'PREVIEW_RATE_LIMITED',
         'Please wait before refreshing nearby vehicles.',
       );
-    const candidates = (await this.findNearby({ ...params, preview: true }))
-      .filter((driver) => driver.id !== viewer);
+    const candidates = (
+      await this.findNearby({ ...params, preview: true })
+    ).filter((driver) => driver.id !== viewer);
     const [positions, trips] = await Promise.all([
       this.locations.fresh(),
       candidates.length
