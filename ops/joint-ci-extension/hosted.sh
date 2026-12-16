@@ -3,10 +3,10 @@ set -euo pipefail
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = pickupandgo/PickUp
-test "$GITHUB_REF" = refs/heads/aws/engine-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 export MR_BACKEND_DIR=$(realpath ../backend)
-export MR_BACKEND_SHA=1628a19075c7c74fa94c8022b64d1902689e61b1
-export MR_ENGINE_SHA=$GITHUB_SHA
+export MR_BACKEND_SHA=8ceff98b4cdfaeb85ea898e1b165dc35190311f8
+export MR_ENGINE_SHA=$SOURCE_COMMIT
 test "$(git -C "$MR_BACKEND_DIR" rev-parse HEAD)" = "$MR_BACKEND_SHA"
 test "$(git rev-parse HEAD)" = "$MR_ENGINE_SHA"
 git archive c527e4a5ed4e077e97650c1080a6d2a95046a4ae ops/joint-ci | tar -x
@@ -15,7 +15,13 @@ python3 - <<'GUARD'
 from pathlib import Path
 for name in ('run.sh','cleanup.sh','evidence.py'):
  p=Path('ops/joint-ci')/name
- p.write_text(p.read_text().replace('refs/heads/mr-joint-proof-ci-20261123','refs/heads/aws/engine-reconciled-20261208'))
+ text=p.read_text()
+ old='refs/heads/mr-joint-proof-ci-20261123'
+ if name.endswith('.py'):
+  text=text.replace(repr(old), "os.environ['CI_VALIDATED_REF']")
+ else:
+  text=text.replace(old, '"$CI_VALIDATED_REF"')
+ p.write_text(text)
 GUARD
 docker build --target runtime --build-arg NODE_IMAGE=node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 --label org.opencontainers.image.revision="$MR_BACKEND_SHA" -t "mr-remediation-backend:$MR_BACKEND_SHA" "$MR_BACKEND_DIR"
 export MR_BACKEND_ID=$(docker image inspect --format '{{.Id}}' "mr-remediation-backend:$MR_BACKEND_SHA")

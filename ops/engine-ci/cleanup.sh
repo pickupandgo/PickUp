@@ -2,7 +2,7 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-test "${GITHUB_REF:-}" = refs/heads/aws/engine-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
 prefix=mr-eng-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 state=$RUNNER_TEMP/$prefix

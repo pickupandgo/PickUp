@@ -4,14 +4,14 @@ umask 077
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_REPOSITORY:-}" = pickupandgo/PickUp
-test "${GITHUB_REF:-}" = refs/heads/aws/engine-reconciled-20261208
-[[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
+[[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ && "$SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
 prefix=mr-eng-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 state=$RUNNER_TEMP/$prefix
 scripts=$GITHUB_WORKSPACE/ops/engine-ci
 out=$GITHUB_WORKSPACE/engine-evidence
-image=mr-engine-ci:$GITHUB_SHA
-tools=mr-engine-tools:$GITHUB_SHA
+image=mr-engine-ci:$SOURCE_COMMIT
+tools=mr-engine-tools:$SOURCE_COMMIT
 postgres=postgres:16.15-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
 mkdir -m 700 "$state"
 mkdir -p "$out" engine-tested-image
@@ -23,13 +23,13 @@ sha256sum -c ops/engine-ci/dependency-lock.sha256
 test -z "$(git ls-files .env '.env.*' | grep -vFx .env.example || true)"
 export DOCKER_CONFIG=$state/docker-config
 mkdir -m 700 "$DOCKER_CONFIG"
-docker build --target tooling --build-arg SOURCE_REVISION="$GITHUB_SHA" -t "$tools" .
-docker build --target runtime --build-arg SOURCE_REVISION="$GITHUB_SHA" -t "$image" .
+docker build --target tooling --build-arg SOURCE_REVISION="$SOURCE_COMMIT" -t "$tools" .
+docker build --target runtime --build-arg SOURCE_REVISION="$SOURCE_COMMIT" -t "$image" .
 docker pull "$postgres"
 test "$(docker image inspect --format '{{.Config.User}}' "$image")" = node
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
 test "$(docker image inspect --format '{{json .Config.Cmd}}' "$image")" = '["node","dist/main.js"]'
-test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$SOURCE_COMMIT"
 docker run --rm --network none --read-only --memory 128m --memory-swap 128m --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges \
  --entrypoint node "$image" -e "const f=require('node:fs');for(const p of ['/app/.env','/app/.env.example','/app/.git','/app/test','/app/node_modules/prisma','/app/node_modules/@nestjs/cli'])if(f.existsSync(p))throw Error('UNEXPECTED_RUNTIME_CONTENT');console.log('RUNTIME_CONTENT_PASS')"
 phase unit-and-typecheck
@@ -217,7 +217,7 @@ MR_TESTED_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$image")
 python3 - <<'PY'
 import hashlib,json,os,pathlib
 p=pathlib.Path('engine-tested-image');h=hashlib.file_digest((p/'runtime.tar.gz').open('rb'),'sha256').hexdigest()
-d={'source_revision':os.environ['GITHUB_SHA'],'image_id':os.environ['MR_TESTED_IMAGE_ID'],'local_tag':'mr-engine-ci:'+os.environ['GITHUB_SHA'],'tar_sha256':h,'platform':'linux/amd64','tests_passed':True,'rebuilt_after_test':False}
+d={'source_revision':os.environ['SOURCE_COMMIT'],'image_id':os.environ['MR_TESTED_IMAGE_ID'],'local_tag':'mr-engine-ci:'+os.environ['SOURCE_COMMIT'],'tar_sha256':h,'platform':'linux/amd64','tests_passed':True,'rebuilt_after_test':False}
 (p/'image.json').write_text(json.dumps(d,indent=2)+'\n');pathlib.Path('engine-evidence/image.json').write_text(json.dumps(d,indent=2)+'\n')
 PY
 phase all-tests-passed
