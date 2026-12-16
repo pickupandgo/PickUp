@@ -484,6 +484,12 @@ describe('classifyCheckoutError', () => {
 });
 
 describe('describePaymentsError', () => {
+  it('explains disabled QR and never retries that provider response', () => {
+    const error = new PaymentsApiError('PAYMENT_PROVIDER_DISABLED', '', 503);
+    expect(error.retryable).toBe(false);
+    expect(describePaymentsError(error)).toContain('cash-only');
+    expect(describePaymentsError(error)).toContain('collect cash');
+  });
   it('shows the allowed range for an out-of-range amount', () => {
     const error = new PaymentsApiError('AMOUNT_OUT_OF_RANGE', 'x', 400, 'r', {
       minPaise: 100,

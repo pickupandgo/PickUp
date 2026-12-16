@@ -104,6 +104,10 @@ def enableProguardInReleaseBuilds = false
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
+    def nativeBuildDir = System.getenv('PICKUP_NATIVE_BUILD_DIR')
+    if (nativeBuildDir) {
+        externalNativeBuild { cmake { buildStagingDirectory file(nativeBuildDir) } }
+    }
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -111,6 +115,7 @@ android {
     namespace "com.multipleride.driver"
     defaultConfig {
         applicationId "com.multipleride.driver"
+        externalNativeBuild { cmake { arguments '-DCMAKE_OBJECT_PATH_MAX=240' } }
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode playVersionCode.toInteger()
@@ -146,7 +151,7 @@ android {
             initWith release
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
-            versionNameSuffix '-internal'
+            versionNameSuffix '-aws-https'
             manifestPlaceholders.usesCleartextTraffic = 'false'
         }
     }

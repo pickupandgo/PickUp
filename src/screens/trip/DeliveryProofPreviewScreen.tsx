@@ -269,6 +269,8 @@ export const DeliveryProofPreviewScreen: React.FC<
               ? 'Preparing photo…'
               : uploadPhase === 'uploading'
               ? 'Uploading photo…'
+              : uploadPhase === 'scan-pending'
+              ? 'Checking photo safety…'
               : uploadPhase === 'verifying'
               ? 'Verifying photo…'
               : error
