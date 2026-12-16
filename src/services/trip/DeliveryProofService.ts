@@ -3,7 +3,9 @@ import { getEngineClient } from '../engine/engineClient';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export interface ProofUpload { proofId: string; uploaded: boolean; }
-export type ProofPhase = 'preparing' | 'uploading' | 'verifying';
+export type ProofPhase = 'preparing' | 'uploading' | 'verifying' | 'scan-pending';
+
+const SCAN_RETRY_DELAYS_MS = [2000, 3000, 5000, 8000, 12000, 15000, 15000];
 
 /** Local files are never sent as evidence. Only the verified server reference reaches delivery. */
 export async function uploadDeliveryProof(input: {
@@ -54,8 +56,31 @@ export async function uploadDeliveryProof(input: {
   }
   current();
   input.onPhase('verifying');
-  const ready = await getEngineClient().request({ method: 'POST', path: `${path}/${proof.proofId}/complete`, retry: false }) as { proofId?: string; ready?: boolean };
-  current();
-  if (ready?.ready !== true || ready.proofId !== proof.proofId) throw new Error('Photo verification is pending. Retry.');
-  return `proof:${proof.proofId}`;
+  for (let attempt = 0; attempt <= SCAN_RETRY_DELAYS_MS.length; attempt += 1) {
+    current();
+    try {
+      const ready = await getEngineClient().request({ method: 'POST', path: `${path}/${proof.proofId}/complete`, retry: false }) as { proofId?: string; ready?: boolean };
+      current();
+      if (ready?.ready !== true || ready.proofId !== proof.proofId) {
+        throw new Error('Photo verification could not be confirmed. Try again shortly.');
+      }
+      return `proof:${proof.proofId}`;
+    } catch (error) {
+      current();
+      const code = (error as { code?: string })?.code;
+      if (code === 'DOCUMENT_SCAN_REJECTED') {
+        throw new Error('The photo could not pass the security scan. Retake it or contact support.');
+      }
+      if (code !== 'DOCUMENT_SCAN_PENDING') {
+        if (code === 'PAYMENT_BACKEND_UNAVAILABLE' || code === 'DOCUMENT_STORAGE_UNAVAILABLE') {
+          throw new Error('Photo verification is unavailable. Your uploaded photo is saved. Try again shortly.');
+        }
+        throw error;
+      }
+      input.onPhase('scan-pending');
+      if (attempt === SCAN_RETRY_DELAYS_MS.length) break;
+      await new Promise<void>(resolve => setTimeout(resolve, SCAN_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+  throw new Error('The photo security scan is taking longer than expected. Your upload is saved. Try again shortly.');
 }

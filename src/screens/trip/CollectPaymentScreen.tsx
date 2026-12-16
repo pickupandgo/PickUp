@@ -29,6 +29,7 @@ import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner'
 import { PaymentQrCode } from '../../components/molecules/PaymentQrCode';
 import { colors, typography, spacing } from '../../theme';
 import { useI18n } from '../../i18n';
+import { env } from '../../config/env';
 import { getPaymentsApi } from '../../services/payments';
 import {
   cashShortfallPaise,
@@ -172,6 +173,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
   const [screen, setScreen] = useState<ScreenState>({ kind: 'loading' });
   const [qr, setQr] = useState<ShownQr | null>(null);
   const [busy, setBusy] = useState<CollectionMethodDto | null>(null);
+  const [qrDisabled, setQrDisabled] = useState(env.QR_COLLECTION_ENABLED === false);
   const [cashConfirmation, setCashConfirmation] =
     useState<CashConfirmation | null>(null);
   const collecting = useRef(false);
@@ -303,6 +305,10 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
         }
         if (!mounted.current) {
           return;
+        }
+        if (method === 'ONLINE_QR' && error instanceof PaymentsApiError &&
+          ['PAYMENT_PROVIDER_DISABLED', 'COLLECTION_PROVIDER_NOT_CONFIGURED'].includes(error.code)) {
+          setQrDisabled(true);
         }
         setActionError({
           message: messageOf(error),
@@ -713,6 +719,10 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
                 <ActivityIndicator size="small" color={colors.primary} />
                 <Text style={styles.waitingText}>{t('collect.waiting')}</Text>
               </View>
+            ) : qrDisabled ? (
+              <Text style={styles.walletNote}>{describePaymentsError(
+                new PaymentsApiError('PAYMENT_PROVIDER_DISABLED', '', 503),
+              )}</Text>
             ) : (
               <PaymentAction
                 label={t('collect.qr')}

@@ -100,3 +100,10 @@ android/app/src/main/assets/
 
 # Local device screenshots and verification artifacts
 /artifacts/
+
+# Private AWS build inputs and generated release artifacts
+.env.*
+!.env.example
+!.env.aws-https.example
+__pycache__/
+*.pyc

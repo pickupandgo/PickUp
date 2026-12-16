@@ -39,6 +39,7 @@ export class PaymentsApiError extends Error {
   }
 
   get retryable(): boolean {
+    if (this.code === 'PAYMENT_PROVIDER_DISABLED' || this.code === 'COLLECTION_PROVIDER_NOT_CONFIGURED') return false;
     return (
       RETRYABLE_CODES.has(this.code) || RETRYABLE_STATUSES.has(this.status)
     );
@@ -96,7 +97,9 @@ const MESSAGES: Readonly<Record<string, string>> = {
   COLLECTION_AMOUNT_MISMATCH:
     'The amount does not match the booking fare. Refresh and try again.',
   COLLECTION_PROVIDER_NOT_CONFIGURED:
-    'QR payments are not available yet. Collect cash, or ask the customer to pay in the app.',
+    'QR payments are unavailable. Please collect cash for this trip.',
+  PAYMENT_PROVIDER_DISABLED:
+    'QR payments are unavailable in this cash-only environment. Please collect cash.',
   COLLECTION_IN_PROGRESS:
     'An online payment for this trip is still in progress. Try again in a moment.',
   BOOKING_ALREADY_PAID: 'This trip is already paid.',
