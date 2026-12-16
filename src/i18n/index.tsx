@@ -154,8 +154,6 @@ const en: Dict = {
   'wallet.noTxns': 'No transactions yet',
   'wallet.blocked': 'Your wallet is blocked. Please contact support.',
   'wallet.retry': 'RETRY',
-  'wallet.sampleData':
-    'Sample data: no payments backend is configured in this build.',
 
   // Trip payment collection
   'collect.title': 'Collect payment',

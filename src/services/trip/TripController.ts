@@ -240,8 +240,8 @@ export class TripController {
     });
   }
 
-  cancelTrip(tripId: string, reason: string, testOnly = false): Promise<TripActionResult> {
-    return this.act('cancel', tripId, () => TripService.getInstance().cancelTrip(tripId, reason, testOnly));
+  cancelTrip(tripId: string, reason: string): Promise<TripActionResult> {
+    return this.act('cancel', tripId, () => TripService.getInstance().cancelTrip(tripId, reason));
   }
 
   arriveAtPickup(tripId: string) {

@@ -1,4 +1,3 @@
-import { TestCancellationButton } from '../../components/molecules/TestCancellationButton';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   View,
@@ -299,15 +298,6 @@ export const DeliveryProofPreviewScreen: React.FC<
         ) : (
           retakeButton
         )}
-        <TestCancellationButton
-          disabled={busy !== null || retake.capturing || !trip}
-          onPress={() =>
-            navigation.navigate('CancellationReason', {
-              tripId,
-              testOnly: true,
-            })
-          }
-        />
       </View>
     </SafeAreaView>
   );

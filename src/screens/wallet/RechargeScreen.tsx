@@ -1,3 +1,4 @@
+import { env } from '../../config/env';
 import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
@@ -207,7 +208,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
           <View style={w.hint}>
             <Icon name="verified_user" color={muted} size={18} />
             <Text style={[s.small, s.grow]}>
-              Choose UPI, card or netbanking on Razorpay.
+              {env.PAYMENT_MODE === 'test' ? 'Razorpay Test · No real money will be charged.' : 'Choose UPI, card or netbanking on Razorpay.'}
             </Text>
           </View>
           <View style={s.grow} />

@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import Icon from '../../components/atoms/Icon';
 import { CollectPaymentBanner } from '../../components/molecules/CollectPaymentBanner';
-import { TestCancellationButton } from '../../components/molecules/TestCancellationButton';
 import { TripLoadNotice } from '../../components/molecules/TripLoadNotice';
 import { ChatUnreadBadge } from '../../components/notifications/ChatUnreadBadge';
 import { MultiStopTimeline } from '../../components/organisms/MultiStopTimeline';
@@ -692,18 +691,6 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
           >
             <Text style={styles.link}>{t('trip.refresh')}</Text>
           </Pressable>
-          {!delivered && (
-            <TestCancellationButton
-              disabled={busy}
-              onPress={() => {
-                closePanel();
-                navigation.navigate('CancellationReason', {
-                  tripId,
-                  testOnly: true,
-                });
-              }}
-            />
-          )}
         </DetailSheet>
       )}
       {activePanel?.type === 'pickup' && (

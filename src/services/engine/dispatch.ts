@@ -522,10 +522,10 @@ export const verifyPickupOtp = (tripId: string, otp: string) =>
 export const startTrip = (tripId: string) => tripAction(tripId, 'start');
 
 /** Server authorizes controlled test pairs; the app never receives an internal key. */
-export const cancelTrip = (tripId: string, reason: string, testOnly = false) => {
+export const cancelTrip = (tripId: string, reason: string) => {
   const trimmed = reason.trim();
   if (trimmed.length < 3 || trimmed.length > 200) throw new RangeError('Enter a cancellation reason (3-200 characters).');
-  return tripAction(tripId, testOnly ? 'test-cancel' : 'cancel', { reason: trimmed });
+  return tripAction(tripId, 'cancel', { reason: trimmed });
 };
 
 /** POST /trips/:id/stop/arrive: at the current drop, or a retry of a failed delivery there. */

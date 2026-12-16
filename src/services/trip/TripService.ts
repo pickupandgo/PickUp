@@ -23,7 +23,7 @@ export interface TripActionResult {
  * guess; a failure always throws.
  */
 export interface ITripService {
-  cancelTrip(tripId: string, reason: string, testOnly?: boolean): Promise<TripActionResult>;
+  cancelTrip(tripId: string, reason: string): Promise<TripActionResult>;
   getOffer(): Promise<TripOffer | null>;
   /** Accept a ride offer: the engine's trip for it (the same one if accepted before). */
   acceptTrip(rideId: string): Promise<ActiveTrip>;
@@ -279,11 +279,10 @@ export class MockTripService implements ITripService {
     return engine.engineTripToActiveTrip(this.trip);
   }
 
-  async cancelTrip(_tripId: string, reason: string, testOnly = false): Promise<TripActionResult> {
+  async cancelTrip(_tripId: string, reason: string): Promise<TripActionResult> {
     if (reason.trim().length < 3 || reason.trim().length > 200) throw new RangeError('Enter a reason (3-200 characters).');
     if (this.trip.status === 'CANCELLED') return this.result(false);
-    if (!['DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'PICKUP_VERIFIED'].includes(this.trip.status) &&
-      !(testOnly && ['IN_TRANSIT', 'DROP_PROGRESS'].includes(this.trip.status))) return this.refuse('This trip cannot be cancelled.');
+    if (!['DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'PICKUP_VERIFIED'].includes(this.trip.status)) return this.refuse('This trip cannot be cancelled.');
     this.update({ status: 'CANCELLED' });
     return this.result(true);
   }
@@ -337,8 +336,8 @@ const toResult = (result: engine.EngineActionResult): TripActionResult => ({
  * authenticated as the signed-in driver.
  */
 export class ApiTripService implements ITripService {
-  async cancelTrip(tripId: string, reason: string, testOnly = false): Promise<TripActionResult> {
-    return toResult(await engine.cancelTrip(tripId, reason, testOnly));
+  async cancelTrip(tripId: string, reason: string): Promise<TripActionResult> {
+    return toResult(await engine.cancelTrip(tripId, reason));
   }
   async getOffer(): Promise<TripOffer | null> {
     return null;

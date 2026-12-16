@@ -109,9 +109,6 @@ export const DriverWalletScreen: React.FC<DriverWalletScreenProps> = ({
           />
         }
       >
-        {mode === 'mock' ? (
-          <Text style={s.small}>{t('wallet.sampleData')}</Text>
-        ) : null}
         {error ? (
           <InlineErrorBanner
             message={error}

@@ -1,6 +1,7 @@
+import { env } from '../../config/env';
 import { Platform } from 'react-native';
 import RazorpayCheckout from 'react-native-razorpay';
-import { classifyCheckoutError } from './checkoutErrors';
+import { CheckoutError, classifyCheckoutError } from './checkoutErrors';
 import type { CheckoutDto } from './paymentsApi';
 import type { CheckoutSuccess } from './topUpFlow';
 
@@ -22,6 +23,9 @@ export async function openRazorpayCheckout(
   checkout: CheckoutDto,
   display: CheckoutDisplay,
 ): Promise<CheckoutSuccess> {
+  if (!checkout.keyId.startsWith('rzp_' + env.PAYMENT_MODE + '_')) {
+    throw new CheckoutError('unavailable');
+  }
   try {
     return await RazorpayCheckout.open({
       key: checkout.keyId,

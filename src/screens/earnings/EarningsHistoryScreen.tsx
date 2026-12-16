@@ -1,3 +1,4 @@
+import { env } from '../../config/env';
 import {
   TripCard,
   TripHeader,
@@ -151,7 +152,7 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
                     />
                     <Text style={styles.heroHint}>Reviewed every 3 days</Text>
                   </View>
-                  {bankAccount?.sandbox || payouts.some(p => p.sandbox) ? (
+                  {env.PAYMENT_MODE === 'test' || bankAccount?.sandbox || payouts.some(p => p.sandbox) ? (
                     <Text style={styles.heroHint}>
                       Test mode · No real transfers
                     </Text>

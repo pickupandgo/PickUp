@@ -1,3 +1,4 @@
+import { env } from '../../config/env';
 import React, { useEffect, useRef, useState } from 'react';
 import { getAuth, onAuthStateChanged } from '@react-native-firebase/auth';
 import {
@@ -419,7 +420,9 @@ export function BankAccountLinkScreen({
                   <Banner
                     title="Payout account"
                     text={
-                      change
+                      env.PAYMENT_MODE === 'test'
+                        ? 'Test mode · Use dummy bank details only. No real transfers.'
+                        : change
                         ? 'Payouts pause until your new bank account is approved.'
                         : 'Use a bank account in your name to receive your earnings.'
                     }

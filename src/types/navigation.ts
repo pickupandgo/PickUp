@@ -49,11 +49,10 @@ export type HomeStackParamList = {
   };
   /** Pickup / delivery payment. `tripId` is the payments backend's trip id (not the engine's). */
   CollectPayment: { readonly tripId: string };
-  CancellationReason: { readonly tripId: string; readonly testOnly?: boolean };
+  CancellationReason: { readonly tripId: string };
   CancellationProcessing: {
     readonly tripId: string;
     readonly reason: string;
-    readonly testOnly?: boolean;
   };
   CancellationResult: {
     readonly tripId: string;
