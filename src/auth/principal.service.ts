@@ -55,9 +55,10 @@ export class PrincipalService {
     return {
       userId: user.id,
       role: user.role === 'DRIVER' && partnerClosed ? 'CUSTOMER' : user.role,
-      driver: user.driver && !partnerClosed
-        ? { id: user.driver.id, approvalStatus: user.driver.approvalStatus }
-        : null,
+      driver:
+        user.driver && !partnerClosed
+          ? { id: user.driver.id, approvalStatus: user.driver.approvalStatus }
+          : null,
       customer: user.customer ? { id: user.customer.id } : null,
       session: {
         authenticatedAt: verified.authTime === null ? null : new Date(verified.authTime * 1000),
