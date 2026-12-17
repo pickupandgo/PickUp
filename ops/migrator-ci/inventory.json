@@ -268,5 +268,6 @@
       "sha256": "a77570b65e7f7f9fce19ba54ddcef2d11dbe7b1986f93f6d6fa1f3a8a43b99b5"
     }
   ],
-  "lock_source_path": "ops/migrator/package-lock.json"
+  "lock_source_path": "ops/migrator/package-lock.json",
+  "prisma_version": "7.10.1"
 }
