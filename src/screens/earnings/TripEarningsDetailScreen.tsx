@@ -56,7 +56,7 @@ function TransferPanel({ r }: { r: EarningDto }) {
     waiting = r.status === 'AWAITING_SETTLEMENT',
     paid = r.status === 'PAID';
   const view = EARNING_STATUS_VIEW[r.status],
-    title = cash ? 'Cash collected' : t(view.labelKey);
+    title = cash ? 'Cash collected' : paid && r.sandbox ? t('earnings.testPaid') : t(view.labelKey);
   const caption = cash
     ? 'You kept ' +
       money(r.grossAmountPaise) +
@@ -67,7 +67,7 @@ function TransferPanel({ r }: { r: EarningDto }) {
     ? 'You kept the cash. Only the online portion is awaiting settlement.'
     : waiting
     ? money(r.netAmountPaise) + ' will be eligible for payout after settlement.'
-    : t(view.hintKey);
+    : r.sandbox ? t('earnings.testTransferHint') : t(view.hintKey);
   return (
     <View style={[s.panel, { backgroundColor: cash ? '#FFF6E6' : '#EDF5FF' }]}>
       <View style={s.top}>

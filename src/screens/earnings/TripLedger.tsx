@@ -188,7 +188,9 @@ export function TripCard({
   const pct = r.grossAmountPaise
     ? Number(((100 * r.platformFeePaise) / r.grossAmountPaise).toFixed(2))
     : 0;
-  const status = t(EARNING_STATUS_VIEW[r.status].labelKey);
+  const status = r.sandbox && r.status === 'PAID'
+    ? t('earnings.testPaid')
+    : t(EARNING_STATUS_VIEW[r.status].labelKey);
   const hint =
     cash && r.status === 'SETTLED_IN_CASH'
       ? money(r.grossAmountPaise) +

@@ -68,3 +68,9 @@ test('wrong booking hides earnings', async () => {
   expect(words).toContain('Retry');
   expect(words).not.toContain('₹450');
 });
+test.each([true, false])('paid receipt distinguishes sandbox=%s', async sandbox => {
+  const words = await show({ ...item, sandbox, settlement: 'ONLINE', status: 'PAID' });
+  expect(words.includes('earnings.paidHint')).toBe(!sandbox);
+  expect(words.includes('earnings.testPaid')).toBe(sandbox);
+  expect(words.includes('earnings.testTransferHint')).toBe(sandbox);
+});

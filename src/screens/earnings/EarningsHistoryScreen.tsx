@@ -241,7 +241,7 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
                       <View style={styles.grow}>
                         <Text style={styles.tileLabel}>
                           {tile.status === 'PAID'
-                            ? 'Paid to bank'
+                            ? t('earnings.paid')
                             : t(view.labelKey)}
                         </Text>
                         <Text style={styles.tileValue}>

@@ -57,6 +57,7 @@ export interface EarningDto {
   readonly netAmountPaise: number;
   readonly merchantSettled: boolean;
   readonly payableAt: string | null;
+  readonly sandbox?: boolean;
   readonly paidAt: string | null;
   readonly createdAt: string;
 }
@@ -200,6 +201,7 @@ export function parseEarning(value: unknown): EarningDto {
     netAmountPaise: net,
     merchantSettled: bool(json.merchantSettled, 'settlement flag'),
     payableAt: nullableTimestamp(json.payableAt, 'payable time'),
+    sandbox: json.sandbox === undefined ? false : bool(json.sandbox, 'sandbox'),
     paidAt: nullableTimestamp(json.paidAt, 'paid time'),
     createdAt: timestamp(json.createdAt, 'earning time'),
   };
