@@ -3,6 +3,7 @@ const a = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
   { createHash } = require('node:crypto');
+a.equal(process.env.DATABASE_URL, undefined, 'Build-only datasource must not persist in the image');
 const i = JSON.parse(fs.readFileSync('/release/inventory.json'));
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 const files = [];

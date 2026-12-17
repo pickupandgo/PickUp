@@ -40,9 +40,14 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --no
  && node node_modules/@prisma/engines/scripts/postinstall.js
 COPY prisma.config.ts ./
 COPY prisma ./prisma
-# Fetch Prisma's schema engine at build time, so the job needs no network or write access later.
-RUN node node_modules/prisma/build/index.js migrate diff \
-      --from-empty --to-schema prisma/schema.prisma --script > /dev/null
+# This Prisma engine requires datasource configuration even for an offline schema diff.
+# The unreachable build-only URL is command-scoped; it is never an image ENV or runtime default.
+# Fetch/check the engine at build time so migration jobs need no download/write access later.
+RUN DATABASE_URL=postgresql://build_only:unused@127.0.0.1:1/build_only \
+    node node_modules/prisma/build/index.js migrate diff \
+      --from-empty --to-schema prisma/schema.prisma --script > /tmp/migrator-schema.sql \
+ && test -s /tmp/migrator-schema.sql \
+ && rm /tmp/migrator-schema.sql
 # Package managers are build tools. No service entrypoint invokes them.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
