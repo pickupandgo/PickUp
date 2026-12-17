@@ -102,11 +102,19 @@ sudo nsenter -t "$pid" -n iptables -I OUTPUT 1 -j MR_MIG_OUT
 sudo nsenter -t "$pid" -n ip6tables -I OUTPUT 1 -j DROP
 helper(){
  local target=$1;shift
- docker run --rm --name "$p-helper" "${common[@]}" --network "container:$p-db" --env-file "$s/$target.env" \
+ # SQL catalog/ACL probes use the existing locked test dependencies. Keep actual
+ # Prisma/TLS commands on the minimal migrate image and its exact CLI version.
+ local probe_image=$image
+ case "$1" in
+  /release/test-db.cjs|/release/acl.cjs) probe_image=mr-reconciled-test-deps ;;
+  /release/tls-tests.cjs|/app/node_modules/prisma/build/index.js) ;;
+  *) echo 'Unreviewed migrator CI helper' >&2;return 1 ;;
+ esac
+ docker run --rm --user node --name "$p-helper" "${common[@]}" --network "container:$p-db" --env-file "$s/$target.env" \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777 \
   --mount "type=bind,source=$scripts,target=/release,readonly" \
   --mount "type=bind,source=$s/tls/server.crt,target=/ci-ca.pem,readonly" --mount "type=bind,source=$s/tls/bad.crt,target=/bad-ca.pem,readonly" \
-  --entrypoint node "$image" "$@"
+  --entrypoint node "$probe_image" "$@"
 }
 deploy(){
  local target=$1 suffix=$2
