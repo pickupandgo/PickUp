@@ -4,15 +4,23 @@
 BEGIN;
 DO $guard$
 BEGIN
-  IF current_database() NOT IN ('multipleride_test', 'mr_joint_backend_e2e') THEN
+  IF current_database() NOT IN ('multipleride_test', 'mr_joint_backend_e2e', 'multipleride_legacy_upgrade_test') THEN
     RAISE EXCEPTION 'Runtime model fixture is restricted to named disposable CI databases';
   END IF;
-  IF (SELECT count(*) FROM public._prisma_migrations
-      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) <> 34 THEN
-    RAISE EXCEPTION 'Expected the unchanged 34-migration history before model fixture';
-  END IF;
-  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 44 THEN
-    RAISE EXCEPTION 'Expected the historical 44-table migration contract';
+  IF current_database() = 'multipleride_legacy_upgrade_test' THEN
+    -- This suite applies the same historical SQL directly and never fabricates Prisma history.
+    IF to_regclass('public._prisma_migrations') IS NOT NULL
+       OR (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 43 THEN
+      RAISE EXCEPTION 'Expected the exact 43-table raw-SQL legacy fixture without Prisma history';
+    END IF;
+  ELSE
+    IF (SELECT count(*) FROM public._prisma_migrations
+        WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) <> 34 THEN
+      RAISE EXCEPTION 'Expected the unchanged 34-migration history before model fixture';
+    END IF;
+    IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 44 THEN
+      RAISE EXCEPTION 'Expected the historical 44-table migration contract';
+    END IF;
   END IF;
 END
 $guard$;
@@ -45,12 +53,19 @@ ALTER TABLE "partner_deletion_cases" ADD CONSTRAINT "partner_deletion_cases_veri
 -- END SOURCE MODEL DELTA
 DO $guard$
 BEGIN
-  IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 45 THEN
-    RAISE EXCEPTION 'Expected exactly one explicit runtime-contract table';
-  END IF;
-  IF (SELECT count(*) FROM public._prisma_migrations
-      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) <> 34 THEN
-    RAISE EXCEPTION 'Runtime fixture must not rewrite migration history';
+  IF current_database() = 'multipleride_legacy_upgrade_test' THEN
+    IF to_regclass('public._prisma_migrations') IS NOT NULL
+       OR (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 44 THEN
+      RAISE EXCEPTION 'Legacy model fixture must add exactly one table and no migration history';
+    END IF;
+  ELSE
+    IF (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') <> 45 THEN
+      RAISE EXCEPTION 'Expected exactly one explicit runtime-contract table';
+    END IF;
+    IF (SELECT count(*) FROM public._prisma_migrations
+        WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) <> 34 THEN
+      RAISE EXCEPTION 'Runtime fixture must not rewrite migration history';
+    END IF;
   END IF;
 END
 $guard$;

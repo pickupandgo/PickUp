@@ -17,6 +17,10 @@ const ROOT = path.resolve(__dirname, '..', '..');
  */
 export default async function globalSetup(): Promise<void> {
   const databaseName = assertTestDatabase(TEST_DATABASE_URL);
+  const host = new URL(TEST_DATABASE_URL).hostname;
+  if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host)) {
+    throw new Error('Runtime model fixtures require a loopback test database');
+  }
   process.env.MR_INTEGRATION_TEMPLATE_URL = TEST_DATABASE_URL;
 
   await withClient(async (client) => {
@@ -33,10 +37,6 @@ export default async function globalSetup(): Promise<void> {
   // The migration chain and the reviewed runtime model are distinct contracts.
   // This fixture adds only the exact, separately checked model delta to an empty test schema.
   // It never writes a migration-history row or connects to an AWS database.
-  const host = new URL(TEST_DATABASE_URL).hostname;
-  if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host)) {
-    throw new Error('Runtime model fixtures require a loopback test database');
-  }
   await withClient(async (client) => {
     await client.query(
       readFileSync(path.join(ROOT, 'ops', 'ci', 'runtime-model-contract.sql'), 'utf8'),
