@@ -50,7 +50,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: pickupandgo/PickUp
-          ref: 8ceff98b4cdfaeb85ea898e1b165dc35190311f8
+          ref: 2e0e010036a9df29fc978fd523354d6abf1e1492
           path: backend-source
           persist-credentials: false
       - name: Run joint registration and recovery validation

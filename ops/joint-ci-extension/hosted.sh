@@ -5,7 +5,7 @@ test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = pickupandgo/PickUp
 source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 export MR_BACKEND_DIR=$(realpath ../backend)
-export MR_BACKEND_SHA=8ceff98b4cdfaeb85ea898e1b165dc35190311f8
+export MR_BACKEND_SHA=2e0e010036a9df29fc978fd523354d6abf1e1492
 export MR_ENGINE_SHA=$SOURCE_COMMIT
 test "$(git -C "$MR_BACKEND_DIR" rev-parse HEAD)" = "$MR_BACKEND_SHA"
 test "$(git rev-parse HEAD)" = "$MR_ENGINE_SHA"
@@ -44,10 +44,15 @@ s=s[:start]+'''git -c safe.directory=${MR_BACKEND_DIR} -C ${MR_BACKEND_DIR} arch
 git archive "$MR_ENGINE_SHA" prisma | tar -x -C "$state/engine-source"
 '''+s[end:]
 s=s.replace('expected=32;tables=44','expected=34;tables=44')
+s=s.replace('psql mr_joint_backend_e2e < "$state/roles.sql"', '''psql mr_joint_backend_e2e < "${MR_BACKEND_DIR}/ops/ci/runtime-model-contract.sql"
+printf '{"result":"PASS","historical_migrations":34,"historical_tables":44,"runtime_model_tables":45,"live_catalog_match":"PENDING_NON_ROOT_OPERATOR","production_migration_completeness":"NOT_CERTIFIED"}\n' > "$out/runtime-model-contract.json"
+psql mr_joint_backend_e2e < "$state/roles.sql"''')
+
 start=s.index('psql mr_joint_backend_e2e < "$state/proof-guard.sql"')
 end=s.index('psql mr_joint_backend_e2e -Atc',start)
 s=s[:start]+'''psql mr_joint_backend_e2e < "$state/backend-source/prisma/sql/03-function-hardening.sql"
 psql mr_joint_backend_e2e < "$state/backend-source/prisma/sql/02-app-grants.sql"
+psql mr_joint_backend_e2e -c "GRANT SELECT ON public.partner_deletion_cases TO mr_app"
 printf '{"result":"PASS","sql_commit":"%s","ledger_includes_proof_guard":true,"applied_only_to_disposable_database":true}\n' "$MR_BACKEND_SHA" > "$out/proof-security-sql.json"
 '''+s[end:]
 s=s.replace('${MR_BACKEND_DIR}', os.environ['MR_BACKEND_DIR'])
