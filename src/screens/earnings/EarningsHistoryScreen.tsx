@@ -269,13 +269,13 @@ export const EarningsHistoryScreen: React.FC<EarningsHistoryScreenProps> = ({
               </View>
               <View style={styles.cashContent}>
                 <View style={styles.cashHeading}>
-                  <Text style={styles.cashLabel}>Cash collected</Text>
+                  <Text style={styles.cashLabel}>Cash-only trips</Text>
                   <Text style={styles.cashAmount}>
                     {summary?.cashTrips ? money(summary.cashTrips.grossPaise) : '\u2014'}
                   </Text>
                 </View>
                 <Text style={styles.rowSub}>
-                  You keep the cash. Fees come from your wallet.
+                  For mixed payments, see Trip earnings.
                 </Text>
                 {summary?.cashTrips ? (
                   <Text style={styles.summaryLine}>

@@ -355,6 +355,43 @@ describe('unified active trip', () => {
   });
 });
 
+test.each([true, false])('failed cash switch resumes QR polling (immediate rejection %s)', async immediate => {
+  const view = gate({ stage: 'DROP', stopSequence: 1, amountPaise: 29590, cashFeePaise: 2959 }).view;
+  if (view.kind !== 'ready') throw new Error('Expected a collectable trip');
+  const pending = {
+    tripId: BACKEND_TRIP_ID, collectionId: 'original', status: 'PENDING', method: 'ONLINE_QR',
+    amountPaise: 29590, qr: { product: 'QR_CODE', url: 'https://example.test/test.png' },
+  };
+  let failCash!: (err: Error) => void;
+  const startCollection = jest.fn().mockResolvedValueOnce(pending)
+    .mockImplementationOnce(() => immediate ? Promise.reject(new Error('offline')) : new Promise((_, reject) => { failCash = reject; }));
+  const getCollection = jest.fn().mockResolvedValue({ ...pending, status: 'COMPLETED' });
+  jest.spyOn(payments, 'getPaymentsApi').mockReturnValue({
+    ...payments.getPaymentsApi()!, getTrip: jest.fn().mockResolvedValue(view.trip),
+    getWallet: jest.fn().mockResolvedValue({ balancePaise: 570000 }),
+    startCollection, getCollection,
+  });
+  jest.useFakeTimers();
+  const r = await render(<CollectPaymentScreen navigation={navigation()} route={{ params: { tripId: BACKEND_TRIP_ID } } as any} />);
+  const press = (label: string) => r.root.findAll(node =>
+    node.props.accessibilityLabel === label && typeof node.props.onPress === 'function',
+  )[0].props.onPress();
+  try {
+    await ReactTestRenderer.act(async () => { press('collect.qr'); });
+    await ReactTestRenderer.act(async () => { press('collect.switchToCash'); });
+    await ReactTestRenderer.act(async () => { press('collect.confirmCash'); });
+    if (!immediate) await ReactTestRenderer.act(async () => { failCash(new Error('offline')); });
+    await ReactTestRenderer.act(async () => { jest.advanceTimersByTime(3100); });
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    expect(getCollection).toHaveBeenCalledWith(BACKEND_TRIP_ID, 'original');
+    expect(texts(r)).toContain('collect.paidOnline');
+    expect(startCollection).toHaveBeenCalledTimes(2);
+  } finally {
+    await ReactTestRenderer.act(async () => r.unmount());
+    jest.useRealTimers();
+  }
+});
+
 test('cash confirmation shows the fee and records cash only when confirmed', async () => {
   const view = gate({ stage: 'DROP', stopSequence: 1, amountPaise: 29_590, cashFeePaise: 2_959 }).view;
   if (view.kind !== 'ready') throw new Error('Expected a collectable trip');

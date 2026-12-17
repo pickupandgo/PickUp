@@ -63,7 +63,9 @@ function TransferPanel({ r }: { r: EarningDto }) {
       ' in cash. ' +
       money(r.platformFeePaise) +
       ' was debited from your wallet.'
-    : waiting && !mixed
+    : waiting && mixed
+    ? 'You kept the cash. Only the online portion is awaiting settlement.'
+    : waiting
     ? money(r.netAmountPaise) + ' will be eligible for payout after settlement.'
     : t(view.hintKey);
   return (
