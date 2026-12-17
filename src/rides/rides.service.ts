@@ -386,7 +386,11 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
         'Preview already requested.',
       );
     }
-    this.previewAttempts.set(offer.id, offer.expiresAt.getTime());
+    // Allow a later foreground refresh after a background preview or transient failure.
+    this.previewAttempts.set(
+      offer.id,
+      Math.min(now + 5000, offer.expiresAt.getTime()),
+    );
     const pickup = {
       latitude: booking.pickupLatitude,
       longitude: booking.pickupLongitude,
@@ -1024,7 +1028,7 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       booking.vehicleCategory,
     );
     const ttlMs = this.config.dispatch.offerTtlSeconds * 1000;
-    await this.prisma
+    const created = await this.prisma
       .runInTransaction(async (tx) => {
         await lockBooking(tx, booking.id);
         const current = await tx.engineBooking.findUniqueOrThrow({
@@ -1073,7 +1077,7 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
             'Driver is no longer available.',
           );
         }
-        await tx.engineOffer.create({
+        const newOffer = await tx.engineOffer.create({
           data: {
             id: randomUUID(),
             bookingId: booking.id,
@@ -1089,6 +1093,7 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
             payload: {},
           });
         }
+        return newOffer;
       })
       .catch((error: unknown) => {
         if (isUniqueViolation(error)) {
@@ -1100,6 +1105,29 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
         }
         throw error;
       });
+    // Never notify before commit or consume the driver's reply window waiting on FCM.
+    if (created && created.expiresAt.getTime() > Date.now()) {
+      void this.notifyOffer(created);
+    }
+  }
+
+  private async notifyOffer(offer: EngineOffer) {
+    try {
+      const result = await this.backend.call({
+        method: 'POST',
+        path: '/v1/internal/driver-offers',
+        requestId: randomUUID(),
+        body: {
+          driverSubject: offer.driverSubject,
+          offerId: offer.id,
+          expiresAt: offer.expiresAt.toISOString(),
+        },
+      });
+      if (result.kind === 'OK') return;
+    } catch {
+      // The durable offer is still available via authenticated polling.
+    }
+    this.logger.warn('Driver offer notification unavailable');
   }
 
   private async expireOffers(

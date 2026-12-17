@@ -27,6 +27,7 @@ function setup() {
   };
   let fail = false;
   const backend = {
+    call: jest.fn().mockResolvedValue({ kind: 'OK' }),
     getDriverEligibilityForSubject: jest.fn((id: string) =>
       Promise.resolve(
         fail
@@ -244,6 +245,21 @@ it('restricts road preview to a current offer and routes the frozen stops in ord
     h.service.offerRoadRoute('first', h.booking.id),
   ).rejects.toThrow();
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it('notifies only once after a new offer and keeps it available if push fails', async () => {
+  const h = setup();
+  const call = jest.fn().mockRejectedValue(new Error('offline'));
+  Object.assign(h.service['backend'], { call });
+  await h.service['dispatch'](h.booking);
+  await h.service['dispatch'](h.booking);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(call.mock.calls[0][0].body).toEqual({
+    driverSubject: 'first',
+    offerId: h.offers[0].id,
+    expiresAt: h.offers[0].expiresAt.toISOString(),
+  });
+  expect(h.offers[0].status).toBe('REQUESTED');
 });
 
 it('skips a nearer incompatible vehicle even when its local label claims Mini Truck', async () => {
