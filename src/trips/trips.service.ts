@@ -526,7 +526,7 @@ export class TripsService {
     if (result.kind === 'REFUSED')
       throw engineError(result.status, result.code, result.message);
     if (result.kind !== 'OK' || !result.body || typeof result.body !== 'object')
-      throw paymentBackendUnavailable(
+      throw engineError(503, 'DELIVERY_PHOTO_UNAVAILABLE',
         'Delivery evidence storage could not be reached. Please retry.',
       );
     return result.body as Record<string, unknown>;
