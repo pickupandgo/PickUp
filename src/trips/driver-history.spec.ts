@@ -42,20 +42,22 @@ describe('paged driver history', () => {
     );
     const load = jest
       .spyOn(service as any, 'load')
-      .mockImplementation(async (...args: any[]) => ({
-        trip: {
-          id: args[0],
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          status: 'COMPLETED',
-        },
-        booking: {
-          payablePaise: 100n,
-          distanceMeters: 1000,
-          weightGrams: 1000,
-        },
-        stops: [],
-      }));
+      .mockImplementation((...args: any[]) =>
+        Promise.resolve({
+          trip: {
+            id: args[0],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            status: 'COMPLETED',
+          },
+          booking: {
+            payablePaise: 100n,
+            distanceMeters: 1000,
+            weightGrams: 1000,
+          },
+          stops: [],
+        }),
+      );
     const page = await service.getDriverHistoryPage('driver-a', cursor);
     expect(page.trips).toHaveLength(50);
     expect(page.nextCursor).toBe('49');

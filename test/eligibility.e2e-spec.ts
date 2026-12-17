@@ -36,7 +36,10 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(response.body.driver).toMatchObject({ id: driver, isAvailable: true });
+    expect(response.body.driver).toMatchObject({
+      id: driver,
+      isAvailable: true,
+    });
     expect(ctx.backend.calls(ELIGIBILITY, 'GET')).toHaveLength(1);
   });
 
@@ -72,9 +75,15 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
     ).toBe(401);
     expect(
       (
-        await call(ctx, 'patch', `/drivers/${driver}/availability`, 'drv-other', {
-          isAvailable: true,
-        })
+        await call(
+          ctx,
+          'patch',
+          `/drivers/${driver}/availability`,
+          'drv-other',
+          {
+            isAvailable: true,
+          },
+        )
       ).status,
     ).toBe(403);
     expect(ctx.backend.calls(ELIGIBILITY, 'GET')).toEqual([]);
@@ -86,7 +95,11 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
   ])('fails closed on backend %s', async (_name, mode) => {
     const { driver } = people(`online-${mode}`);
     ctx.backend.addDriver(driver, true);
-    ctx.backend.fail({ match: (request) => ELIGIBILITY.test(request.path), mode, times: 1 });
+    ctx.backend.fail({
+      match: (request) => ELIGIBILITY.test(request.path),
+      mode,
+      times: 1,
+    });
 
     const response = await call(
       ctx,
@@ -143,7 +156,11 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
     const ride = await bookRide(ctx, who);
     ctx.backend.setDriverEligibility(who.driver, false);
 
-    const response = await post(ctx, `/rides/${ride.rideId}/accept`, who.driver);
+    const response = await post(
+      ctx,
+      `/rides/${ride.rideId}/accept`,
+      who.driver,
+    );
 
     expect(response.status).toBe(403);
     expect(response.body.code).toBe('DRIVER_NOT_ELIGIBLE');
@@ -162,7 +179,9 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
 
     await post(ctx, `/trips/${trip.tripId}/arrive`, who.driver).expect(201);
     expect(
-      await ctx.prisma.engineTrip.findUniqueOrThrow({ where: { id: trip.tripId } }),
+      await ctx.prisma.engineTrip.findUniqueOrThrow({
+        where: { id: trip.tripId },
+      }),
     ).toMatchObject({ status: 'DRIVER_ARRIVED', driverSubject: who.driver });
   });
 
@@ -178,7 +197,9 @@ describe('Backend-authoritative driver eligibility (e2e)', () => {
       ),
     );
 
-    expect(responses.map((response) => response.status)).toEqual([403, 403, 403, 403]);
+    expect(responses.map((response) => response.status)).toEqual([
+      403, 403, 403, 403,
+    ]);
     expect(ctx.drivers.findById(driver).isAvailable).toBe(false);
   });
 });
