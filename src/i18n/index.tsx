@@ -316,6 +316,9 @@ const en: Dict = {
     'Payment is required before this handover. Nothing was changed.',
   'trip.errCancelled':
     'This booking was cancelled. Nothing can be handed over.',
+  'trip.photoUnavailable': 'Photo verification is unavailable. Try again shortly.',
+  'trip.photoPending': 'Photo uploaded. Security scan in progress. Try again in a few seconds.',
+  'trip.photoRejected': 'Photo failed the security check. Retake the photo.',
   'trip.errBackendUnavailable':
     'The payment system has not confirmed this yet. Nothing was changed. Try again shortly.',
   'trip.errDeliveryBeingConfirmed':
@@ -684,6 +687,9 @@ const hi: Dict = {
   'trip.errPaymentRequired':
     'सामान सौंपने से पहले भुगतान ज़रूरी है। कुछ नहीं बदला गया।',
   'trip.errCancelled': 'यह बुकिंग रद्द हो गई है। कुछ नहीं सौंपा जा सकता।',
+  'trip.photoUnavailable': 'फ़ोटो की जाँच अभी नहीं हो सकी। थोड़ी देर बाद फिर कोशिश करें।',
+  'trip.photoPending': 'फ़ोटो अपलोड हो गई है। सुरक्षा जाँच चल रही है। कुछ सेकंड बाद फिर कोशिश करें।',
+  'trip.photoRejected': 'फ़ोटो सुरक्षा जाँच में पास नहीं हुई। नई फ़ोटो लें।',
   'trip.errBackendUnavailable':
     'भुगतान सिस्टम ने अभी पुष्टि नहीं की है। कुछ नहीं बदला गया। थोड़ी देर में फिर कोशिश करें।',
   'trip.errDeliveryBeingConfirmed':
