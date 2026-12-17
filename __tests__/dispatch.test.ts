@@ -383,6 +383,16 @@ describe('engine trip -> app trip', () => {
     });
   });
 
+  it('keeps customer goods on the offer without passing sender contact metadata', async () => {
+    mockAnswers = [{requests: [{rideId: RIDE_ID, pickup: {latitude: 26, longitude: 73},
+      metadata: {goodsType: 'Documents / Parcels', goodsDescription: 'Books', sender: {phone: 'private'}}}]}];
+    const [request] = await engine.fetchRideRequests('driverUid123');
+    const offer = engine.rideRequestToOffer(request);
+    expect(offer.goodsType).toBe('Documents / Parcels');
+    expect(offer.goodsDescription).toBe('Books');
+    expect(JSON.stringify(offer)).not.toContain('private');
+  });
+
   it('maps an offer with the engine deadline and every drop', () => {
     const offer = engine.rideRequestToOffer({
       rideId: RIDE_ID,

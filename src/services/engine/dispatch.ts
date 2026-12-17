@@ -316,6 +316,8 @@ function parseActionResult(value: unknown): EngineActionResult {
 
 /** A pending ride request as returned by GET /ride-requests/:driverId. */
 export interface EngineRideRequest {
+  readonly goodsType?: string;
+  readonly goodsDescription?: string;
   readonly payablePaise?: number;
   readonly rideId: string;
   readonly offerId?: string;
@@ -335,6 +337,7 @@ export interface EngineRideRequest {
 
 function parseRideRequest(value: unknown): EngineRideRequest {
   const json = record(value, 'ride request');
+  const goods = json.metadata && typeof json.metadata === 'object' ? json.metadata as Record<string, unknown> : {};
   const drops = Array.isArray(json.drops)
     ? json.drops.map(drop => parseLocation(drop, 'drop'))
     : [];
@@ -345,6 +348,8 @@ function parseRideRequest(value: unknown): EngineRideRequest {
   return {
     rideId: optionalText(json.rideId) ?? invalid('ride id'),
     offerId: optionalText(json.offerId),
+    goodsType: optionalText(goods.goodsType),
+    goodsDescription: optionalText(goods.goodsDescription),
     pickup: parseLocation(json.pickup, 'pickup'),
     drop,
     drops: drops.length > 0 ? drops : drop ? [drop] : [],
@@ -752,6 +757,8 @@ export const rideRequestToOffer = (r: EngineRideRequest): TripOffer => {
   return {
     id: r.rideId,
     dispatchOfferId: r.offerId,
+    goodsType: r.goodsType,
+    goodsDescription: r.goodsDescription,
     offerId: r.offerId,
     estimatedEarning: r.fare ?? 0, // Legacy model field; never label this customer fare as driver net.
     customerFarePaise: r.payablePaise,
