@@ -30,6 +30,19 @@ export default async function globalSetup(): Promise<void> {
     { cwd: ROOT, env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL }, stdio: 'pipe' },
   );
 
+  // The migration chain and the reviewed runtime model are distinct contracts.
+  // This fixture adds only the exact, separately checked model delta to an empty test schema.
+  // It never writes a migration-history row or connects to an AWS database.
+  const host = new URL(TEST_DATABASE_URL).hostname;
+  if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host)) {
+    throw new Error('Runtime model fixtures require a loopback test database');
+  }
+  await withClient(async (client) => {
+    await client.query(
+      readFileSync(path.join(ROOT, 'ops', 'ci', 'runtime-model-contract.sql'), 'utf8'),
+    );
+  });
+
   const grants = readFileSync(path.join(ROOT, 'prisma', 'sql', '02-app-grants.sql'), 'utf8')
     .split('\n')
     .filter((line) => !line.trim().startsWith('\\'))
@@ -50,6 +63,7 @@ export default async function globalSetup(): Promise<void> {
     await client.query(`GRANT CONNECT ON DATABASE "${databaseName}" TO ${RESTRICTED_ROLE}`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${RESTRICTED_ROLE}`);
     await client.query(grants);
+    await client.query(`GRANT SELECT ON public.partner_deletion_cases TO ${RESTRICTED_ROLE}`);
   });
 }
 

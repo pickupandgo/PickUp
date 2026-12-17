@@ -1,0 +1,13 @@
+{
+  "kind": "EXPLICIT_TEST_FIXTURE_MODEL_DELTA",
+  "application_source": "527d4fe18eea7db9cc0342e18395e2b9fde71efc",
+  "source_schema_sha256": "0ad911f43923d915cdc3a4e47c6625da8b888c85186a74f1a5ddeb17fb7cd2a4",
+  "historical_migrations_unchanged": 34,
+  "historical_public_tables": 44,
+  "model_contract_public_tables": 45,
+  "nullable_column_added": "drivers.partner_deleted_at",
+  "table_added": "partner_deletion_cases",
+  "data_or_approval_fixtures_added_by_this_delta": false,
+  "live_catalog_match": "PENDING_NON_ROOT_OPERATOR",
+  "production_migration_completeness": "NOT_CERTIFIED"
+}

@@ -180,6 +180,11 @@ helper upgrade /release/test-db.cjs after > "$out/after.json"
 phase fresh-all-34-migrations
 deploy migrate-fresh fresh
 helper fresh /release/test-db.cjs after > "$out/fresh.json"
+phase explicit-runtime-model-delta-observation
+helper upgrade /app/node_modules/prisma/build/index.js migrate diff \
+ --from-config-datasource --to-schema /app/prisma/schema.prisma --script > "$out/runtime-model-delta.sql"
+python3 "$scripts/verify-runtime-model-delta.py" "$out/runtime-model-delta.sql" \
+ "$s/source/ops/ci/runtime-model-contract.sql" > "$out/runtime-model-contract.json"
 phase idempotence-and-TLS-negative-tests
 deploy migrate-upgrade rerun
 helper upgrade /release/test-db.cjs snapshot > "$out/rerun.json"
