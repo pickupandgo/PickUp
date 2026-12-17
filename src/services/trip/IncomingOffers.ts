@@ -33,6 +33,7 @@ export class IncomingOffers {
   private owner: string | null = null;
   private epoch = 0;
   private searching = false;
+  private pollRevision = 0;
   private polling: Promise<void> | null = null;
   private action: Promise<ActiveTrip | null> | null = null;
   constructor(private readonly deps: OfferDependencies) {}
@@ -54,6 +55,8 @@ export class IncomingOffers {
     this.searching = true;
   }
   stop() {
+    ++this.pollRevision;
+    this.polling = null;
     this.searching = false;
     this.update({ offer: null, error: null, collapsed: false });
     // Screen/session cleanup is not an explicit Offline transition.
@@ -74,21 +77,21 @@ export class IncomingOffers {
   };
   refresh = (): Promise<void> => {
     if (this.polling) return this.polling;
-    const uid = this.owner, epoch = this.epoch;
+    const uid = this.owner, epoch = this.epoch, revision = this.pollRevision;
     if (!uid || !this.searching || this.state.busy || !this.sameSession(uid, epoch)) return Promise.resolve();
     const work = (async () => {
       try {
         // Await presence before fetching. Never reassert availability during acceptance.
         await this.deps.availability(uid, true);
-        if (!this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
+        if (revision !== this.pollRevision || !this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
         const offers = await this.deps.fetch(uid);
-        if (!this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
+        if (revision !== this.pollRevision || !this.searching || !this.sameSession(uid, epoch) || this.state.busy) return;
         const offer = offers.find(candidate => isLive(candidate, this.deps.now())) ?? null;
         const previous = this.state.offer;
         const same = !!offer && !!previous && sameDispatchAttempt(previous, offer);
         this.update({ offer, collapsed: same && this.state.collapsed, error: same ? this.state.error : null });
       } catch {
-        if (this.sameSession(uid, epoch) && this.searching && !this.state.busy) {
+        if (revision === this.pollRevision && this.sameSession(uid, epoch) && this.searching && !this.state.busy) {
           this.update({ error: 'Connection unavailable. Request will be rechecked before any action.' });
           this.expire();
         }
@@ -99,7 +102,7 @@ export class IncomingOffers {
     return work;
   };
   respond(accept: boolean, displayedOffer?: TripOffer): Promise<ActiveTrip | null> {
-    const offer = this.state.offer, uid = this.owner, epoch = this.epoch;
+    const offer = this.state.offer, uid = this.owner, epoch = this.epoch, revision = this.pollRevision;
     if (!offer || !uid || !this.searching || !this.sameSession(uid, epoch)) return Promise.resolve(null);
     if (displayedOffer && !sameDispatchAttempt(displayedOffer, offer)) return Promise.resolve(null);
     if (this.action) return this.action;
@@ -112,9 +115,9 @@ export class IncomingOffers {
       try {
         // Let a pending presence write settle before the backend can mark the driver busy.
         await this.polling;
-        if (!this.searching || !this.sameSession(uid, epoch)) return null;
+        if (revision !== this.pollRevision || !this.searching || !this.sameSession(uid, epoch)) return null;
         const current = (await this.deps.fetch(uid)).find(candidate => sameDispatchAttempt(offer, candidate));
-        if (!this.searching || !this.sameSession(uid, epoch)) return null;
+        if (revision !== this.pollRevision || !this.searching || !this.sameSession(uid, epoch)) return null;
         if (!current || !isLive(offer, this.deps.now()) || !isLive(current, this.deps.now())) {
           this.update({ offer: null, error: null });
           return null;

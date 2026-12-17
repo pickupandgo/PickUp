@@ -136,3 +136,15 @@ test('absent provider routes never fall back to straight-line calculations', () 
   expect(offerDistances({ ...offer, dropStops: [] }, fix, now).deliveryKm).toBeNull();
   expect(offerDistances({ ...offer, dropStops: [{ ...offer.dropStops[0], longitude: 181 }] }, fix, now).deliveryKm).toBeNull();
 });
+
+test('ignores an old poll after Offline and a new Online session for the same driver', async () => {
+  const { inbox, deps } = setup();
+  const first = deferred<TripOffer[]>();
+  deps.fetch.mockReturnValueOnce(first.promise).mockResolvedValueOnce([]);
+  const previous = inbox.refresh(); await Promise.resolve();
+  inbox.stop(); inbox.start('partner');
+  await inbox.refresh();
+  first.resolve([offer]); await previous;
+  expect(inbox.getSnapshot().offer).toBeNull();
+  expect(deps.fetch).toHaveBeenCalledTimes(2);
+});

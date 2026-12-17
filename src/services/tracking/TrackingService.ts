@@ -4,7 +4,7 @@ import { TripController } from '../trip/TripController';
 import { TripService } from '../trip/TripService';
 import { TrackingAdapter } from './TrackingAdapter';
 import type { ActiveTrip } from '../../types/trip';
-import { getCurrentDriverId, setDriverAvailability } from '../engine/dispatch';
+import { getCurrentDriverId, readDriverAvailability, setDriverAvailability } from '../engine/dispatch';
 
 export interface TrackingDependencies {
   configure(enabled: boolean, tripId: string | null): Promise<void>;
@@ -14,6 +14,7 @@ export interface TrackingDependencies {
   subscribe(listener: (trip: ActiveTrip | null) => void): () => void;
   loadOnline?(): Promise<boolean>;
   saveOnline?(online: boolean): Promise<void>;
+  readAvailability?(uid: string): Promise<boolean>;
   availability?(online: boolean): Promise<void>;
 }
 
@@ -35,6 +36,11 @@ export async function recoverTrackedTrip(
 export class TrackingService {
   private static instance: TrackingService;
   private online = false;
+  private offlinePending = false;
+  getOfflinePending = () => this.offlinePending;
+  private uncertain = false;
+  private writes = 0;
+  getUnconfirmed = () => this.uncertain;
   private confirmedOnline = false;
   private session = false;
   private tripId: string | null = null;
@@ -69,6 +75,7 @@ export class TrackingService {
         apply: trip => controller.setTrip(trip),
         identity: () => controller.getSessionUid(),
         subscribe: listener => controller.subscribe(listener),
+        readAvailability: readDriverAvailability,
         loadOnline: TrackingAdapter.loadOnline,
         saveOnline: TrackingAdapter.saveOnline,
         availability: async online => {
@@ -84,17 +91,30 @@ export class TrackingService {
   startSession() {
     if (this.session) return;
     this.session = true;
+    this.offlinePending = false;
+    this.recovery = null;
+    this.tripId = null;
+    this.online = false;
+    this.uncertain = false;
+    this.publishOnline();
     this.owner = this.deps.identity?.();
+    this.applied = '';
     this.ready = !this.deps.loadOnline;
     ++this.generation;
     const generation = this.generation;
     const preferenceRevision = this.preferenceRevision;
     if (this.deps.loadOnline) this.deps.loadOnline().then(online => {
       if (!this.session || generation !== this.generation || preferenceRevision !== this.preferenceRevision) return;
-      this.online = online; this.ready = true; this.publishOnline();
+      this.online = online;
+      this.uncertain = online && !!this.deps.readAvailability;
+      this.ready = true; this.publishOnline();
       this.sync(true).catch(() => {});
       this.recover().catch(() => {});
-    }).catch(() => { if (generation === this.generation) this.ready = true; });
+    }).catch(() => {
+      if (generation !== this.generation || preferenceRevision !== this.preferenceRevision) return;
+      this.ready = true;
+      this.sync(true).catch(() => {});
+    });
     this.unsubscribe = this.deps.subscribe(trip => {
       if (this.deps.identity && this.deps.identity() !== this.owner) {
         this.stopSession().catch(() => {}); return;
@@ -106,61 +126,137 @@ export class TrackingService {
     this.foreground = AppState.addEventListener('change', state => {
       if (state === 'active') { this.applied = ''; this.recover().catch(() => {}); }
     });
-    this.timer = setInterval(() => { this.recover().catch(() => {}); }, 15_000);
+    this.timer = setInterval(() => {
+      if (AppState.currentState !== 'background' && AppState.currentState !== 'inactive') {
+        this.recover().catch(() => {});
+      }
+    }, 15_000);
     this.recover().catch(() => {});
   }
 
   setOnline(online: boolean): Promise<void> {
     ++this.preferenceRevision;
-    const work = this.availabilityWork.catch(() => {}).then(() => this.changeOnline(online));
+    const generation = this.generation;
+    ++this.writes;
+    const work = this.availabilityWork.catch(() => {}).then(async () => {
+      if (!this.owns(generation)) throw new Error('Driver session changed.');
+      await this.changeOnline(online);
+    }).finally(() => { --this.writes; });
     this.availabilityWork = work;
     return work;
   }
+  private owns(generation: number) {
+    return this.session && generation === this.generation &&
+      (!this.deps.identity || this.deps.identity() === this.owner);
+  }
+
+  private async reconcile(generation: number) {
+    if (!this.online || this.tripId || !this.deps.readAvailability || !this.owner || this.writes) return;
+    const revision = this.preferenceRevision;
+    const current = () => this.owns(generation) && revision === this.preferenceRevision &&
+      !this.writes && !this.tripId && this.online;
+    try {
+      const available = await this.deps.readAvailability(this.owner);
+      if (!current()) return;
+      if (!available) {
+        // The engine may have restarted, or another device explicitly went offline.
+        this.online = false;
+        this.uncertain = false;
+        this.publishOnline();
+        await this.sync(true);
+        if (this.owns(generation) && revision === this.preferenceRevision)
+          await this.deps.saveOnline?.(false);
+      } else if (this.uncertain) {
+        this.uncertain = false;
+        this.publishOnline();
+      }
+    } catch {
+      if (current()) this.markUncertain();
+    }
+  }
+
+  private markUncertain() {
+    if (!this.online || this.uncertain || !this.deps.readAvailability) return;
+    this.uncertain = true;
+    this.publishOnline();
+  }
+
   private async changeOnline(online: boolean) {
     if (!this.session) throw new Error('Sign in to change availability.');
     const generation = this.generation;
     const before = this.online;
-    await this.deps.availability?.(online);
-    if (!this.session || generation !== this.generation) return;
+    try { await this.deps.availability?.(online); }
+    catch (error) {
+      if (this.owns(generation)) {
+        this.ready = true;
+        if (!online) {
+          // Retain the last acknowledgement, but stop idle GPS and offer polling
+          // immediately. The next successful foreground recovery retries Offline.
+          this.offlinePending = true;
+          this.uncertain = true;
+          this.publishOnline();
+          await this.sync().catch(() => {});
+          if (this.owns(generation)) await this.deps.saveOnline?.(false).catch(() => {});
+        } else this.markUncertain();
+        await this.sync().catch(() => {});
+      }
+      throw error;
+    }
+    if (!this.owns(generation)) return;
     try {
       await this.deps.saveOnline?.(online);
-      if (!this.session || generation !== this.generation) return;
+      if (!this.owns(generation)) return;
       this.online = online;
+      this.offlinePending = false;
       this.ready = true;
       await this.sync();
     }
     catch (error) {
       if (this.session && generation === this.generation) {
-        this.online = before;
-        await this.deps.saveOnline?.(before).catch(() => {});
-        await this.deps.availability?.(before).catch(() => {});
+        // A local persistence error must never advertise the driver again after Offline.
+        this.online = online && before;
+        this.offlinePending = !online;
+        this.uncertain = !online;
+        this.publishOnline();
+        await this.deps.saveOnline?.(this.online).catch(() => {});
+        if (online && this.owns(generation)) await this.deps.availability?.(before).catch(() => {});
         await this.sync(true).catch(() => {});
       }
       throw error;
     }
-    if (this.session && generation === this.generation) this.publishOnline();
+    if (this.owns(generation)) {
+      this.uncertain = false;
+      this.publishOnline();
+    }
   }
 
   async recover() {
     if (!this.session || this.recovery) return this.recovery;
-    const generation = this.generation, revision = this.revision;
+    const generation = this.generation, revision = this.revision, preference = this.preferenceRevision;
     const pending = (async () => {
       try {
         const trip = await this.deps.recover();
         if (!this.session || generation !== this.generation) return;
-        if (revision === this.revision) {
+        const fresh = revision === this.revision;
+        if (fresh) {
           this.deps.apply(trip);
           if (!trip) this.tripId = null;
         }
         await this.sync(true);
-      } catch { /* A connection failure is not evidence that a trip ended. */ }
+        if (this.owns(generation) && preference === this.preferenceRevision && !this.writes) {
+          if (this.offlinePending) await this.setOnline(false);
+          else if (!trip && !this.tripId) await this.reconcile(generation);
+        }
+      } catch {
+        if (this.owns(generation) && !this.tripId && !this.writes && preference === this.preferenceRevision) this.markUncertain();
+      }
     })();
     this.recovery = pending;
     try { await pending; } finally { if (this.recovery === pending) this.recovery = null; }
   }
 
   async stopSession() {
-    this.session = false; this.online = false; this.tripId = null;
+    this.session = false; this.offlinePending = false; this.uncertain = false; this.online = false; this.tripId = null;
     ++this.generation;
     this.recovery = null;
     this.unsubscribe?.(); this.unsubscribe = undefined;
@@ -174,6 +270,9 @@ export class TrackingService {
   /** Activity/React teardown detaches JS only; the user-started native session continues. */
   detachSession() {
     this.session = false; ++this.generation;
+    this.recovery = null;
+    this.confirmedOnline = false;
+    this.uncertain = false;
     this.unsubscribe?.(); this.unsubscribe = undefined;
     this.foreground?.remove(); this.foreground = undefined;
     if (this.timer) clearInterval(this.timer);
@@ -195,7 +294,7 @@ export class TrackingService {
     const work = this.configuring.catch(() => {}).then(async () => {
       if (generation !== this.generation || (this.session && !this.ready)) return;
       const tripId = this.tripId;
-      const enabled = this.session && (this.online || tripId !== null);
+      const enabled = this.session && ((this.online && !this.offlinePending) || tripId !== null);
       const key = `${enabled}:${tripId ?? ''}`;
       if (key === this.applied && (!recoverNative || !enabled)) return;
       await this.deps.configure(enabled, tripId);

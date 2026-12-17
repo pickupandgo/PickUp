@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { View, TextInput, StyleSheet, ViewStyle, Platform } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ViewStyle, Platform } from 'react-native';
 import { colors, typography, borderRadius, spacing } from '../../theme';
 
 type TextInputRef = React.ElementRef<typeof TextInput>;
@@ -11,6 +11,7 @@ export interface OTPInputProps {
   readonly onComplete?: (value: string) => void;
   readonly hasError?: boolean;
   readonly disabled?: boolean;
+  readonly singleField?: boolean;
   readonly autoFocus?: boolean;
   readonly compact?: boolean;
   readonly style?: ViewStyle;
@@ -24,6 +25,7 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   onComplete,
   hasError = false,
   disabled = false,
+  singleField = false,
   autoFocus = false,
   compact = false,
   style,
@@ -104,6 +106,40 @@ export const OTPInput: React.FC<OTPInputProps> = ({
     }
   };
 
+  // Android keyboards can deliver multiple edits before a cell-to-cell focus change.
+  // Keep one native editor for login and display its digits in the existing boxes.
+  if (singleField) {
+    return (
+      <View style={[styles.container, style]} testID={testID}>
+        {Array.from({ length }, (_, index) => (
+          <View key={index} accessible={false} pointerEvents="none"
+            style={[styles.cell, styles.digitBox,
+              focusedIndex !== null && index === Math.min(value.length, length - 1) && styles.cellFocused,
+              hasError && styles.cellError]}>
+            <Text accessible={false} style={styles.digit}>{value[index] ?? ''}</Text>
+          </View>
+        ))}
+        <TextInput
+          style={styles.editor}
+          accessibilityLabel="Verification code"
+          keyboardType="number-pad"
+          autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+          importantForAutofill="yes"
+          autoFocus={autoFocus && !disabled}
+          editable={!disabled}
+          caretHidden
+          autoCorrect={false}
+          value={value}
+          onFocus={() => setFocusedIndex(0)}
+          onBlur={() => setFocusedIndex(null)}
+          onChangeText={text => {
+            if (!disabled) onChange(text.replace(/\D/g, '').slice(0, length));
+          }}
+        />
+      </View>
+    );
+  }
+
   return (
     <View
       style={[styles.container, style]}
@@ -170,6 +206,9 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainerLowest,
   },
+  editor: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, color: 'transparent', backgroundColor: 'transparent' },
+  digitBox: { justifyContent: 'center', alignItems: 'center' },
+  digit: { ...typography.headlineMd, color: colors.onSurface },
   cellFocused: {
     borderColor: colors.primary,
     backgroundColor: colors.surfaceContainerLowest,

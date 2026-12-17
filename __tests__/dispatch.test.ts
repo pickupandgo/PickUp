@@ -422,3 +422,12 @@ describe('engine trip -> app trip', () => {
     await expect(new ApiTripService().declineTrip(RIDE_ID)).rejects.toThrow('offline');
   });
 });
+
+it('requires a matching authenticated driver for read-only availability', async () => {
+  mockAnswers = [{ success:true, driver:{id:'driverUid123',isAvailable:false} }];
+  await expect(engine.readDriverAvailability('driverUid123')).resolves.toBe(false);
+  expect(mockRequests[mockRequests.length - 1]).toMatchObject({method:'GET',path:'/drivers/driverUid123'});
+  mockAnswers = [{ success:true, driver:{id:'someoneElse',isAvailable:true} }];
+  await expect(engine.readDriverAvailability('driverUid123')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  await expect(engine.readDriverAvailability('anotherUid')).rejects.toThrow('session changed');
+});

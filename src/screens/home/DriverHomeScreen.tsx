@@ -202,6 +202,8 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
     : collectable;
   const tracking = TrackingService.getInstance();
   const online = useSyncExternalStore(tracking.subscribeOnline, tracking.getOnline);
+  const unconfirmed = useSyncExternalStore(tracking.subscribeOnline, tracking.getUnconfirmed ?? (() => false));
+  const offlinePending = useSyncExternalStore(tracking.subscribeOnline, tracking.getOfflinePending ?? (() => false));
   const connectionHealth = useConnectionHealth();
   const offerState = useSyncExternalStore(incomingOffers.subscribe, incomingOffers.getSnapshot);
   const [sheetMode, setSheetMode] = useState<'none' | 'go_live' | 'go_offline'>('none');
@@ -246,6 +248,10 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
       setAvailabilityConfirmed(true);
     } catch (cause) {
       if (!current()) return;
+      if (!value && tracking.getOfflinePending?.()) {
+        setAvailabilityConfirmed(true);
+        return;
+      }
       if (cause instanceof EngineApiError && cause.code === 'DRIVER_BUSY') {
         setAvailabilityConfirmed(true);
         TripController.getInstance().loadInitialTrip().catch(() => {});
@@ -258,7 +264,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
       availabilityLock.current = false;
       if (current()) setAvailabilityBusy(false);
     }
-  }, [requestPermission, t]);
+  }, [requestPermission, t, tracking]);
 
   const confirmToggleLive = useCallback((value: boolean) => {
     setSheetMode('none'); void updateAvailability(value);
@@ -290,14 +296,14 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
 
   const isLive = online;
   // Recovering a trip does not require opting in to new offers / Go Live.
-  const mode: DriverMode = activeTrip ? 'active_trip' : isLive && availabilityConfirmed && recovery.status === 'ready' ? 'searching' : 'offline';
+  const mode: DriverMode = activeTrip ? 'active_trip' : isLive && !unconfirmed && availabilityConfirmed && !availabilityBusy && recovery.status === 'ready' ? 'searching' : 'offline';
 
   // Advertise availability + poll for offers only while live and not already on a trip.
   useDriverDispatch({ enabled: mode === 'searching' });
   const dispatchError = offerState.error;
   const resumeDispatch = () => { void incomingOffers.refresh(); };
 
-  const statusLabel = availabilityBusy ? 'Updating...' : !availabilityConfirmed ? 'Unconfirmed' :
+  const statusLabel = availabilityBusy ? 'Updating...' : offlinePending ? 'Offline pending' : unconfirmed || !availabilityConfirmed ? 'Unconfirmed' :
     isLive ? "You're online" : "You're offline";
   const canToggle = (isLive || recovery.status === 'ready') && !availabilityBusy;
 
@@ -321,7 +327,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
         refreshControl={<RefreshControl refreshing={dashboard.vehicle.loading || dashboard.wallet.loading || dashboard.today.loading}
           onRefresh={() => { dashboard.refresh().catch(() => undefined); }} />}>
         <View style={styles.content}>
-          {(isLive || activeTrip) && connectionHealth !== 'CONNECTED' ? <Text style={styles.heroSubtitle} accessibilityLiveRegion="polite">{connectionHealth === 'STALE' ? 'Location connection stale' : connectionHealth === 'RECONNECTING' ? 'Reconnecting' : 'Waiting for location connection'}</Text> : null}
+          {((isLive && !offlinePending) || activeTrip) && connectionHealth !== 'CONNECTED' ? <Text style={styles.heroSubtitle} accessibilityLiveRegion="polite">{connectionHealth === 'STALE' ? 'Location connection stale' : connectionHealth === 'RECONNECTING' ? 'Reconnecting' : 'Waiting for location connection'}</Text> : null}
           <CollectPaymentBanner trips={otherCollections} onPress={handleCollect} />
 
           {availabilityError || dispatchError ? (
@@ -335,7 +341,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             </Pressable>
           ) : null}
 
-          {recovery.status === 'error' ? (
+          {recovery.status === 'error' && !offlinePending ? (
             <Pressable accessibilityRole="button" onPress={() => {
               TripController.getInstance().loadInitialTrip().catch(() => {});
             }}>
@@ -348,7 +354,9 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
           {activeTrip ? (
             <View>
               <ActiveTripHero trip={activeTrip} onOpen={handleOpenTrip} />
-              {isLive ? (
+              {offlinePending ? (
+                <Text style={styles.afterTripAction}>Offline pending. Tracking continues for this trip.</Text>
+              ) : isLive ? (
                 <Pressable accessibilityRole="button" disabled={availabilityBusy}
                   onPress={() => handleToggleLive(false)} style={styles.afterTripAction}>
                   <Text style={styles.afterTripLabel}>Go offline after this trip</Text>
@@ -361,7 +369,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             <View>
               <View style={styles.availabilityRow}>
                 <View style={styles.availabilityStatus}>
-                  <View style={[styles.statusDot, isLive && availabilityConfirmed && styles.statusDotOnline]} />
+                  <View style={[styles.statusDot, isLive && !unconfirmed && availabilityConfirmed && styles.statusDotOnline]} />
                   <Text style={styles.statusLabel} accessibilityLiveRegion="polite">{statusLabel}</Text>
                 </View>
                 <View style={styles.availabilityDivider} />
@@ -376,7 +384,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
                 </Pressable>
               </View>
               <Text style={styles.availabilityCaption}>
-                {mode === 'searching' ? t('home.availableNearby') : isLive ? 'Waiting for trip status.' : 'Go online to receive trip requests.'}
+                {offlinePending ? 'Location paused. Retrying Offline when connected.' : mode === 'searching' ? t('home.availableNearby') : unconfirmed ? 'Checking availability with the server.' : isLive ? 'Waiting for trip status.' : 'Go online to receive trip requests.'}
               </Text>
             </View>
           )}

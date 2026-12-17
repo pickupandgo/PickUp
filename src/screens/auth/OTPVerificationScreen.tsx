@@ -121,6 +121,7 @@ export const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
           </Pressable>
 
           <OTPInput
+            singleField
             autoFocus
             disabled={isVerifying || isResending || isLoading}
             value={otp}

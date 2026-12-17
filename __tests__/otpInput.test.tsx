@@ -158,3 +158,12 @@ test('fast native typing keeps the prefix across a delayed focus change', async 
   expect(value()).toBe('123456');
   expect(completed).toHaveBeenCalledTimes(1);
 });
+
+test('login receives rapid digits and autofill in one native editor', async () => {
+  await act(() => renderer.update(<OTPInput singleField value="" onChange={changed} onComplete={completed} />));
+  expect(cells()).toHaveLength(1);
+  await enter('12 34-56');
+  expect(changed).toHaveBeenLastCalledWith('123456');
+  await act(() => renderer.update(<OTPInput singleField value="123456" onChange={changed} onComplete={completed} />));
+  expect(completed).toHaveBeenCalledTimes(1);
+});

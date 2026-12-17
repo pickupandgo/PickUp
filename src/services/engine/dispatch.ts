@@ -363,6 +363,20 @@ function parseRideRequest(value: unknown): EngineRideRequest {
 
 const enc = encodeURIComponent;
 
+/** Read-only reconciliation. Never turn a driver back on from a polling timer. */
+export async function readDriverAvailability(driverId: string): Promise<boolean> {
+  if (getCurrentDriverId() !== driverId) throw new Error('Driver session changed.');
+  const json = record(await getEngineClient().request({
+    method: 'GET', path: '/drivers/' + enc(driver(driverId)), retry: false,
+  }), 'driver presence');
+  const presence = record(json.driver, 'driver presence');
+  if (getCurrentDriverId() !== driverId || json.success !== true ||
+      presence.id !== driverId || typeof presence.isAvailable !== 'boolean') {
+    invalid('driver presence');
+  }
+  return presence.isAvailable as boolean;
+}
+
 /** PATCH /drivers/:id/availability: mark the signed-in driver available or not. */
 let availabilityQueue: Promise<void> = Promise.resolve();
 export const setDriverAvailability = async (
