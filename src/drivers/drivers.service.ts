@@ -35,6 +35,7 @@ export class DriversService {
     { start: number; requests: number }
   >();
   private readonly explicitlyOffline = new Set<string>();
+  private readonly pendingOnline = new Map<string, symbol>();
   private drivers: Driver[] = [...MOCK_DRIVERS];
   private readonly logger = new Logger(DriversService.name);
 
@@ -69,13 +70,22 @@ export class DriversService {
 
   async updateAvailability(id: string, isAvailable: boolean): Promise<Driver> {
     if (!isAvailable) {
+      this.pendingOnline.delete(id);
       this.explicitlyOffline.add(id);
       return this.setAvailability(id, false);
     }
-    await this.requireEligibleForNewWork(id);
-    const hasActiveTrip = await this.hasActiveTrip(id);
-    this.explicitlyOffline.delete(id);
-    return this.setAvailability(id, !hasActiveTrip);
+    // A timed-out request can still finish after a newer Offline command.
+    const attempt = Symbol();
+    this.pendingOnline.set(id, attempt);
+    try {
+      await this.requireEligibleForNewWork(id);
+      const hasActiveTrip = await this.hasActiveTrip(id);
+      if (this.pendingOnline.get(id) !== attempt) return this.findById(id);
+      this.explicitlyOffline.delete(id);
+      return this.setAvailability(id, !hasActiveTrip);
+    } finally {
+      if (this.pendingOnline.get(id) === attempt) this.pendingOnline.delete(id);
+    }
   }
 
   /** Release the trip's busy state while honoring the driver's explicit Offline preference. */
@@ -85,6 +95,7 @@ export class DriversService {
 
   /** Remove a driver from local dispatch without touching an in-progress trip. */
   markUnavailable(id: string): void {
+    this.pendingOnline.delete(id);
     this.setAvailability(id, false);
   }
 

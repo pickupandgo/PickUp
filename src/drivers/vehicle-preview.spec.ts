@@ -66,6 +66,23 @@ const search = {
   radiusKm: 5,
   vehicleCategory: 'TWO_WHEELER',
 };
+it('does not let a slow Online check undo a later Offline request', async () => {
+  const { service } = setup();
+  const slow = service.updateAvailability('bike', true);
+  await service.updateAvailability('bike', false);
+  expect((await slow).isAvailable).toBe(false);
+  service.markAvailable('bike');
+  expect(service.findById('bike').isAvailable).toBe(false);
+  expect((await service.updateAvailability('bike', true)).isAvailable).toBe(true);
+});
+
+it('does not let a delayed Online response undo a new assignment', async () => {
+  const { service } = setup();
+  const slow = service.updateAvailability('bike', true);
+  service.markUnavailable('bike');
+  expect((await slow).isAvailable).toBe(false);
+});
+
 it('keeps a driver out of dispatch after trip release until they opt back in', async () => {
   const { service } = setup();
   await service.updateAvailability('bike', false);
