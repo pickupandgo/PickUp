@@ -61,19 +61,19 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
   );
 
   const paymentsEnabled = WalletService.getMode() === 'backend';
-  const activeAmount = customAmount
-    ? Number.parseInt(customAmount, 10) || 0
-    : selectedAmount;
-  // Whole rupees only. Minimum and maximum amounts are enforced by the server, which replies
-  // with the allowed range if the amount is outside it.
+  // Preserve out-of-range input instead of truncating it into a different payment.
+  const invalidInput = !!customAmount && !/^\d{1,9}$/.test(customAmount);
+  const activeAmount = invalidInput ? 0 : customAmount ? Number(customAmount) : selectedAmount;
+  const minimum = Math.ceil((wallet.balance?.topUpMinPaise ?? 100) / 100);
+  const maximum = Math.floor((wallet.balance?.topUpMaxPaise ?? 99999900) / 100);
+  const inRange = (value: number) => value >= minimum && value <= maximum && value > 0;
   const blocked = wallet.balance?.status === 'BLOCKED';
   const isValid =
     paymentsEnabled &&
     !blocked &&
     !!wallet.balance &&
     !wallet.error &&
-    activeAmount >= 1 &&
-    activeAmount <= 999999;
+    inRange(activeAmount);
 
   const handlePresetSelect = useCallback((amount: number) => {
     setSelectedAmount(amount);
@@ -82,8 +82,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
   }, []);
 
   const handleCustomChange = useCallback((text: string) => {
-    if (!/^\d*$/.test(text)) return;
-    setCustomAmount(text.replace(/^0+/, '').slice(0, 6));
+    setCustomAmount(text);
     setSelectedAmount(0);
   }, []);
 
@@ -99,7 +98,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
     });
   }, [navigation, isValid, activeAmount]);
 
-  const inputValue = editing
+  const inputValue = editing || invalidInput || (!!customAmount && !activeAmount)
     ? customAmount || (selectedAmount ? String(selectedAmount) : '')
     : activeAmount
     ? activeAmount.toLocaleString('en-IN')
@@ -107,7 +106,7 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
 
   const amount = activeAmount ? formatRupees(activeAmount) : '—';
   const next =
-    wallet.balance && activeAmount && !wallet.error
+    wallet.balance && isValid
       ? formatRupees(
           (Math.round(wallet.balance.balance * 100) + activeAmount * 100) / 100,
         )
@@ -178,8 +177,14 @@ export const RechargeScreen: React.FC<RechargeScreenProps> = ({
               <Icon name="cancel" size={21} color="#9BA3AD" />
             </Pressable>
           </View>
+          {wallet.balance && !blocked && !wallet.error && (
+            <Text style={invalidInput || (!!customAmount && !isValid) ? w.error : s.small}>
+              {minimum > maximum ? 'No whole-rupee recharge is available.' :
+                'Enter whole rupees from ' + formatRupees(minimum) + ' to ' + formatRupees(maximum) + '.'}
+            </Text>
+          )}
           <View style={w.presets}>
-            {rechargePresets.map(n => (
+            {rechargePresets.filter(inRange).map(n => (
               <Pressable
                 key={n}
                 accessibilityRole="button"

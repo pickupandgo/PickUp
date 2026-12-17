@@ -47,6 +47,7 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
   const generation = useRef(0);
   const mounted = useRef(false);
   const loadingMore = useRef(false);
+  const reloading = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -57,6 +58,7 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
 
   const load = useCallback(
     async (userInitiated: boolean) => {
+      reloading.current = true;
       generation.current += 1;
       const current = generation.current;
       const isCurrent = () => mounted.current && current === generation.current;
@@ -87,6 +89,7 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
         }
       } finally {
         if (isCurrent()) {
+          reloading.current = false;
           setIsLoading(false);
           setIsRefreshing(false);
         }
@@ -104,7 +107,7 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
   const refresh = useCallback(() => load(true), [load]);
 
   const loadMore = useCallback(async () => {
-    if (!includeTransactions || !nextCursor || loadingMore.current) {
+    if (!includeTransactions || !nextCursor || reloading.current || loadingMore.current) {
       return;
     }
     loadingMore.current = true;
@@ -120,7 +123,11 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
       }
       setTransactions(previous => {
         const seen = new Set(previous.map(txn => txn.id));
-        return [...previous, ...page.items.filter(txn => !seen.has(txn.id))];
+        return [...previous, ...page.items.filter(txn => {
+          if (seen.has(txn.id)) return false;
+          seen.add(txn.id);
+          return true;
+        })];
       });
       setNextCursor(page.nextCursor);
     } catch (err: unknown) {

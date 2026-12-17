@@ -55,6 +55,8 @@ export type LedgerEntryTypeDto =
   | 'ADJUSTMENT';
 
 export interface WalletDto {
+  readonly topUpMinPaise?: number;
+  readonly topUpMaxPaise?: number;
   readonly walletId: string;
   readonly status: WalletStatusDto;
   readonly balancePaise: number;
@@ -427,6 +429,8 @@ function parseWallet(value: unknown): WalletDto {
   }
   return {
     walletId: text(json.walletId, 'wallet id'),
+    topUpMinPaise: json.topUpMinPaise == null ? undefined : wholeNumber(json.topUpMinPaise, 'recharge minimum'),
+    topUpMaxPaise: json.topUpMaxPaise == null ? undefined : wholeNumber(json.topUpMaxPaise, 'recharge maximum'),
     status: oneOf(json.status, WALLET_STATUSES, 'wallet status'),
     balancePaise: wholeNumber(json.balancePaise, 'wallet balance'),
     updatedAt: text(json.updatedAt, 'wallet timestamp'),

@@ -53,7 +53,7 @@ const PHASE_COPY: Readonly<
 };
 
 /** Merchant name shown at the top of Razorpay Checkout. */
-const CHECKOUT_NAME = 'PickUp';
+const CHECKOUT_NAME = 'MultipleRide Partner';
 
 export const RechargeProcessingScreen: React.FC<
   RechargeProcessingScreenProps

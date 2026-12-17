@@ -24,6 +24,8 @@ const CATEGORY: Readonly<Record<LedgerEntryTypeDto, TransactionCategory>> = {
 export function toWalletBalance(wallet: WalletDto): WalletBalance {
   return {
     balance: paiseToRupees(wallet.balancePaise),
+    topUpMinPaise: wallet.topUpMinPaise,
+    topUpMaxPaise: wallet.topUpMaxPaise,
     currency: RUPEE_SYMBOL,
     // No minimum-balance rule has been decided yet, so none is shown.
     minimumBalance: null,
