@@ -7,7 +7,11 @@ export function generateOtp(): string {
 
 /** Constant-time OTP comparison. */
 export function otpMatches(expected: string, provided: unknown): boolean {
-  if (typeof provided !== 'string' || provided.length !== expected.length) {
+  if (
+    typeof provided !== 'string' ||
+    !/^\d{4}$/.test(provided) ||
+    !/^\d{4}$/.test(expected)
+  ) {
     return false;
   }
   return timingSafeEqual(

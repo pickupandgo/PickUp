@@ -482,7 +482,7 @@ export class TripsService {
       const target = assertOtpStop(current, stopId);
       if (!otpMatches(target.otp, otp)) {
         throw new BadRequestException(
-          `Invalid OTP for Stop ${target.sequence}. Ask the receiver for the correct code. (currentStopIndex unchanged)`,
+          `Invalid OTP for Stop ${target.sequence}. Ask the receiver for the correct code.`,
         );
       }
       if (target.otpVerified) {
