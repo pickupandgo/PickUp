@@ -537,6 +537,24 @@ describe('pickup OTP screen', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it('clears a rejected pickup code and accepts a complete replacement in one edit', async () => {
+    mockState.trip = trip('DRIVER_ARRIVED', [pickup]);
+    mockState.gate = gate({ paymentState: 'PAYMENT_CONFIRMED', handoverAllowed: true });
+    const verify = jest.spyOn(TripController.prototype, 'verifyPickupOTP')
+      .mockRejectedValueOnce(new EngineApiError('BAD_REQUEST', 'Wrong code', 400));
+    const r = await render(<PickupOTPScreen navigation={navigation()} route={route} />);
+    const field = () => r.root.findByType(OTPInput);
+    expect(field().props.singleField).toBe(true);
+    await ReactTestRenderer.act(async () => field().props.onChange('0000'));
+    await ReactTestRenderer.act(async () => button(r, VERIFY)!.onPress());
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(field().props.value).toBe('');
+    expect(button(r, VERIFY)?.disabled).toBe(true);
+    await ReactTestRenderer.act(async () => field().props.onChange('4321'));
+    expect(field().props.hasError).toBe(false);
+    expect(button(r, VERIFY)?.disabled).toBe(false);
+  });
+
   it('verifies only the pickup once allowed (the trip is started separately)', async () => {
     mockState.trip = trip('DRIVER_ARRIVED', [pickup]);
     mockState.gate = gate({
@@ -633,6 +651,7 @@ describe('drop screen (review G table)', () => {
     await ReactTestRenderer.act(async () =>
       r.root.findByType(OTPInput).props.onChange('5678'),
     );
+    expect(r.root.findByType(OTPInput).props.singleField).toBe(true);
     expect(button(r, 'trip.verifyDropOtp')?.disabled).toBe(false);
     await ReactTestRenderer.act(async () => button(r, 'trip.verifyDropOtp')!.onPress());
     expect(verify).toHaveBeenCalledWith(TRIP_ID, STOP_ID, '5678');

@@ -15,6 +15,7 @@ import { otpVerificationLabels } from '../../data/mockData';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { InlineErrorBanner } from '../../components/molecules/InlineErrorBanner';
 import { PaymentGateNotice } from '../../components/molecules/PaymentGateNotice';
+import { EngineApiError } from '../../services/engine/engineClient';
 import { OTPInput } from '../../components/atoms/OTPInput';
 import Icon from '../../components/atoms/Icon';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
@@ -156,6 +157,7 @@ export function DropOTPContent({
         await action();
         return true;
       } catch (e) {
+        if (kind === 'otp' && e instanceof EngineApiError && e.status === 400) setOtp('');
         setError(describeTripError(e, t));
         return false;
       } finally {
@@ -458,9 +460,10 @@ export function DropOTPContent({
               </Text>
             </View>
             <OTPInput
+              singleField
               length={OTP_LENGTH}
               value={otp}
-              onChange={setOtp}
+              onChange={value => { setOtp(value); setError(null); }}
               onComplete={setOtp}
               hasError={error !== null}
               disabled={!otpAllowed || busy !== null}

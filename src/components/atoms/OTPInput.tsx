@@ -107,24 +107,25 @@ export const OTPInput: React.FC<OTPInputProps> = ({
   };
 
   // Android keyboards can deliver multiple edits before a cell-to-cell focus change.
-  // Keep one native editor for login and display its digits in the existing boxes.
+  // Keep one native editor for login and handover and display its digits in the existing boxes.
   if (singleField) {
     return (
       <View style={[styles.container, style]} testID={testID}>
         {Array.from({ length }, (_, index) => (
           <View key={index} accessible={false} pointerEvents="none"
-            style={[styles.cell, styles.digitBox,
+            style={[styles.cell, styles.digitBox, compact && styles.compactCell,
+              compact && disabled && styles.compactLocked,
               focusedIndex !== null && index === Math.min(value.length, length - 1) && styles.cellFocused,
               hasError && styles.cellError]}>
-            <Text accessible={false} style={styles.digit}>{value[index] ?? ''}</Text>
+            <Text accessible={false} style={[styles.digit, compact && styles.compactDigit]}>{value[index] ?? ''}</Text>
           </View>
         ))}
         <TextInput
           style={styles.editor}
           accessibilityLabel="Verification code"
           keyboardType="number-pad"
-          autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-          importantForAutofill="yes"
+          autoComplete={length === 4 ? 'off' : Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+          importantForAutofill={length === 4 ? 'no' : 'yes'}
           autoFocus={autoFocus && !disabled}
           editable={!disabled}
           caretHidden
@@ -213,6 +214,7 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.surfaceContainerLowest,
   },
+  compactDigit: { fontSize: 18 },
   compactCell: {
     maxWidth: 44,
     height: 44,
