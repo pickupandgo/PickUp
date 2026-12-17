@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useDriverLocation } from '../location';
 import { useTripResource } from './useActiveTrip';
 import { EngineRoutingProvider } from '../services/routing/EngineRoutingProvider';
@@ -47,11 +48,19 @@ export function useTripRoute(config?: UseTripRouteConfig): UseTripRouteResult {
         if (active) setState({ owner, value: { ...value } });
       });
     };
-    tick();
-    const timer = setInterval(tick, 5000);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = (status: string | null | undefined) => {
+      if (timer !== undefined) clearInterval(timer);
+      if (status && status !== 'active') return;
+      tick();
+      timer = setInterval(tick, 5000);
+    };
+    const subscription = AppState.addEventListener('change', sync);
+    sync(AppState.currentState);
     return () => {
       active = false;
-      clearInterval(timer);
+      subscription.remove();
+      if (timer !== undefined) clearInterval(timer);
     };
   }, [trip, currentLocation, owner, retryAttempt]);
   useEffect(() => () => planner.current?.invalidate(), []);

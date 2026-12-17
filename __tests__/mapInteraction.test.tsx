@@ -86,6 +86,26 @@ beforeEach(() => {
   mockGetCamera.mockReset();
 });
 
+test('active trip settles once and respects a manual pan before the delayed fit', async () => {
+  jest.useFakeTimers();
+  try {
+    const view = await mount(true);
+    expect(mockFit).toHaveBeenCalledTimes(1);
+    expect(mockFit.mock.calls[0][1].edgePadding.right).toBe(48);
+    await act(async () => { jest.advanceTimersByTime(600); });
+    expect(mockFit).toHaveBeenCalledTimes(2);
+    await act(async () => { view.unmount(); });
+    mockFit.mockClear();
+    const panned = await mount(true);
+    await act(async () => { native(panned).props.onPanDrag(); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(mockFit).toHaveBeenCalledTimes(1);
+    await act(async () => { panned.unmount(); });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('native padding is omitted through layout changes until GoogleMap reports ready', async () => {
   let view!: Renderer.ReactTestRenderer;
   await act(async () => { view = Renderer.create(<DriverMap {...props} />); });
