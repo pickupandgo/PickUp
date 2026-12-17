@@ -190,3 +190,22 @@ test('routes non-chat trip taps through the authenticated event resolver', async
   const event = message('trip-event'); event.data!.tripId = 'backend-trip';
   session.tap(event); expect(deps.openEvent).toHaveBeenCalledWith(event); expect(deps.openInbox).not.toHaveBeenCalled();
 });
+
+test('only fresh targeted offers open available requests, once', async () => {
+  const { deps, session } = setup();
+  deps.openOffer = jest.fn();
+  await session.setUser(user('a'));
+  const expiry = Date.now() + 15000;
+  const offer = (id: string, time: number, recipient?: string) => {
+    const event = message(id, recipient);
+    event.data = { ...event.data, notificationType: 'RIDE_OFFER', expiresAt: new Date(time).toISOString() };
+    session.tap(event);
+  };
+  offer('wrong', expiry, 'other');
+  offer('fresh', expiry);
+  offer('fresh', expiry);
+  offer('expired', Date.now() - 1);
+  expect(deps.openOffer).toHaveBeenCalledTimes(1);
+  expect(deps.openOffer).toHaveBeenCalledWith(expiry);
+  expect(deps.openInbox).toHaveBeenCalledTimes(1);
+});

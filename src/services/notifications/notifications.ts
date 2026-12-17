@@ -22,8 +22,8 @@ const update = (value: Partial<PushState>) => {
   state = { ...state, ...value };
   listeners.forEach(listener => listener());
 };
-let openInbox: ((id?: string, bookingId?: string, target?: TripNotificationTarget) => void) | null = null;
-let pendingOpen: { uid: string; id?: string; bookingId?: string; target?: TripNotificationTarget } | null = null;
+let openInbox: ((id?: string, bookingId?: string, target?: TripNotificationTarget, offerUntil?: number) => void) | null = null;
+let pendingOpen: { uid: string; id?: string; bookingId?: string; target?: TripNotificationTarget; offerUntil?: number } | null = null;
 export const pushState = {
   getSnapshot: () => state,
   subscribe: (listener: () => void) => {
@@ -109,6 +109,12 @@ export const pushSession = new PushSession({
     if (openInbox) openInbox(id);
     else pendingOpen = { uid, id };
   },
+  openOffer: offerUntil => {
+    const uid = getAuth().currentUser?.uid;
+    if (!uid) return;
+    if (openInbox) openInbox(undefined, undefined, undefined, offerUntil);
+    else pendingOpen = { uid, offerUntil };
+  },
   openChat: openChatNotification,
   openEvent: message => openTripNotification({
     type: String(message.data?.notificationType ?? ''),
@@ -120,11 +126,11 @@ export const pushSession = new PushSession({
 
 /** Navigation mounts after Firebase restoration; retain only this session's validated tap. */
 export function attachNotificationNavigation(
-  open: (id?: string, bookingId?: string, target?: TripNotificationTarget) => void,
+  open: (id?: string, bookingId?: string, target?: TripNotificationTarget, offerUntil?: number) => void,
 ) {
   openInbox = open;
   if (pendingOpen && pendingOpen.uid === getAuth().currentUser?.uid)
-    open(pendingOpen.id, pendingOpen.bookingId, pendingOpen.target);
+    open(pendingOpen.id, pendingOpen.bookingId, pendingOpen.target, pendingOpen.offerUntil);
   pendingOpen = null;
   return () => {
     if (openInbox === open) openInbox = null;
