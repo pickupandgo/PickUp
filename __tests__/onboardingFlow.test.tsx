@@ -171,9 +171,40 @@ describe('Professional onboarding navigation and security states', () => {
     await TestRenderer.act(async () =>
       button(rendered, 'CONTINUE').props.onPress(),
     );
+    expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith('MINI_TRUCK');
     expect(refresh).toHaveBeenCalled();
     expect(content(rendered)).toContain('IDENTITY VERIFICATION');
+  });
+  const clean: OnboardingDocument = {
+    id: 'proof', documentType: 'TEST_RC', version: 1, status: 'QUARANTINED',
+    scannedAt: '2026-12-01', createdAt: '2026-12-01',
+  };
+  const vehicle = {
+    id: 'vehicle', category: 'MINI_TRUCK', registrationNumber: 'RJ19QA1234',
+    makeModel: 'Synthetic Truck', status: 'DRAFT', active: false, documents: [clean],
+  } as const;
+  it('goes directly to step four when identity is submitted without a vehicle', async () => {
+    jest.spyOn(DriverOnboardingService.getInstance(), 'submitKyc').mockResolvedValue({});
+    await render({ kyc: { ...base.kyc!, documents: [{ ...clean, documentType: 'TEST_PORTRAIT' }] } });
+    await TestRenderer.act(async () => button(rendered, 'Submit KYC for admin review').props.onPress());
+    expect(content(rendered)).toContain('STEP 4 OF 4');
+  });
+  it('blocks both review paths when the registration field differs from saved evidence', async () => {
+    await render({ next: 'VEHICLE', kyc: { ...base.kyc!, status: 'IN_REVIEW' }, vehicles: [vehicle] });
+    const submit = () => button(rendered, 'SUBMIT FOR VERIFICATION →').props.disabled;
+    expect(submit()).toBe(false);
+    const field = rendered.root.findAll(n => n.props.accessibilityLabel === 'Registration number' && !!n.props.onChangeText)[0]!;
+    await TestRenderer.act(() => field.props.onChangeText('RJ19QA1235'));
+    expect(submit()).toBe(true);
+    expect(content(rendered)).toContain('Unsaved vehicle changes');
+    await TestRenderer.act(() => button(rendered, 'Review saved information').props.onPress());
+    expect(button(rendered, 'Submit ready evidence for review').props.disabled).toBe(true);
+  });
+  it('does not tell an applicant under review to submit more requirements', async () => {
+    await render({ next: 'VEHICLE_REVIEW', kyc: { ...base.kyc!, status: 'IN_REVIEW' },
+      vehicles: [{ ...vehicle, status: 'SUBMITTED' }] });
+    expect(content(rendered)).toContain('No action is needed');
   });
   it('shows rejection reason without a locally fabricated approval', async () => {
     await render({

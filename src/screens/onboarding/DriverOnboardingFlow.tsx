@@ -150,13 +150,15 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
   const currentVehicleTypes =
     vehicle && requirements
       ? requirements[vehicle.category] ?? []
-      : summary.requiredDocuments.vehicle;
+      : vehicle ? summary.requiredDocuments.vehicle : vehicleTypes;
   const kycReady = documentsReady(
     summary.kyc?.documents ?? [],
     summary.requiredDocuments.kyc,
   );
+  const vehicleDirty = !!vehicle && !replacement &&
+    (registration !== vehicle.registrationNumber || makeModel.trim() !== vehicle.makeModel || category !== vehicle.category);
   const vehicleReady =
-    !!vehicle && documentsReady(vehicle.documents, currentVehicleTypes);
+    !!vehicle && !replacement && !vehicleDirty && documentsReady(vehicle.documents, currentVehicleTypes);
   const canEditVehicle =
     !locked && !!vehicle && ['DRAFT', 'REJECTED'].includes(vehicle.status);
   const needsAction =
@@ -185,11 +187,12 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     summary.availableVehicleCategories ??
     (Object.keys(CATEGORY_LABELS) as VehicleCategory[]);
   const refreshRef = useRef(onRefresh);
+  const picking = useRef(false);
   refreshRef.current = onRefresh;
   useEffect(() => {
     void NativeModules.OnboardingFiles?.pruneTemporary().catch(() => undefined);
     const refresh = () => {
-      if (!operation.current)
+      if (!operation.current && !picking.current)
         void refreshRef
           .current()
           .catch(() =>
@@ -294,7 +297,8 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     type: string,
   ) => {
     const pick = async (camera: boolean) => {
-      if (operation.current) return;
+      if (operation.current || picking.current) return;
+      picking.current = true;
       let temporaryUri: string | undefined;
       try {
         if (camera && !(await requestCameraPermission()))
@@ -360,6 +364,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           cause instanceof Error ? cause.message : 'Document selection failed.',
         );
       } finally {
+        picking.current = false;
         if (temporaryUri)
           await NativeModules.OnboardingFiles?.removeTemporary(
             temporaryUri,
@@ -627,14 +632,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
                 title="CONTINUE"
                 disabled={!category || locked || !!busy}
                 busy={busy === 'category'}
-                onPress={() =>
-                  category &&
-                  void run(
-                    'category',
-                    () => api.saveVehicleCategory(category),
-                    'KYC',
-                  )
-                }
+                onPress={() => category && !operation.current && go('KYC')}
               />
             </>
           ) : null}
@@ -706,18 +704,21 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
                     disabled={!!busy}
                     onPress={() =>
                       void run('profile', async () => {
-                        await api.updateProfile({
+                        const updated = {
                           ...profile,
+                          drivingLicenseNumber: profile.drivingLicenseNumber?.trim() || undefined,
+                          licenceExpiresOn: profile.licenceExpiresOn?.trim() || undefined,
                           licenceVehicleClasses: licenceClasses
                             .toUpperCase()
                             .split(',')
                             .map(item => item.trim())
                             .filter(Boolean),
-                        });
-                        setProfile(current => ({
-                          ...current,
+                        };
+                        await api.updateProfile(updated);
+                        setProfile({
+                          ...updated,
                           drivingLicenseNumber: undefined,
-                        }));
+                        });
                       })
                     }
                   />
@@ -733,7 +734,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
                     void run(
                       'kyc-submit',
                       () => api.submitKyc(summary.kyc!.id),
-                      'STATUS',
+                      !vehicle || canEditVehicle ? 'VEHICLE' : 'STATUS',
                     )
                   }
                 />
@@ -854,7 +855,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
                   currentVehicleTypes,
                   vehicle.documents,
                   vehicle.id,
-                  canEditVehicle,
+                  canEditVehicle && !vehicleDirty,
                 )
               ) : (
                 <Notice title="Save vehicle first">
@@ -868,6 +869,11 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               {vehicle?.rejectionReason ? (
                 <Notice title="Action Required" danger>
                   {vehicle.rejectionReason}
+                </Notice>
+              ) : null}
+              {canEditVehicle && vehicleDirty ? (
+                <Notice title="Unsaved vehicle changes">
+                  Save vehicle details before uploading documents or submitting for review.
                 </Notice>
               ) : null}
               {canEditVehicle && !replacement ? (
@@ -1008,7 +1014,11 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               >
                 {summary.eligible
                   ? 'Your account is eligible.'
-                  : 'Complete the remaining requirements. Check your profile and review status while verification is pending.'}
+                  : verificationTitle === 'Under Review'
+                  ? 'Your documents are under review. No action is needed right now.'
+                  : !locked && !vehicle && kycEnabled
+                  ? 'Add your vehicle and upload the required documents.'
+                  : 'Check your profile and documents for the next step.'}
               </Notice>
               <Badge status={summary.approvalStatus} />
               <Text style={s.section}>IDENTITY DOCUMENTS</Text>
