@@ -4,7 +4,7 @@ umask 077
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_REPOSITORY:-}" = pickupandgo/PickUp
-test "${GITHUB_REF:-}" = refs/heads/aws/backend-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
 p=mr-migrator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 s=$RUNNER_TEMP/$p
@@ -17,6 +17,17 @@ phase(){ printf '%s\n' "$1" > "$out/phase.txt"; }
 phase pinned-source-and-image
 git diff --exit-code "$SOURCE_COMMIT" -- Dockerfile .dockerignore src prisma package.json package-lock.json prisma.config.ts
 git archive "$SOURCE_COMMIT" | tar -x -C "$s/source"
+# Pin the unchanged base model for an independent historical-drift observation.
+python3 - "$s/baseline.prisma" <<'PYBASE'
+import hashlib,json,pathlib,subprocess,sys
+meta=json.load(open('ops/migrator-ci/historical-model-drift.json'))
+assert hashlib.sha256(pathlib.Path('ops/migrator-ci/historical-model-drift.sql').read_bytes()).hexdigest()==meta['observation_sql_sha256']
+data=subprocess.check_output(['git','show',meta['base_commit']+':prisma/schema.prisma'])
+assert hashlib.sha256(data).hexdigest()==meta['base_schema_sha256']
+pathlib.Path(sys.argv[1]).write_bytes(data)
+PYBASE
+chmod 444 "$s/baseline.prisma"
+python3 "$scripts/test-runtime-model-delta.py"
 find "$s/source" -type d -exec chmod 755 {} +
 find "$s/source" -type f -exec chmod 644 {} +
 docker build --target migrate --build-arg NODE_IMAGE=node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c \
@@ -102,11 +113,20 @@ sudo nsenter -t "$pid" -n iptables -I OUTPUT 1 -j MR_MIG_OUT
 sudo nsenter -t "$pid" -n ip6tables -I OUTPUT 1 -j DROP
 helper(){
  local target=$1;shift
- docker run --rm --name "$p-helper" "${common[@]}" --network "container:$p-db" --env-file "$s/$target.env" \
+ # SQL catalog/ACL probes use the existing locked test dependencies. Keep actual
+ # Prisma/TLS commands on the minimal migrate image and its exact CLI version.
+ local probe_image=$image
+ case "$1" in
+  /release/test-db.cjs|/release/acl.cjs) probe_image=mr-reconciled-test-deps ;;
+  /release/tls-tests.cjs|/app/node_modules/prisma/build/index.js) ;;
+  *) echo 'Unreviewed migrator CI helper' >&2;return 1 ;;
+ esac
+ docker run --rm --user node --name "$p-helper" "${common[@]}" --network "container:$p-db" --env-file "$s/$target.env" \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777 \
   --mount "type=bind,source=$scripts,target=/release,readonly" \
+  --mount "type=bind,source=$s/baseline.prisma,target=/ci-baseline.prisma,readonly" \
   --mount "type=bind,source=$s/tls/server.crt,target=/ci-ca.pem,readonly" --mount "type=bind,source=$s/tls/bad.crt,target=/bad-ca.pem,readonly" \
-  --entrypoint node "$image" "$@"
+  --entrypoint node "$probe_image" "$@"
 }
 deploy(){
  local target=$1 suffix=$2
@@ -180,6 +200,14 @@ helper upgrade /release/test-db.cjs after > "$out/after.json"
 phase fresh-all-34-migrations
 deploy migrate-fresh fresh
 helper fresh /release/test-db.cjs after > "$out/fresh.json"
+phase explicit-runtime-model-delta-observation
+helper upgrade /app/node_modules/prisma/build/index.js migrate diff \
+ --from-config-datasource --to-schema /app/prisma/schema.prisma --script > "$out/runtime-model-delta.sql"
+helper upgrade /app/node_modules/prisma/build/index.js migrate diff \
+ --from-config-datasource --to-schema /ci-baseline.prisma --script > "$out/historical-model-drift.sql"
+python3 "$scripts/verify-runtime-model-delta.py" "$out/runtime-model-delta.sql" \
+ "$s/source/ops/ci/runtime-model-contract.sql" "$out/historical-model-drift.sql" \
+ "$scripts/historical-model-drift.sql" > "$out/runtime-model-contract.json"
 phase idempotence-and-TLS-negative-tests
 deploy migrate-upgrade rerun
 helper upgrade /release/test-db.cjs snapshot > "$out/rerun.json"

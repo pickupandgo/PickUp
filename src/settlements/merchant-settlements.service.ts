@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { recordAdminAction } from '../audit/admin-actions';
@@ -168,6 +169,7 @@ export class MerchantSettlementsService {
     actorUserId: string,
     range: { from?: string; to?: string },
   ): Promise<SettlementSyncResult> {
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw new AppError(
         ErrorCode.SETTLEMENT_TRACKING_DISABLED,

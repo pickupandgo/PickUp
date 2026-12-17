@@ -60,7 +60,7 @@ export class FareQuotesService {
     }
     const priced = applyCustomerCharges(
       this.pricer.price(inEffect.version, inEffect.pricing, request),
-      this.config.fare.customerPlatformFeeBps ?? 1000,
+      this.config.fare.customerPlatformFeeBps ?? 0,
     );
     const expiresAt = new Date(now.getTime() + this.config.fare.quoteTtlSeconds * 1000);
 

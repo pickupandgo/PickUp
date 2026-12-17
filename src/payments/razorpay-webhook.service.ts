@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { createHash } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
@@ -118,6 +119,7 @@ export class RazorpayWebhookService {
   ) {}
 
   async handle(request: WebhookRequest): Promise<WebhookResult> {
+    const { webhookSecrets } = requireRazorpay(this.config);
     const { rawBody, signature } = request;
     if (!rawBody || rawBody.length === 0) {
       throw new AppError(
@@ -126,10 +128,7 @@ export class RazorpayWebhookService {
         'Webhook body is missing',
       );
     }
-    if (
-      !signature ||
-      !isValidWebhookSignature({ rawBody, signature, secrets: this.config.razorpay.webhookSecrets })
-    ) {
+    if (!signature || !isValidWebhookSignature({ rawBody, signature, secrets: webhookSecrets })) {
       this.logger.warn(
         { bytes: rawBody.length },
         'Rejected Razorpay webhook with an invalid signature',

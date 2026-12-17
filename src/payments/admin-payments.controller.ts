@@ -31,7 +31,7 @@ export class AdminPaymentsController {
   async get(@Param('paymentId', uuid) paymentId: string): Promise<AdminPaymentResponse> {
     return toAdminPaymentResponse(
       await this.sync.getPayment(paymentId),
-      this.config.razorpay.keyId,
+      this.config.razorpay?.keyId,
     );
   }
 
@@ -42,7 +42,7 @@ export class AdminPaymentsController {
   async syncPayment(@Param('paymentId', uuid) paymentId: string): Promise<SyncPaymentResponse> {
     const result = await this.sync.sync(paymentId);
     return {
-      payment: toAdminPaymentResponse(result.payment, this.config.razorpay.keyId),
+      payment: toAdminPaymentResponse(result.payment, this.config.razorpay?.keyId),
       attempts: [...result.attempts],
     };
   }

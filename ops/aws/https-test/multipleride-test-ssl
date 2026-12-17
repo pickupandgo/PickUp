@@ -1,0 +1,59 @@
+limit_req_zone $binary_remote_addr zone=mr_test_general:1m rate=15r/s;
+limit_conn_zone $binary_remote_addr zone=mr_test_connections:1m;
+
+map $uri $mr_test_lookup_ip {
+    default "";
+    /v1/customers/check-phone $binary_remote_addr;
+}
+limit_req_zone $mr_test_lookup_ip zone=mr_test_lookup:1m rate=10r/m;
+
+map $server_name $mr_test_service {
+    default "";
+    api-test.multipleride.com backend;
+    engine-test.multipleride.com engine;
+}
+
+map $server_name $mr_test_upstream {
+    default "";
+    api-test.multipleride.com http://127.0.0.1:23110;
+    engine-test.multipleride.com http://127.0.0.1:23111;
+}
+
+map $uri $mr_test_route {
+    default other;
+    /v1/customers/me customer_account;
+    /v1/customers/check-phone customer_lookup;
+    /v1/drivers/me driver_account;
+    /v1/drivers/me/onboarding driver_onboarding;
+    /v1/drivers/me/onboarding/profile driver_profile;
+    /v1/drivers/me/onboarding/vehicle-category driver_vehicle_category;
+    ~^/v1/drivers/me/onboarding/kyc(?:/|$) driver_kyc;
+    ~^/v1/drivers/me/onboarding/(vehicles|vehicle-replacements)(?:/|$) driver_vehicle;
+    /v1/routes/road customer_road_route;
+    /v1/driver/routes/road driver_road_route;
+    /v1/fare/quotes fare_quote;
+    ~^/v1/fare/quotes/[^/]+$ fare_quote_read;
+    ~^/v1/trips/[^/]+/collections(?:/|$) cash_collection;
+    /rides/recovery ride_recovery;
+    /rides booking;
+    ~^/rides/[^/]+/(accept|reject|cancel)$ booking_transition;
+    ~^/trips/[^/]+/(arrive|pickup|start|stop|stops|complete|cancel|refresh)(?:/|$) trip_action;
+    /drivers/preview vehicle_preview;
+    ~^/trips/active/(customer|driver)/ active_trip;
+    ~^/drivers/[^/]+/availability$ driver_availability;
+    ~^/drivers/[^/]+/location$ driver_location;
+}
+
+log_format mr_test_status '$time_iso8601 $server_name $request_method $mr_test_route $status $upstream_status';
+
+server {
+    listen 443 ssl;
+    server_name api-test.multipleride.com;
+    include /etc/nginx/snippets/multipleride-test-proxy.conf;
+}
+
+server {
+    listen 443 ssl;
+    server_name engine-test.multipleride.com;
+    include /etc/nginx/snippets/multipleride-test-proxy.conf;
+}

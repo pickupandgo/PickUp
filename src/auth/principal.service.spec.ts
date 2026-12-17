@@ -84,6 +84,41 @@ describe('PrincipalService', () => {
         status: HttpStatus.FORBIDDEN,
       });
     });
+
+    it('denies a closed Partner profile even when its user is still active', async () => {
+      mockPrisma.authIdentity.findUnique.mockResolvedValueOnce({
+        user: {
+          id: 'user-uuid-driver',
+          role: 'DRIVER',
+          status: 'ACTIVE',
+          driver: { id: 'driver-uuid', approvalStatus: 'APPROVED', partnerDeletedAt: new Date() },
+          customer: null,
+        },
+      });
+
+      await expect(service.findPrincipal(verified)).rejects.toMatchObject({
+        code: ErrorCode.ACCOUNT_DISABLED,
+        status: HttpStatus.FORBIDDEN,
+      });
+    });
+
+    it('retains Customer access when a dual-profile user closes the Partner profile', async () => {
+      mockPrisma.authIdentity.findUnique.mockResolvedValueOnce({
+        user: {
+          id: 'user-uuid-dual',
+          role: 'DRIVER',
+          status: 'ACTIVE',
+          driver: { id: 'driver-uuid', approvalStatus: 'APPROVED', partnerDeletedAt: new Date() },
+          customer: { id: 'customer-uuid' },
+        },
+      });
+
+      await expect(service.findPrincipal(verified)).resolves.toMatchObject({
+        role: 'CUSTOMER',
+        driver: null,
+        customer: { id: 'customer-uuid' },
+      });
+    });
   });
 
   it('denies a suspended ADMIN identity on every backend request', async () => {

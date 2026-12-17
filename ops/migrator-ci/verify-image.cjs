@@ -3,6 +3,7 @@ const a = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
   { createHash } = require('node:crypto');
+a.equal(process.env.DATABASE_URL, undefined, 'Build-only datasource must not persist in the image');
 const i = JSON.parse(fs.readFileSync('/release/inventory.json'));
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 const files = [];
@@ -36,7 +37,7 @@ a.deepEqual(i.expected_pending_migrations, [
 a.deepEqual(i.migrations.slice(32), i.expected_pending_migrations);
 for (const f of ['/app/.env', '/app/.env.production', '/app/.git', '/app/src', '/app/dist'])
   a.equal(fs.existsSync(f), false);
-a.equal(require('/app/node_modules/prisma/package.json').version, '7.10.0');
+a.equal(require('/app/node_modules/prisma/package.json').version, i.prisma_version);
 console.log(
   JSON.stringify({
     result: 'PASS',
@@ -44,7 +45,7 @@ console.log(
     all_history_files: files.length,
     history_and_schema_and_lock_match_source: true,
     expected_new_checksum: true,
-    Prisma: '7.10.0',
+    Prisma: i.prisma_version,
     API_code_or_environment_files: false,
   }),
 );

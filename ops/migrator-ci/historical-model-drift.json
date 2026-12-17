@@ -1,0 +1,8 @@
+{
+  "base_commit": "a588db79ae457ee9018397d0eec4bf5fc1c439bf",
+  "base_schema_sha256": "b8b0d256245997973f3f60f11f4bb3f628389ccb1039c4fa41ce197ba628f6ab",
+  "observation_sql_sha256": "1c88283cafafa608ecbcf8edb48a3f7a570d8732d6f0cd612f120f2f6c38db34",
+  "meaning": "Pre-existing migration/model differences, not executable corrections",
+  "source": "Hosted run 50027457200; source schema diff proves only the explicit partner-deletion model delta is new",
+  "live_catalog_match": "PENDING_NON_ROOT_OPERATOR"
+}

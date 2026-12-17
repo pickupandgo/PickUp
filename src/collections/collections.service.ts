@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
@@ -112,6 +113,10 @@ export class CollectionsService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
+  get onlineAvailable(): boolean {
+    return this.config.razorpay !== null && this.config.collections.product !== null;
+  }
+
   async collect(
     principal: Principal,
     tripId: string,
@@ -125,6 +130,9 @@ export class CollectionsService {
         HttpStatus.FORBIDDEN,
         'Only approved drivers can collect payments',
       );
+    }
+    if (input.method === 'ONLINE_QR') {
+      requireRazorpay(this.config);
     }
     // Scoped per driver so two drivers can never collide on a client-generated key.
     const key = `${driver.id}:${idempotencyKey}`;
@@ -171,7 +179,7 @@ export class CollectionsService {
         'Collection not found',
       );
     }
-    if (collection.status !== 'PENDING') {
+    if (collection.status !== 'PENDING' || !this.config.razorpay) {
       return collection;
     }
     return (await this.refresh(collection, { source: 'DRIVER_REFRESH' })).collection;
@@ -267,6 +275,7 @@ export class CollectionsService {
     collectionIdHint: string | null,
     providerEventId: string,
   ): Promise<{ outcome: CollectionOutcome | 'UNKNOWN_COLLECTION'; collectionId: string | null }> {
+    requireRazorpay(this.config);
     const applied = await this.prisma.paymentCollection.findFirst({
       where: { provider: PAYMENT_PROVIDER_RAZORPAY, providerPaymentId },
       select: { id: true },
@@ -304,6 +313,9 @@ export class CollectionsService {
     reason: string,
     bookingStopId?: string,
   ): Promise<void> {
+    if (!this.config.razorpay) {
+      return;
+    }
     const open = await this.prisma.paymentCollection.findMany({
       where: { bookingId, status: 'PENDING', ...(bookingStopId ? { bookingStopId } : {}) },
     });
@@ -615,6 +627,7 @@ export class CollectionsService {
     context: { source: 'DRIVER_REFRESH' | 'ADMIN_SYNC' | 'WEBHOOK'; providerEventId?: string },
   ): Promise<CollectionApplyResult> {
     const product = productOf(collection);
+    requireRazorpay(this.config);
     if (!product || !collection.providerReferenceId) {
       return { collection, outcome: 'ALREADY_APPLIED' };
     }
@@ -632,6 +645,7 @@ export class CollectionsService {
     if (collection.status !== 'PENDING' || !product || !collection.providerReferenceId) {
       return;
     }
+    requireRazorpay(this.config);
     let state: CollectionLinkState;
     try {
       state = await this.links.cancel(product, collection.providerReferenceId);

@@ -50,7 +50,7 @@ export class BookingPaymentsController {
     @IdempotencyKey() idempotencyKey: string,
   ): Promise<BookingPaymentResponse> {
     const payment = await this.payments.start(principal, bookingId, idempotencyKey);
-    return toBookingPaymentResponse(payment, this.config.razorpay.keyId);
+    return toBookingPaymentResponse(payment, this.config.razorpay?.keyId);
   }
 
   @Get()
@@ -67,7 +67,7 @@ export class BookingPaymentsController {
         await this.bookings.paymentContext(booking, trip),
       ),
       payment: state.payment
-        ? toBookingPaymentResponse(state.payment, this.config.razorpay.keyId)
+        ? toBookingPaymentResponse(state.payment, this.config.razorpay?.keyId)
         : null,
     };
   }
@@ -92,7 +92,7 @@ export class BookingPaymentsController {
         trip,
         await this.bookings.paymentContext(booking, trip),
       ),
-      payment: toBookingPaymentResponse(result.payment, this.config.razorpay.keyId),
+      payment: toBookingPaymentResponse(result.payment, this.config.razorpay?.keyId),
       providerStatus: result.providerStatus,
     };
   }

@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { recordAdminAction } from '../audit/admin-actions';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -42,6 +43,7 @@ export class PayoutExecutionService {
     batchId: string,
     actorUserId: string | null,
   ): Promise<{ batch: PayoutBatch; results: SubmitResult[] }> {
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw notConfigured();
     }
@@ -92,6 +94,10 @@ export class PayoutExecutionService {
 
   /** Submits one payout if it is waiting (or its earlier submission went silent). */
   async submit(payoutId: string): Promise<SubmitResult> {
+    requireRazorpay(this.config);
+    if (!this.gateway.enabled) {
+      throw notConfigured();
+    }
     const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE driver_payouts
       SET status = 'SUBMITTING'::payout_status,
@@ -141,6 +147,7 @@ export class PayoutExecutionService {
     payoutId: string,
     actorUserId: string,
   ): Promise<PayoutUpdateResult | { payout: DriverPayout; outcome: string }> {
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw notConfigured();
     }

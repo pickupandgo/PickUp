@@ -52,7 +52,7 @@ export class WalletTopUpsController {
     @Body() body: CreateTopUpRequest,
   ): Promise<TopUpResponse> {
     const payment = await this.topUps.createTopUp(principal, idempotencyKey, body.amountPaise);
-    return toTopUpResponse(payment, this.config.razorpay.keyId);
+    return toTopUpResponse(payment, this.config.razorpay?.keyId);
   }
 
   /** Current state of one of the driver's own top-ups. */
@@ -62,7 +62,7 @@ export class WalletTopUpsController {
     @Param('paymentId', uuid) paymentId: string,
   ): Promise<TopUpResponse> {
     const payment = await this.topUps.getTopUp(principal, paymentId);
-    return toTopUpResponse(payment, this.config.razorpay.keyId);
+    return toTopUpResponse(payment, this.config.razorpay?.keyId);
   }
 
   /**
@@ -79,7 +79,7 @@ export class WalletTopUpsController {
   ): Promise<VerifyTopUpResponse> {
     const result = await this.topUps.verifyTopUp(principal, paymentId, body);
     return {
-      payment: toTopUpResponse(result.payment, this.config.razorpay.keyId),
+      payment: toTopUpResponse(result.payment, this.config.razorpay?.keyId),
       providerStatus: result.providerStatus,
       wallet: result.wallet ? toWalletResponse(result.wallet) : null,
     };

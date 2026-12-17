@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
 import { requireDriver } from '../auth/require-driver';
@@ -57,6 +58,7 @@ export class TopUpService {
       );
     }
 
+    requireRazorpay(this.config);
     const amount = numberToPaise(amountPaise);
     const { topUpMinPaise, topUpMaxPaise } = this.config.wallet;
     if (amount < topUpMinPaise || amount > topUpMaxPaise) {
@@ -125,6 +127,7 @@ export class TopUpService {
     paymentId: string,
     body: VerifyTopUpRequest,
   ): Promise<VerifyResult> {
+    const { keySecret } = requireRazorpay(this.config);
     const payment = await this.findOwnedTopUp(principal.userId, paymentId);
     if (!payment.razorpayOrderId || payment.razorpayOrderId !== body.razorpayOrderId) {
       throw new AppError(
@@ -138,7 +141,7 @@ export class TopUpService {
       orderId: payment.razorpayOrderId, // from our database, never from the request
       paymentId: body.razorpayPaymentId,
       signature: body.razorpaySignature,
-      keySecret: this.config.razorpay.keySecret,
+      keySecret,
     });
     if (!signatureValid) {
       this.logger.warn(

@@ -9,3 +9,7 @@ src/generated/
 .env
 .env.*
 !.env.example
+
+# Python operator bytecode and local evidence
+__pycache__/
+*.pyc

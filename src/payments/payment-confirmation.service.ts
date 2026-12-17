@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { requireRazorpay } from '../razorpay/razorpay-availability';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { isHistoricalPrepaid } from '../bookings/booking-payment-state';
 import type { Payment } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -53,6 +55,7 @@ export class PaymentConfirmationService {
     private readonly gateway: RazorpayGateway,
     private readonly topUps: TopUpFinalizerService,
     private readonly bookings: BookingPaymentFinalizerService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async confirm(
@@ -60,6 +63,7 @@ export class PaymentConfirmationService {
     providerPaymentId: string,
     context: ConfirmationContext,
   ): Promise<ConfirmationResult> {
+    requireRazorpay(this.config);
     const payment = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
     if (payment.status === 'PAID' && payment.razorpayPaymentId === providerPaymentId) {
       return { outcome: Outcome.ALREADY_APPLIED, providerStatus: RazorpayPaymentState.CAPTURED };

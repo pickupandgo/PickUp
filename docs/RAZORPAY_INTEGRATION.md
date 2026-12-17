@@ -2,11 +2,13 @@
 
 For whoever wires the apps and the trip engine to this backend and runs the Razorpay tests. All amounts are integer paise (₹1 = 100 paise).
 
+The instructions for external provider access apply only to a separately approved activation. The AWS deployment uses `RAZORPAY_ENABLED=false`. For local validation, run the loopback E2E suite in section 16. [AWS rollout and future activation](AWS_CASH_ONLY_RELEASE.md)
+
 Sections 1–8 cover driver wallet top-ups. Sections 9–15 cover the V1 money model: customer booking payments, pickup/delivery collections (cash and QR), driver earnings and weekly payouts. Section 16 runs the whole flow end to end, and section 17 covers refunds.
 
 ```
 ONLINE  customer → Razorpay → Nikhil Enterprises → driver earning → weekly payout → driver's verified bank
-CASH    customer → cash → driver → 10% platform fee debited from the driver wallet
+CASH    customer → cash → driver → versioned ride commission debited from the driver wallet
 ```
 
 ## 1. How a top-up works
@@ -32,11 +34,12 @@ The app never decides that a payment succeeded. Only `payment.status === "PAID"`
 
 Test and Live mode have separate keys and separate webhooks. Repeat steps 2–4 in Live mode at go-live.
 
-## 3. Run the backend locally with test keys
+## 3. Separately approved staging with provider test keys
 
 1. `docker compose up -d`
-2. In `.env`, fill the four empty values:
+2. Set `RAZORPAY_ENABLED=true` in the protected staging configuration and provide:
    - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`: your test keys
+   - `RAZORPAY_WEBHOOK_SECRET`: the authorized staging webhook secret
    - `AUTH_ISSUER`: `https://securetoken.google.com/<firebase-project-id>`
    - `AUTH_AUDIENCE`: `<firebase-project-id>`
 
@@ -422,20 +425,20 @@ Every path (webhook, the driver app's polling, `POST /v1/admin/collections/{id}/
 
 ## 16. End-to-end run with API calls (`npm run e2e:local`)
 
-Proves the whole money flow through the HTTP API before any app screen exists, with the approved example: ₹500 fare, ₹50 fee (10%, HALF_UP), ₹0 TDS, ₹450 to the driver.
+Runs a synthetic example through the HTTP API with a ₹500 fare, ₹50 commission under a 10% fixture rule, ₹0 TDS and ₹450 driver earnings.
 
 ```bash
 docker compose up -d          # Postgres
 npm run e2e:local             # build, then test/e2e/run-local-e2e.mjs
 ```
 
-The runner creates a separate database (`multipleride_e2e`, dropped and recreated each run; the name must end in `_e2e`), starts a second backend on port 3100 with freshly generated secrets, a local RS256 key published as a JWKS (real token verification, no auth bypass) and the real ops CLI for accounts and the fee rule. It prints every request as an equivalent `curl` command (tokens, keys and signatures as `$PLACEHOLDERS`) and writes a report to `%TEMP%\multipleride-e2e-report.json`. The dev database and the dev backend are not touched. It refuses to run with live Razorpay keys.
+The runner creates a separate database (`multipleride_e2e`, recreated each run) on a loopback PostgreSQL server. Override the local server with `MR_E2E_DATABASE_URL` when using a dedicated synthetic container. It starts a Backend on port 3100, a loopback JWKS for real token verification and a loopback Razorpay Orders fixture for its HTTP gateway. It uses the ops CLI for synthetic accounts and the fee rule, applies the existing simulated providers to the remaining supported features and blocks outbound HTTP outside the fixture origins. Its configuration is independent of your working `.env`. It prints requests as equivalent `curl` commands with token, key and signature placeholders and writes a report to `%TEMP%\multipleride-e2e-report.json`.
 
 | Step | How it is driven |
 |---|---|
 | 0. Driver bank account | Driver opens a change request; confirming with the existing session is refused (`403 STEP_UP_REQUIRED`); a fresh token (OTP re-authentication after the request, registered phone) confirms it; a replay is refused. The simulated bank answers the penny drop; a signed `fund_account.validation.completed` webhook records it; an admin approves (MATCH with the KYC name) and sees the step-up evidence. |
 | 1a. New bookings | A development (`PROTOTYPE-E2E-…`) pricing version from the ops CLI; the customer gets a two-drop quote (an amount sent by the app is refused); the engine registers a PAY_AT_PICKUP booking from it (replay 200, the quote can't be used twice); `PREPAID_UPI` and an engine-sent amount are refused. |
-| 1. Payment created | A historical `PREPAID_UPI` booking (inserted as a database migrated from before quotes holds it, since nothing can create one now) is assigned through the internal API; the customer starts the payment, which creates a real Razorpay test-mode order. Steps 1–11 prove the online money path; steps 13–15 and 17–18 prove it for new bookings paid by QR. |
+| 1. Payment created | A synthetic historical `PREPAID_UPI` booking is assigned through the internal API. The customer starts payment through the real Backend HTTP gateway using the loopback Orders fixture. Steps 1–11 cover the legacy online money path. Steps 13–15 and 17–18 exercise new bookings paid by simulated QR. |
 | 2. Payment verified | Signed `payment.captured` webhook (checkout itself needs a phone). A forged signature is refused and not stored. |
 | 3. Settlement confirmed | `/v1/dev/simulate/settlements`, then a signed `settlement.processed` webhook makes the backend pull the (simulated) recon data. |
 | 4. Trip completion | Trip engine status events up to `COMPLETED`, repeated and concurrent. |

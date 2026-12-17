@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { z } from 'zod';
 import type { AppConfig } from '../config/app-config';
 import { assertNotes, assertPattern, RazorpayHttpClient } from '../razorpay/razorpay-http-client';
@@ -128,11 +129,12 @@ export class RazorpayXHttpGateway extends PayoutGateway {
       throw new Error('RazorpayX is not configured');
     }
     this.accountNumber = razorpayx.accountNumber;
+    const razorpay = requireRazorpay(config);
     this.http = new RazorpayHttpClient({
       keyId: razorpayx.keyId,
       keySecret: razorpayx.keySecret,
-      baseUrl: config.razorpay.apiBaseUrl,
-      timeoutMs: config.razorpay.timeoutMs,
+      baseUrl: razorpay.apiBaseUrl,
+      timeoutMs: razorpay.timeoutMs,
       name: RazorpayXHttpGateway.name,
     });
   }

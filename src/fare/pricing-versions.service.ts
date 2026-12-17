@@ -98,7 +98,7 @@ export class PricingVersionsService {
     const version = await this.get(versionId);
     return applyCustomerCharges(
       this.pricer.price(version, parsePricingConfig(version.model, version.config), request),
-      this.config.fare.customerPlatformFeeBps ?? 1000,
+      this.config.fare.customerPlatformFeeBps ?? 0,
     );
   }
 

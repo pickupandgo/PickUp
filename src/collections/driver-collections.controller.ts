@@ -42,6 +42,7 @@ export class DriverCollectionsController {
     return toDriverCollectionResponse(
       result.collection,
       await this.collections.driverView(result.collection),
+      this.collections.onlineAvailable,
       result.replayed,
     );
   }
@@ -55,6 +56,10 @@ export class DriverCollectionsController {
     @Param('collectionId', uuid) collectionId: string,
   ): Promise<DriverCollectionResponse> {
     const collection = await this.collections.getForDriver(principal, tripId, collectionId);
-    return toDriverCollectionResponse(collection, await this.collections.driverView(collection));
+    return toDriverCollectionResponse(
+      collection,
+      await this.collections.driverView(collection),
+      this.collections.onlineAvailable,
+    );
   }
 }

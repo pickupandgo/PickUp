@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
 import { requireCustomer } from '../auth/require-driver';
@@ -48,6 +49,7 @@ export class BookingPaymentService {
    * retry, from any device, returns the same Razorpay order.
    */
   async start(principal: Principal, bookingId: string, idempotencyKey: string): Promise<Payment> {
+    requireRazorpay(this.config);
     const booking = await this.findOwnedBooking(principal, bookingId);
     this.assertPayable(booking);
 
@@ -122,6 +124,7 @@ export class BookingPaymentService {
     bookingId: string,
     body: VerifyTopUpRequest,
   ): Promise<BookingVerifyResult> {
+    const { keySecret } = requireRazorpay(this.config);
     const booking = await this.findOwnedBooking(principal, bookingId);
     this.assertLegacyPrepaid(booking);
     const payment = await this.prisma.payment.findFirst({
@@ -143,7 +146,7 @@ export class BookingPaymentService {
       orderId: payment.razorpayOrderId, // from our database, never from the request
       paymentId: body.razorpayPaymentId,
       signature: body.razorpaySignature,
-      keySecret: this.config.razorpay.keySecret,
+      keySecret,
     });
     if (!signatureValid) {
       this.logger.warn(

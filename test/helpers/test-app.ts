@@ -62,22 +62,25 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestC
   const refunds = new FakeRefundGateway();
   const clock = new FakeClock();
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(config)] })
+  const builder = Test.createTestingModule({ imports: [AppModule.register(config)] })
     .overrideProvider(SigningKeyProvider)
     .useValue(new StaticSigningKeyProvider(new Map([[tokens.kid, tokens.publicKey]])))
-    .overrideProvider(RazorpayGateway)
-    .useValue(razorpay)
-    .overrideProvider(CollectionLinkGateway)
-    .useValue(links)
-    .overrideProvider(PayoutGateway)
-    .useValue(payouts)
-    .overrideProvider(SettlementGateway)
-    .useValue(settlements)
-    .overrideProvider(RefundGateway)
-    .useValue(refunds)
     .overrideProvider(Clock)
-    .useValue(clock)
-    .compile();
+    .useValue(clock);
+  if (config.razorpay) {
+    builder
+      .overrideProvider(RazorpayGateway)
+      .useValue(razorpay)
+      .overrideProvider(CollectionLinkGateway)
+      .useValue(links)
+      .overrideProvider(PayoutGateway)
+      .useValue(payouts)
+      .overrideProvider(SettlementGateway)
+      .useValue(settlements)
+      .overrideProvider(RefundGateway)
+      .useValue(refunds);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestExpressApplication>({
     rawBody: true,

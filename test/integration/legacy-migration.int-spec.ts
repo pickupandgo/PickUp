@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Client } from 'pg';
 import request from 'supertest';
 import {
@@ -238,6 +240,19 @@ describe('Upgrading a database with bookings in flight (payment-flow migrations)
         stops: stops.rows[0]?.n ?? -1,
         collectionsForOneDrop: forOneDrop.rows[0]?.n ?? -1,
       };
+      // Preserve every original migration/data assertion before adding the reviewed runtime model.
+      // This raw-SQL fixture deliberately has no fabricated _prisma_migrations history.
+      expect(
+        migrationsThrough(BEFORE_PAYMENT_FLOW).length + migrationsAfter(BEFORE_PAYMENT_FLOW).length,
+      ).toBe(34);
+      expect(after).toEqual(before);
+      await db.query(
+        readFileSync(
+          path.resolve(__dirname, '..', '..', 'ops', 'ci', 'runtime-model-contract.sql'),
+          'utf8',
+        ),
+      );
+      expect(await rowFingerprints(db, columns)).toEqual(before);
     } finally {
       await db.end();
     }

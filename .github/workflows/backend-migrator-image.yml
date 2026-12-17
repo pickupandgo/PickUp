@@ -1,6 +1,8 @@
 name: Reconciled Backend migrator validation - No Deployment
 on:
   push:
+    branches: [aws/backend-reconciled-20261208, codex/aws-backend-source-review-20261217]
+  pull_request:
     branches: [aws/backend-reconciled-20261208]
 permissions:
   contents: read
@@ -9,19 +11,23 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate-publish:
-    if: github.repository == 'pickupandgo/PickUp' && github.ref == 'refs/heads/aws/backend-reconciled-20261208'
+    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/aws/backend-reconciled-20261208' || github.ref == 'refs/heads/codex/aws-backend-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'aws/backend-reconciled-20261208' && github.head_ref == 'codex/aws-backend-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
     env:
-      SOURCE_COMMIT: ${{ github.sha }}
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      CI_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       IMAGE: ghcr.io/pickupandgo/mr-backend-proof-migrator
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ env.SOURCE_COMMIT }}
+      - name: Verify exact source and scan introduced commits
+        run: bash ops/ci/scan-secrets.sh
       - name: Build Backend and run isolated unit tests
         run: |
           set -euo pipefail
@@ -38,9 +44,9 @@ jobs:
             npm test -- --runInBand --ci
           '
 
-          docker build --target runtime --build-arg NODE_IMAGE="$NODE_IMAGE" --label org.opencontainers.image.revision="$GITHUB_SHA" -t mr-reconciled-backend-test:"$GITHUB_SHA" .
+          docker build --target runtime --build-arg NODE_IMAGE="$NODE_IMAGE" --label org.opencontainers.image.revision="$SOURCE_COMMIT" -t mr-reconciled-backend-test:"$SOURCE_COMMIT" .
 
-          test "$(docker image inspect --format '{{.Config.User}}' mr-reconciled-backend-test:"$GITHUB_SHA")" = node
+          test "$(docker image inspect --format '{{.Config.User}}' mr-reconciled-backend-test:"$SOURCE_COMMIT")" = node
 
           echo "BACKEND_BUILD_AND_UNIT_TESTS_PASS"
 

@@ -1,3 +1,4 @@
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type { AppConfig } from '../config/app-config';
@@ -50,11 +51,12 @@ export class RazorpaySettlementHttpGateway extends SettlementGateway {
 
   constructor(config: AppConfig) {
     super();
+    const razorpay = requireRazorpay(config);
     this.http = new RazorpayHttpClient({
-      keyId: config.razorpay.keyId,
-      keySecret: config.razorpay.keySecret,
-      baseUrl: config.razorpay.apiBaseUrl,
-      timeoutMs: config.razorpay.timeoutMs,
+      keyId: razorpay.keyId,
+      keySecret: razorpay.keySecret,
+      baseUrl: razorpay.apiBaseUrl,
+      timeoutMs: razorpay.timeoutMs,
       name: RazorpaySettlementHttpGateway.name,
     });
   }

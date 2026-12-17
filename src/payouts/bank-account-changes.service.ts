@@ -1,5 +1,7 @@
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { requireRazorpay } from '../razorpay/razorpay-availability';
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Inject, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '../auth/principal';
 import { requireDriver } from '../auth/require-driver';
 import { checkStepUp, maskPhone, STEP_UP_METHOD, type StepUpProblem } from '../auth/step-up';
@@ -66,6 +68,7 @@ export class BankAccountChangesService {
     private readonly prisma: PrismaService,
     private readonly gateway: PayoutGateway,
     private readonly bankAccounts: BankAccountsService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /** Step 1. Replaces the driver's open request, if any. */
@@ -347,6 +350,7 @@ export class BankAccountChangesService {
         'Only approved drivers can add a bank account',
       );
     }
+    requireRazorpay(this.config);
     if (!this.gateway.enabled) {
       throw notConfigured();
     }

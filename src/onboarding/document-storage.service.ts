@@ -6,6 +6,7 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
+  S3ServiceException,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -234,11 +235,8 @@ export class DocumentStorageService {
         }),
       ),
     ]);
-    const clean = tags.TagSet?.some(
-      (tag) => tag.Key === 'GuardDutyMalwareScanStatus' && tag.Value === 'NO_THREATS_FOUND',
-    );
+    const scanStatus = tags.TagSet?.find((tag) => tag.Key === 'GuardDutyMalwareScanStatus')?.Value;
     if (
-      !clean ||
       head.VersionId !== input.storageVersionId ||
       normalizeETag(head.ETag) !== input.storageETag ||
       head.ContentLength !== input.sizeBytes ||
@@ -252,6 +250,20 @@ export class DocumentStorageService {
         'GuardDuty clean result could not be verified for this object version',
       );
     }
+    if (!scanStatus) {
+      throw new AppError(
+        ErrorCode.DOCUMENT_SCAN_PENDING,
+        HttpStatus.CONFLICT,
+        'The photo security scan is still pending. Please wait.',
+      );
+    }
+    if (scanStatus !== 'NO_THREATS_FOUND') {
+      throw new AppError(
+        ErrorCode.DOCUMENT_SCAN_REJECTED,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'The photo could not pass the security scan. Retake the photo or contact support.',
+      );
+    }
   }
   async downloadUrl(
     key: string,
@@ -259,10 +271,37 @@ export class DocumentStorageService {
     versionId?: string,
   ): Promise<string> {
     const { client, bucket } = this.ready();
+    const originalBucket = this.config.documents.storage?.originalReadBucket;
+    let readBucket = bucket;
+    if (versionId && originalBucket && originalBucket !== bucket && key.startsWith('onboarding/')) {
+      try {
+        await client.send(
+          new HeadObjectCommand({ Bucket: bucket, Key: key, VersionId: versionId }),
+        );
+      } catch (error) {
+        if (
+          !(error instanceof S3ServiceException) ||
+          ![403, 404].includes(error.$metadata.httpStatusCode ?? 0)
+        ) {
+          throw error;
+        }
+        const original = await client
+          .send(new HeadObjectCommand({ Bucket: originalBucket, Key: key, VersionId: versionId }))
+          .catch(() => null);
+        if (original?.VersionId !== versionId || original.ServerSideEncryption !== 'AES256') {
+          throw new AppError(
+            ErrorCode.DOCUMENT_STORAGE_UNAVAILABLE,
+            HttpStatus.SERVICE_UNAVAILABLE,
+            'The exact original document version could not be verified',
+          );
+        }
+        readBucket = originalBucket;
+      }
+    }
     return getSignedUrl(
       client,
       new GetObjectCommand({
-        Bucket: bucket,
+        Bucket: readBucket,
         Key: key,
         VersionId: versionId,
         ResponseCacheControl: 'no-store',

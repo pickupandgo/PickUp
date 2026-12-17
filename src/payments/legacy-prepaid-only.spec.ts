@@ -154,6 +154,7 @@ describe('PaymentConfirmationService: never captures for a booking that is not h
       gateway as unknown as RazorpayGateway,
       {} as TopUpFinalizerService,
       finalizer as unknown as BookingPaymentFinalizerService,
+      { razorpay: {} } as unknown as AppConfig,
     );
     return { service, gateway, finalizer };
   }

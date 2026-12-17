@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
-test "$GITHUB_REF" = refs/heads/aws/backend-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 name=mr-app-integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 state=$RUNNER_TEMP/$name
 mkdir -m 700 "$state"
@@ -37,6 +37,8 @@ mkdir -p application-evidence
 docker run --rm --network "container:$name" --memory 2g --memory-swap 2g --cpus 2 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges  --env-file "$state/test.env" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" mr-reconciled-test-deps sh -ec '
  cp /source/tsconfig*.json /source/prisma.config.ts /source/nest-cli.json /app/
  cp -R /source/src /source/prisma /source/test /source/pricing /app/
+ mkdir -p /app/ops
+ cp -R /source/ops/ci /app/ops/
  npm run prisma:generate
  npm run test:int
  ' 2>&1 | tee application-evidence/integration.log

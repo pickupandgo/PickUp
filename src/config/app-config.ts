@@ -23,7 +23,7 @@ export interface AppConfig {
     readonly issuer: string;
     readonly audience: string;
   };
-  readonly razorpay: {
+  readonly razorpay: null | {
     readonly keyId: string;
     readonly keySecret: string;
     /** Current secret first, then the previous one (accepted during a rotation). */
@@ -46,6 +46,7 @@ export interface AppConfig {
       readonly endpoint: string | undefined;
       readonly region: string;
       readonly bucket: string;
+      readonly originalReadBucket?: string;
       readonly accessKeyId: string;
       readonly secretAccessKey: string;
       readonly forcePathStyle: boolean;
@@ -247,7 +248,7 @@ export class ConfigurationError extends Error {
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const cleaned: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (typeof value === 'string' && value.trim() !== '') {
+    if (typeof value === 'string' && (value.trim() !== '' || key === 'RAZORPAY_ENABLED')) {
       cleaned[key] = value.trim();
     }
   }
@@ -263,10 +264,23 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const env = result.data;
-  const webhookSecrets = [env.RAZORPAY_WEBHOOK_SECRET];
-  if (env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS) {
-    webhookSecrets.push(env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS);
-  }
+  const razorpay =
+    env.RAZORPAY_ENABLED !== false &&
+    env.RAZORPAY_KEY_ID &&
+    env.RAZORPAY_KEY_SECRET &&
+    env.RAZORPAY_WEBHOOK_SECRET
+      ? {
+          keyId: env.RAZORPAY_KEY_ID,
+          keySecret: env.RAZORPAY_KEY_SECRET,
+          webhookSecrets: [
+            env.RAZORPAY_WEBHOOK_SECRET,
+            env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS,
+          ].filter((secret): secret is string => secret !== undefined),
+          apiBaseUrl: env.RAZORPAY_API_BASE_URL,
+          timeoutMs: env.RAZORPAY_TIMEOUT_MS,
+          mode: env.RAZORPAY_KEY_ID.startsWith('rzp_live_') ? ('live' as const) : ('test' as const),
+        }
+      : null;
 
   const config: AppConfig = {
     nodeEnv: env.NODE_ENV,
@@ -285,14 +299,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       issuer: env.AUTH_ISSUER,
       audience: env.AUTH_AUDIENCE,
     },
-    razorpay: {
-      keyId: env.RAZORPAY_KEY_ID,
-      keySecret: env.RAZORPAY_KEY_SECRET,
-      webhookSecrets,
-      apiBaseUrl: env.RAZORPAY_API_BASE_URL,
-      timeoutMs: env.RAZORPAY_TIMEOUT_MS,
-      mode: env.RAZORPAY_KEY_ID.startsWith('rzp_live_') ? 'live' : 'test',
-    },
+    razorpay,
     wallet: {
       topUpMinPaise: BigInt(env.WALLET_TOPUP_MIN_PAISE),
       topUpMaxPaise: BigInt(env.WALLET_TOPUP_MAX_PAISE),
@@ -308,6 +315,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
               endpoint: env.DOCUMENT_STORAGE_ENDPOINT,
               region: env.DOCUMENT_STORAGE_REGION!,
               bucket: env.DOCUMENT_STORAGE_BUCKET!,
+              originalReadBucket: env.DOCUMENT_ORIGINAL_READ_BUCKET,
               accessKeyId: env.DOCUMENT_STORAGE_ACCESS_KEY_ID!,
               secretAccessKey: env.DOCUMENT_STORAGE_SECRET_ACCESS_KEY!,
               forcePathStyle: env.DOCUMENT_STORAGE_FORCE_PATH_STYLE,
@@ -393,13 +401,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     payouts: {
       provider: env.PAYOUT_PROVIDER === 'disabled' ? null : env.PAYOUT_PROVIDER,
       razorpayx:
+        razorpay &&
         env.PAYOUT_PROVIDER === 'razorpayx' &&
         env.RAZORPAYX_ACCOUNT_NUMBER &&
         env.RAZORPAYX_WEBHOOK_SECRET
           ? {
               accountNumber: env.RAZORPAYX_ACCOUNT_NUMBER,
-              keyId: env.RAZORPAYX_KEY_ID ?? env.RAZORPAY_KEY_ID,
-              keySecret: env.RAZORPAYX_KEY_SECRET ?? env.RAZORPAY_KEY_SECRET,
+              keyId: env.RAZORPAYX_KEY_ID ?? razorpay.keyId,
+              keySecret: env.RAZORPAYX_KEY_SECRET ?? razorpay.keySecret,
             }
           : null,
       webhookSecrets:

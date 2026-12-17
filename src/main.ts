@@ -26,13 +26,17 @@ async function bootstrap(): Promise<void> {
   await app.listen(config.port, '0.0.0.0');
 
   logger.log(
-    { port: config.port, nodeEnv: config.nodeEnv, razorpayMode: config.razorpay.mode },
+    {
+      port: config.port,
+      nodeEnv: config.nodeEnv,
+      razorpayMode: config.razorpay?.mode ?? 'disabled',
+    },
     'MultipleRide backend started',
   );
   if (config.nodeEnv === 'production' && config.swaggerEnabled) {
     logger.warn('SWAGGER_ENABLED is true in production; API docs are publicly reachable');
   }
-  if (config.nodeEnv === 'production' && config.razorpay.mode === 'test') {
+  if (config.nodeEnv === 'production' && config.razorpay?.mode === 'test') {
     logger.warn('Running in production with Razorpay TEST keys; no real money will move');
   }
   const openItems = openReadinessItems(config);

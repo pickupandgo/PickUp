@@ -2,7 +2,7 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-test "${GITHUB_REF:-}" = refs/heads/aws/backend-reconciled-20261208
+source "$GITHUB_WORKSPACE/ops/ci/verify-source.sh"
 [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
 p=mr-migrator-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT;s=$RUNNER_TEMP/$p;failed=0
 mkdir -p migrator-evidence

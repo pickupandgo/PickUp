@@ -8,25 +8,38 @@ import { createValidationPipe } from '../common/http/validation';
 import { RegisterDriverRequest } from './drivers.dto';
 import { DriversController } from './drivers.controller';
 import type { Response } from 'express';
+import type { AppConfig } from '../config/app-config';
+import { decryptLicence } from '../onboarding/profile-policy';
+
+const identityEncryptionKey = 'ab'.repeat(32);
 
 describe('DriversService', () => {
   let service: DriversService;
   let mockPrisma: {
     $queryRaw: jest.Mock;
+    runInTransaction: jest.Mock;
     driver: {
       findUniqueOrThrow: jest.Mock;
+      updateMany: jest.Mock;
     };
   };
 
   beforeEach(() => {
     mockPrisma = {
       $queryRaw: jest.fn(),
+      runInTransaction: jest.fn((work: (tx: typeof mockPrisma) => Promise<unknown>) =>
+        work(mockPrisma),
+      ),
       driver: {
         findUniqueOrThrow: jest.fn(),
+        updateMany: jest.fn(),
       },
     };
 
-    service = new DriversService(mockPrisma as unknown as PrismaService);
+    service = new DriversService(
+      mockPrisma as unknown as PrismaService,
+      { onboarding: { identityEncryptionKey } } as AppConfig,
+    );
   });
 
   const validIdentity: SignedInIdentity = {
@@ -68,7 +81,10 @@ describe('DriversService', () => {
           driverId: 'd-uuid-1',
         },
       ]);
-      mockPrisma.driver.findUniqueOrThrow.mockResolvedValueOnce(mockDriverDbRow);
+      mockPrisma.driver.findUniqueOrThrow.mockResolvedValueOnce({
+        ...mockDriverDbRow,
+        drivingLicenseNumber: null,
+      });
 
       const result = await service.register(validIdentity, {
         legalName: 'Rajesh Kumar',
@@ -88,9 +104,30 @@ describe('DriversService', () => {
       expect(result.account.vehicleType).toBe('mini_truck');
       expect(result.account.vehicleMakeModel).toBe('Tata Ace Gold');
       expect(result.account.vehicleRegistrationNumber).toBe('RJ14AB1234');
-      expect(result.account.drivingLicenseNumber).toBe('RJ1420200012345');
+      expect(result.account.drivingLicenseNumber).toBeNull();
       expect(result.account.walletBalancePaise).toBe(0);
       expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw.mock.calls[0]).not.toContain('RJ1420200012345');
+      const saved = mockPrisma.driver.updateMany.mock.calls[0][0] as {
+        data: { drivingLicenseCiphertext: string; drivingLicenseLast4: string };
+      };
+      expect(saved.data.drivingLicenseLast4).toBe('2345');
+      expect(
+        decryptLicence(saved.data.drivingLicenseCiphertext, identityEncryptionKey, 'd-uuid-1'),
+      ).toBe('RJ1420200012345');
+    });
+
+    it('rejects a licence without a key before opening a transaction', async () => {
+      const noKey = new DriversService(
+        mockPrisma as unknown as PrismaService,
+        {
+          onboarding: {},
+        } as AppConfig,
+      );
+      await expect(
+        noKey.register(validIdentity, { drivingLicenseNumber: 'RJ1420200012345' }),
+      ).rejects.toMatchObject({ code: ErrorCode.KYC_PROVIDER_UNAVAILABLE });
+      expect(mockPrisma.runInTransaction).not.toHaveBeenCalled();
     });
 
     it('returns existing driver account when already registered', async () => {

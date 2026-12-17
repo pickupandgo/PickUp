@@ -1,0 +1,13 @@
+{
+  "name": "multipleride-migrator",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "prisma": "7.10.1"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  }
+}

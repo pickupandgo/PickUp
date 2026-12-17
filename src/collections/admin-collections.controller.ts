@@ -17,7 +17,11 @@ export class AdminCollectionsController {
   @Get(':collectionId')
   async get(@Param('collectionId', uuid) collectionId: string): Promise<AdminCollectionResponse> {
     const collection = await this.collections.get(collectionId);
-    return toAdminCollectionResponse(collection, await this.collections.stopSequenceOf(collection));
+    return toAdminCollectionResponse(
+      collection,
+      await this.collections.stopSequenceOf(collection),
+      this.collections.onlineAvailable,
+    );
   }
 
   /**
@@ -33,6 +37,7 @@ export class AdminCollectionsController {
       collection: toAdminCollectionResponse(
         result.collection,
         await this.collections.stopSequenceOf(result.collection),
+        this.collections.onlineAvailable,
       ),
       outcome: result.outcome,
     };

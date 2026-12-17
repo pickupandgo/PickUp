@@ -7,8 +7,8 @@
  *   payable -> weekly payout batch at the scheduled time -> RazorpayX payout -> verified bank.
  *
  * What is real: the backend build (dist/), the database schema (prisma migrate deploy), the ops
- * CLI, authentication (RS256 tokens checked against a JWKS endpoint), signature-verified
- * webhooks, the weekly scheduler, and Razorpay TEST-mode order creation.
+ * CLI, authentication (RS256 tokens checked against a local JWKS endpoint), signature-verified
+ * webhooks, the weekly scheduler, and the Razorpay HTTP gateway against a loopback order server.
  * What is simulated (Razorpay test mode cannot do it, or the account is not activated yet):
  *   - the customer completing UPI checkout: a signed payment.captured webhook;
  *   - Razorpay merchant settlement: SETTLEMENT_PROVIDER=simulated + a signed settlement.processed;
@@ -37,11 +37,12 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, generateKeyPairSync, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { createWriteStream, existsSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createWriteStream, existsSync, mkdtempSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
@@ -60,10 +61,25 @@ const CONTROL_FARE_PAISE = 30_000;
 const WALLET_FLOAT_PAISE = 200_000;
 /** Minutes between backend start and the scheduled weekly run used for this test. */
 const RUN_LEAD_MINUTES = 3;
+const MOCK_KEY_ID = 'rzp_test_LocalE2E123';
+const MOCK_KEY_SECRET = 'synthetic_local_e2e_order_secret';
+const fixturePolicy = {
+  MANUAL_KYC_POLICY_VERSION: 'synthetic-e2e-v1',
+  MANUAL_KYC_REQUIRED_DOCUMENTS: 'TEST_ID',
+  MANUAL_KYC_CHECKLIST: 'TEST_APPROVED',
+  VEHICLE_REQUIRED_DOCUMENTS: 'TEST_RC',
+};
+const childSystemEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) =>
+    /^(path|systemroot|temp|tmp|lang|tz)$/i.test(key),
+  ),
+);
 
 const report = { startedAt: new Date().toISOString(), steps: [], idempotency: [], ids: {} };
 let backend;
+let backendDirectory;
 let jwksServer;
+let orderServer;
 /** Read-only queries on the e2e database (webhook outcomes, audit trail). */
 let db;
 
@@ -113,26 +129,21 @@ async function webhookEvent(table, eventId) {
 // Setup
 // ---------------------------------------------------------------------------------------------
 
-function loadDevEnv() {
-  const envFile = path.join(ROOT, '.env');
-  if (!existsSync(envFile)) {
-    throw new Error('.env not found in raj_backend');
-  }
-  process.loadEnvFile(envFile);
-  if (!process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) {
-    throw new Error('Refusing to run: RAZORPAY_KEY_ID must be a Razorpay TEST key (rzp_test_)');
-  }
+function localDatabaseUrls() {
   if (!existsSync(path.join(ROOT, 'dist', 'main.js'))) {
     throw new Error('dist/main.js not found: run `npm run build` first');
   }
-  const devUrl = new URL(process.env.DATABASE_URL ?? '');
+  const devUrl = new URL(
+    process.env.MR_E2E_DATABASE_URL ??
+      'postgresql://multipleride:multipleride_dev_password@127.0.0.1:5433/postgres',
+  );
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(devUrl.hostname)) {
+    throw new Error('The E2E database server must be on loopback');
+  }
   const e2eUrl = new URL(devUrl);
   e2eUrl.pathname = `/${E2E_DATABASE}`;
   const serverUrl = new URL(devUrl);
   serverUrl.pathname = '/postgres';
-  if (!e2eUrl.pathname.endsWith('_e2e')) {
-    throw new Error('Refusing to run against a database whose name does not end with _e2e');
-  }
   return { e2eUrl: e2eUrl.toString(), serverUrl: serverUrl.toString() };
 }
 
@@ -149,7 +160,7 @@ async function recreateDatabase(serverUrl, e2eUrl) {
   execFileSync(
     process.execPath,
     [path.join(ROOT, 'node_modules', 'prisma', 'build', 'index.js'), 'migrate', 'deploy'],
-    { cwd: ROOT, env: { ...process.env, DATABASE_URL: e2eUrl }, stdio: 'pipe' },
+    { cwd: ROOT, env: { ...childSystemEnv, DATABASE_URL: e2eUrl }, stdio: 'pipe' },
   );
 }
 
@@ -190,13 +201,57 @@ async function startJwks() {
   return { url, sign };
 }
 
+async function startOrderServer() {
+  const orders = new Map();
+  const authorization = `Basic ${Buffer.from(`${MOCK_KEY_ID}:${MOCK_KEY_SECRET}`).toString('base64')}`;
+  orderServer = createServer(async (request, response) => {
+    function reply(status, body) {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(body));
+    }
+    if (request.headers.authorization !== authorization) {
+      return reply(401, { error: { code: 'BAD_REQUEST_ERROR' } });
+    }
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (url.pathname === '/v1/orders' && request.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const { amount, currency, receipt } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!Number.isSafeInteger(amount) || currency !== 'INR' || typeof receipt !== 'string') {
+        return reply(400, { error: { code: 'BAD_REQUEST_ERROR' } });
+      }
+      const order = { id: `order_e2e${randomBytes(8).toString('hex')}`, entity: 'order', amount, currency, receipt, status: 'created' };
+      orders.set(order.id, order);
+      return reply(200, order);
+    }
+    if (url.pathname === '/v1/orders' && request.method === 'GET') {
+      const items = [...orders.values()].filter((order) => order.receipt === url.searchParams.get('receipt'));
+      return reply(200, { entity: 'collection', count: items.length, items });
+    }
+    const order = orders.get(url.pathname.split('/').at(-1));
+    if (order && request.method === 'GET' && url.pathname === `/v1/orders/${order.id}`) {
+      return reply(200, order);
+    }
+    return reply(404, { error: { code: 'E2E_UNEXPECTED_PROVIDER_REQUEST' } });
+  });
+  await new Promise((resolve) => orderServer.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${orderServer.address().port}`;
+}
+
 function provision(e2eUrl, args) {
   const output = execFileSync(
     process.execPath,
     [path.join(ROOT, 'dist', 'cli', 'provision.js'), ...args],
     {
       cwd: ROOT,
-      env: { ...process.env, DATABASE_URL: e2eUrl, AUTH_PROVIDER: 'firebase', NODE_ENV: 'development' },
+      env: {
+        ...childSystemEnv,
+        ...fixturePolicy,
+        DATABASE_URL: e2eUrl,
+        AUTH_PROVIDER: 'firebase',
+        NODE_ENV: 'test',
+        CONTRACT_E2E_FIXTURE: 'true',
+      },
       encoding: 'utf8',
     },
   );
@@ -225,8 +280,14 @@ function indiaWallClock(instant) {
 async function startBackend(env) {
   const logFile = path.join(tmpdir(), 'multipleride-e2e-backend.log');
   const log = createWriteStream(logFile);
-  backend = spawn(process.execPath, [path.join(ROOT, 'dist', 'main.js')], {
-    cwd: ROOT,
+  // Run outside the repository so application startup cannot load a working .env file.
+  backendDirectory = mkdtempSync(path.join(tmpdir(), 'mr-backend-e2e-'));
+  backend = spawn(process.execPath, [
+    '--import',
+    pathToFileURL(path.join(ROOT, 'test', 'e2e', 'loopback-fetch-only.mjs')).href,
+    path.join(ROOT, 'dist', 'main.js'),
+  ], {
+    cwd: backendDirectory,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -363,12 +424,13 @@ function idempotent(label, ok) {
 // ---------------------------------------------------------------------------------------------
 
 async function main() {
-  const { e2eUrl, serverUrl } = loadDevEnv();
+  const { e2eUrl, serverUrl } = localDatabaseUrls();
   console.log(`Database ${E2E_DATABASE}: recreating and migrating`);
   await recreateDatabase(serverUrl, e2eUrl);
   db = new pg.Client({ connectionString: e2eUrl });
   await db.connect();
   const idp = await startJwks();
+  const mockOrderUrl = await startOrderServer();
 
   const subjects = {
     admin: `adm_e2e_${randomBytes(6).toString('hex')}`,
@@ -377,13 +439,13 @@ async function main() {
     customer: `cus_e2e_${randomBytes(6).toString('hex')}`,
   };
   console.log('Provisioning two admins, driver (KYC name Ramesh Kumar), customer and the 10% fee rule');
-  provision(e2eUrl, ['create-admin', '--phone', phone(), '--subject', subjects.admin]);
+  provision(e2eUrl, ['create-admin', '--phone', phone(), '--subject', subjects.admin, '--reason', 'Synthetic E2E admin']);
   // A second admin for the Phase 5 payout steps (admin batch and settlement actions are rate
   // limited per admin).
-  provision(e2eUrl, ['create-admin', '--phone', phone(), '--subject', subjects.opsAdmin]);
+  provision(e2eUrl, ['create-admin', '--phone', phone(), '--subject', subjects.opsAdmin, '--reason', 'Synthetic E2E operations admin']);
   const driverPhone = phone();
   const driverAccount = provision(e2eUrl, [
-    'create-driver', '--phone', driverPhone, '--subject', subjects.driver, '--approve', '--name', 'Ramesh Kumar',
+    'create-contract-eligible-driver', '--phone', driverPhone, '--subject', subjects.driver, '--name', 'Ramesh Kumar',
   ]);
   const customerAccount = provision(e2eUrl, ['create-customer', '--phone', phone(), '--subject', subjects.customer]);
   const feeRule = provision(e2eUrl, [
@@ -408,8 +470,9 @@ async function main() {
   const runAt = new Date(Math.ceil((Date.now() + RUN_LEAD_MINUTES * 60_000) / 60_000) * 60_000);
   const schedule = indiaWallClock(runAt);
   const logFile = await startBackend({
-    ...process.env,
-    NODE_ENV: 'development',
+    ...childSystemEnv,
+    ...fixturePolicy,
+    NODE_ENV: 'test',
     PORT: String(PORT),
     LOG_LEVEL: 'warn',
     DATABASE_URL: e2eUrl,
@@ -417,6 +480,12 @@ async function main() {
     AUTH_ISSUER: ISSUER,
     AUTH_AUDIENCE: AUDIENCE,
     INTERNAL_API_KEYS: secrets.internalApiKey,
+    WALLET_TOPUP_MAX_PAISE: '50000000',
+    ADMIN_ADJUSTMENT_MAX_PAISE: '10000000',
+    RAZORPAY_ENABLED: 'true',
+    RAZORPAY_KEY_ID: MOCK_KEY_ID,
+    RAZORPAY_KEY_SECRET: MOCK_KEY_SECRET,
+    RAZORPAY_API_BASE_URL: mockOrderUrl,
     RAZORPAY_WEBHOOK_SECRET: secrets.razorpayWebhook,
     RAZORPAY_WEBHOOK_SECRET_PREVIOUS: '',
     SETTLEMENT_PROVIDER: 'simulated',
@@ -636,7 +705,7 @@ async function main() {
       expect: [201],
     });
     orderId = started.body.checkout.orderId;
-    check(/^order_/.test(orderId), 'a real Razorpay test-mode order id');
+    check(/^order_e2e/.test(orderId), 'an order created through the loopback Razorpay HTTP server');
     const retried = await call('POST', `/v1/bookings/${bookingId}/payment`, {
       as: customer,
       headers: idem,
@@ -2186,14 +2255,23 @@ async function main() {
 }
 
 async function shutdown() {
-  if (backend && backend.exitCode === null) {
+  if (backend && backend.exitCode === null && backend.signalCode === null) {
+    const exited = once(backend, 'exit');
     backend.kill();
+    await exited;
+  }
+  if (backendDirectory) {
+    rmdirSync(backendDirectory);
+    backendDirectory = undefined;
   }
   if (db) {
     await db.end().catch(() => undefined);
   }
   if (jwksServer) {
     await new Promise((resolve) => jwksServer.close(resolve));
+  }
+  if (orderServer) {
+    await new Promise((resolve) => orderServer.close(resolve));
   }
 }
 
