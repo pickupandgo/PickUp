@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentSubject } from '../auth/decorators';
 import { RidesService } from './rides.service';
 
@@ -78,6 +88,16 @@ export class RidesController {
       success: true,
       requests: await this.ridesService.findPendingForDriver(subject, driverId),
     };
+  }
+
+  @Post('rides/:rideId/offer-road-route')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  offerRoadRoute(
+    @CurrentSubject() subject: string,
+    @Param('rideId', ParseUUIDPipe) rideId: string,
+  ) {
+    return this.ridesService.offerRoadRoute(subject, rideId);
   }
 
   @Post('rides/:rideId/accept')

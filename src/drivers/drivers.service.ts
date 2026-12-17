@@ -206,6 +206,12 @@ export class DriversService {
     if (!trip) await this.requireEligibleForNewWork(id);
     if (trip) this.markUnavailable(id);
     const accepted = await this.locations.put(id, fix);
+    // Foreground offer polling pauses when the driver minimizes the app.
+    // A fresh idle GPS write is also a heartbeat, never an Online command.
+    if (accepted && !trip) {
+      const driver = this.findById(id);
+      if (driver.isAvailable) driver.lastSeen = Date.now();
+    }
     return { id, accepted, capturedAt: fix.capturedAt };
   }
 

@@ -346,10 +346,110 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
 
   // ──── DRIVER OFFERS ────
 
+  private readonly previewAttempts = new Map<string, number>();
+
+  // Use the driver's fresh server position and frozen stops, never arbitrary client waypoints.
+  async offerRoadRoute(subject: string, rideId: string) {
+    const active = () =>
+      this.prisma.engineOffer.findFirst({
+        where: {
+          bookingId: rideId,
+          driverSubject: subject,
+          status: 'REQUESTED',
+          expiresAt: { gt: new Date() },
+          booking: { status: 'OPEN' },
+        },
+        include: {
+          booking: { include: { stops: { orderBy: { sequence: 'asc' } } } },
+        },
+      });
+    const expired = () =>
+      new ConflictException('No current offer for this driver.');
+    const offer = await active();
+    if (!offer || !offer.booking.stops.length) throw expired();
+    const { booking } = offer;
+    await this.drivers.requireEligibleForNewWork(
+      subject,
+      booking.vehicleCategory,
+    );
+    const driver = await this.drivers.positionFor(subject, subject);
+    const now = Date.now();
+    if (!driver.isAvailable || offer.expiresAt.getTime() <= now)
+      throw expired();
+    for (const [id, until] of this.previewAttempts) {
+      if (until <= now) this.previewAttempts.delete(id);
+    }
+    if (this.previewAttempts.has(offer.id)) {
+      throw engineError(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'PREVIEW_LIMIT',
+        'Preview already requested.',
+      );
+    }
+    this.previewAttempts.set(offer.id, offer.expiresAt.getTime());
+    const pickup = {
+      latitude: booking.pickupLatitude,
+      longitude: booking.pickupLongitude,
+    };
+    const drops = booking.stops.map(({ latitude, longitude }) => ({
+      latitude,
+      longitude,
+    }));
+    const leg = async (
+      origin: typeof pickup,
+      destination: typeof pickup,
+      waypoints: typeof drops = [],
+    ) => {
+      const result = await this.backend.call({
+        method: 'POST',
+        path: '/v1/internal/routes/offer-leg',
+        requestId: randomUUID(),
+        body: { origin, destination, waypoints },
+      });
+      const data = result.kind === 'OK' ? result.body : null;
+      if (
+        !isRecord(data) ||
+        typeof data.distanceMeters !== 'number' ||
+        !Number.isFinite(data.distanceMeters) ||
+        data.distanceMeters < 0 ||
+        typeof data.durationSeconds !== 'number' ||
+        !Number.isFinite(data.durationSeconds) ||
+        data.durationSeconds < 0
+      ) {
+        throw engineError(
+          HttpStatus.SERVICE_UNAVAILABLE,
+          'ROUTING_UNAVAILABLE',
+          'Road preview unavailable.',
+        );
+      }
+      return {
+        distanceMeters: data.distanceMeters,
+        durationSeconds: data.durationSeconds,
+      };
+    };
+    const [toPickup, delivery] = await Promise.all([
+      leg({ latitude: driver.latitude, longitude: driver.longitude }, pickup),
+      leg(pickup, drops[drops.length - 1], drops.slice(0, -1)),
+    ]);
+    if (
+      (await active())?.id !== offer.id ||
+      !this.drivers.findById(subject).isAvailable
+    )
+      throw expired();
+    return {
+      rideId,
+      offerId: offer.id,
+      expiresAt: offer.expiresAt.toISOString(),
+      routes: { toPickup, delivery },
+    };
+  }
+
   async findPendingForDriver(subject: string, driverId: string) {
     assertSameIdentity(subject, driverId, 'driverId');
     // Heartbeat, as before: the driver stays discoverable while polling.
-    this.drivers.findById(subject).lastSeen = Date.now();
+    const driver = this.drivers.findById(subject);
+    if (!driver.isAvailable) return [];
+    driver.lastSeen = Date.now();
     const now = new Date();
     await this.prisma.engineOffer.updateMany({
       where: {
@@ -378,6 +478,8 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
       subject,
       offer.booking.vehicleCategory,
     );
+    if (!driver.isAvailable || offer.expiresAt.getTime() <= Date.now())
+      return [];
     const { booking, ...offerRow } = offer;
     const { stops, ...bookingRow } = booking;
     return [offerView(bookingRow, stops, offerRow)];
@@ -455,9 +557,17 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
           subject,
           bundle.booking.vehicleCategory,
         );
+        // Both the deadline and availability can change during the eligibility call.
+        const respondedAt = new Date();
+        if (current.expiresAt <= respondedAt) {
+          throw new ConflictException('This offer has expired.');
+        }
+        if (!this.drivers.findById(subject).isAvailable) {
+          throw new ConflictException('Driver is no longer available.');
+        }
         await tx.engineOffer.update({
           where: { id: current.id },
-          data: { status: 'ACCEPTED', respondedAt: now },
+          data: { status: 'ACCEPTED', respondedAt },
         });
         await tx.engineBooking.update({
           where: { id: rideId },
@@ -956,12 +1066,19 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
         const earlier = await tx.engineOffer.count({
           where: { bookingId: booking.id },
         });
+        if (!this.drivers.findById(driverId).isAvailable) {
+          throw engineError(
+            HttpStatus.BAD_REQUEST,
+            'DRIVER_NOT_AVAILABLE',
+            'Driver is no longer available.',
+          );
+        }
         await tx.engineOffer.create({
           data: {
             id: randomUUID(),
             bookingId: booking.id,
             driverSubject: driverId,
-            expiresAt: new Date(now.getTime() + ttlMs),
+            expiresAt: new Date(Date.now() + ttlMs),
           },
         });
         if (earlier === 0) {

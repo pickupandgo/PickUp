@@ -39,6 +39,7 @@ function setup() {
     ),
   };
   const locations = {
+    put: jest.fn().mockResolvedValue(true),
     fresh: jest.fn(() =>
       Promise.resolve(
         positions.filter((p) => Date.now() - Number(p.capturedAt) < 60_000),
@@ -66,6 +67,29 @@ const search = {
   radiusKm: 5,
   vehicleCategory: 'TWO_WHEELER',
 };
+it('uses accepted GPS as a heartbeat without bringing an Offline driver back', async () => {
+  const { service, locations } = setup();
+  const driver = service.findById('bike');
+  const old = Date.now() - 70_000;
+  driver.lastSeen = old;
+  const fix = {
+    latitude: 26.2,
+    longitude: 73.1,
+    capturedAt: Date.now(),
+    accuracy: 5,
+  };
+  locations.put.mockResolvedValueOnce(false);
+  await service.updateLocation('bike', fix);
+  expect(driver.lastSeen).toBe(old);
+  await service.updateLocation('bike', fix);
+  expect((await service.findNearby(search)).map((d) => d.id)).toContain('bike');
+  await service.updateAvailability('bike', false);
+  await service.updateLocation('bike', fix);
+  expect((await service.findNearby(search)).map((d) => d.id)).not.toContain(
+    'bike',
+  );
+});
+
 it('does not let a slow Online check undo a later Offline request', async () => {
   const { service } = setup();
   const slow = service.updateAvailability('bike', true);
@@ -73,7 +97,9 @@ it('does not let a slow Online check undo a later Offline request', async () => 
   expect((await slow).isAvailable).toBe(false);
   service.markAvailable('bike');
   expect(service.findById('bike').isAvailable).toBe(false);
-  expect((await service.updateAvailability('bike', true)).isAvailable).toBe(true);
+  expect((await service.updateAvailability('bike', true)).isAvailable).toBe(
+    true,
+  );
 });
 
 it('does not let a delayed Online response undo a new assignment', async () => {

@@ -158,7 +158,14 @@ function setup() {
   const drivers = new DriversService(
     prisma as never,
     backend as never,
-    { fresh: () => Promise.resolve(positions) } as never,
+    {
+      fresh: (id?: string) =>
+        Promise.resolve(
+          positions
+            .filter((p) => !id || p.subject === id)
+            .map((p) => ({ ...p, receivedAt: new Date(), accuracy: 5 })),
+        ),
+    } as never,
   );
   for (const id of ['near', 'first', 'second']) {
     drivers.markAvailable(id);
@@ -196,6 +203,48 @@ function setup() {
     },
   };
 }
+
+it('restricts road preview to a current offer and routes the frozen stops in order', async () => {
+  const h = setup();
+  await h.service['dispatch'](h.booking);
+  const stops = [
+    { latitude: 1.1, longitude: 2 },
+    { latitude: 1.2, longitude: 2 },
+  ];
+  h.offers[0].booking = { ...h.booking, stops };
+  const call = jest.fn().mockResolvedValue({
+    kind: 'OK',
+    body: {
+      distanceMeters: 1200,
+      durationSeconds: 120,
+      encodedPolyline: 'hidden',
+    },
+  });
+  Object.assign(h.service['backend'], { call });
+  await expect(
+    h.service.offerRoadRoute('second', h.booking.id),
+  ).rejects.toThrow();
+  expect(call).not.toHaveBeenCalled();
+  const result = await h.service.offerRoadRoute('first', h.booking.id);
+  expect(result.offerId).toBe(h.offers[0].id);
+  expect(call.mock.calls[0][0].body.origin).toEqual({
+    latitude: 1.001,
+    longitude: 2,
+  });
+  expect(result.routes.delivery).toEqual({
+    distanceMeters: 1200,
+    durationSeconds: 120,
+  });
+  expect(call.mock.calls[1][0].body).toEqual({
+    origin: { latitude: 1, longitude: 2 },
+    waypoints: [stops[0]],
+    destination: stops[1],
+  });
+  await expect(
+    h.service.offerRoadRoute('first', h.booking.id),
+  ).rejects.toThrow();
+  expect(call).toHaveBeenCalledTimes(2);
+});
 
 it('skips a nearer incompatible vehicle even when its local label claims Mini Truck', async () => {
   const h = setup();
@@ -337,6 +386,56 @@ it('does not classify a backend eligibility outage as exhausted search', async (
   await h.service.progressDispatch();
   expect(h.offers).toHaveLength(0);
   expect(h.booking.searchExhaustedAt).toBeNull();
+});
+
+it('moves to the next driver if the first goes Offline during eligibility', async () => {
+  const h = setup();
+  const check = h.drivers.requireEligibleForNewWork.bind(h.drivers);
+  jest
+    .spyOn(h.drivers, 'requireEligibleForNewWork')
+    .mockImplementation(async (...args) => {
+      const result = await check(...args);
+      if (args[0] === 'first')
+        await h.drivers.updateAvailability('first', false);
+      return result;
+    });
+  await h.service['dispatch'](h.booking);
+  expect(h.offers.map((o) => o.driverSubject)).toEqual(['second']);
+});
+
+it('hides and refuses an outstanding offer after going Offline', async () => {
+  const h = setup();
+  await h.service['dispatch'](h.booking);
+  await h.drivers.updateAvailability('first', false);
+  await expect(
+    h.service.findPendingForDriver('first', 'first'),
+  ).resolves.toEqual([]);
+  await expect(h.service.acceptRide('first', h.booking.id)).rejects.toThrow(
+    'Driver is no longer available',
+  );
+  expect(h.trips).toHaveLength(0);
+});
+
+it('refuses an offer expiring during eligibility verification', async () => {
+  jest.useFakeTimers();
+  try {
+    const h = setup();
+    await h.service['dispatch'](h.booking);
+    const check = h.drivers.requireEligibleForNewWork.bind(h.drivers);
+    jest
+      .spyOn(h.drivers, 'requireEligibleForNewWork')
+      .mockImplementationOnce(async (...args) => {
+        const result = await check(...args);
+        jest.setSystemTime(h.offers[0].expiresAt);
+        return result;
+      });
+    await expect(h.service.acceptRide('first', h.booking.id)).rejects.toThrow(
+      'This offer has expired',
+    );
+    expect(h.trips).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('rejects revoked or wrong-category eligibility at accept time', async () => {
