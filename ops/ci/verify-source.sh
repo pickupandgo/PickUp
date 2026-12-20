@@ -4,7 +4,7 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_REPOSITORY:-}" = pickupandgo/PickUp
-base='raj_driver'
+base='driver-android-main'
 review='codex/aws-partner-source-review-20261217'
 case "${GITHUB_EVENT_NAME:-}" in
   push)

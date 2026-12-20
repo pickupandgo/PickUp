@@ -1,9 +1,9 @@
 name: Partner validation - No Deployment
 on:
   push:
-    branches: [codex/aws-partner-source-review-20261217, raj_driver]
+    branches: [codex/aws-partner-source-review-20261217, driver-android-main]
   pull_request:
-    branches: [raj_driver]
+    branches: [driver-android-main]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   validation:
     name: Partner source validation
-    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/raj_driver' || github.ref == 'refs/heads/codex/aws-partner-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'raj_driver' && github.head_ref == 'codex/aws-partner-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/driver-android-main' || github.ref == 'refs/heads/codex/aws-partner-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'driver-android-main' && github.head_ref == 'codex/aws-partner-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
