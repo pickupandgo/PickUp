@@ -1,9 +1,9 @@
 name: Customer validation - No Deployment
 on:
   push:
-    branches: [codex/aws-customer-source-review-20261217, latest-vicky-customer-app]
+    branches: [codex/aws-customer-source-review-20261217, customer-android-main]
   pull_request:
-    branches: [latest-vicky-customer-app]
+    branches: [customer-android-main]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   validation:
     name: Customer source validation
-    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/latest-vicky-customer-app' || github.ref == 'refs/heads/codex/aws-customer-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'latest-vicky-customer-app' && github.head_ref == 'codex/aws-customer-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/customer-android-main' || github.ref == 'refs/heads/codex/aws-customer-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'customer-android-main' && github.head_ref == 'codex/aws-customer-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

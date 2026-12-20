@@ -4,7 +4,7 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_REPOSITORY:-}" = pickupandgo/PickUp
-base='latest-vicky-customer-app'
+base='customer-android-main'
 review='codex/aws-customer-source-review-20261217'
 case "${GITHUB_EVENT_NAME:-}" in
   push)
