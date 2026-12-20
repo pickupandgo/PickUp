@@ -57,3 +57,49 @@ test('an insecure storage target is rejected without sending photo bytes', async
   await expect(uploadDeliveryProof(input())).rejects.toThrow('Secure photo upload');
   expect(sent).not.toHaveBeenCalled(); expect(close).toHaveBeenCalled();
 });
+
+describe('scan pending retries', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('waits for the clean result without uploading again', async () => {
+    mockRequest.mockReset().mockRejectedValueOnce({ code: 'DOCUMENT_SCAN_PENDING' })
+      .mockResolvedValue({ proofId, ready: true });
+    const value = { ...input(), previous: { proofId, uploaded: true } };
+    const result = uploadDeliveryProof(value);
+    await jest.advanceTimersByTimeAsync(2000);
+    await expect(result).resolves.toBe(`proof:${proofId}`);
+    expect(value.onPhase).toHaveBeenCalledWith('scan-pending');
+    expect(sent).not.toHaveBeenCalled();
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+
+  test('stops after eight checks and keeps the uploaded handle', async () => {
+    mockRequest.mockReset().mockRejectedValue({ code: 'DOCUMENT_SCAN_PENDING' });
+    const result = expect(uploadDeliveryProof({ ...input(), previous: { proofId, uploaded: true } }))
+      .rejects.toThrow('scan is taking longer');
+    await jest.advanceTimersByTimeAsync(60000);
+    await result;
+    expect(mockRequest).toHaveBeenCalledTimes(8);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  test('stops pending checks after the screen loses focus or identity changes', async () => {
+    mockRequest.mockReset().mockRejectedValue({ code: 'DOCUMENT_SCAN_PENDING' });
+    let active = true;
+    const result = expect(uploadDeliveryProof({ ...input(), previous: { proofId, uploaded: true }, isCurrent: () => active }))
+      .rejects.toThrow('session changed');
+    await jest.advanceTimersByTimeAsync(0);
+    active = false;
+    await jest.advanceTimersByTimeAsync(2000);
+    await result;
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test('never retries a rejected scan or treats it as payment pending', async () => {
+    mockRequest.mockReset().mockRejectedValue({ code: 'DOCUMENT_SCAN_REJECTED' });
+    await expect(uploadDeliveryProof({ ...input(), previous: { proofId, uploaded: true } }))
+      .rejects.toThrow('Retake it');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+});

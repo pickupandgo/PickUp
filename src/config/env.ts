@@ -48,6 +48,7 @@ const PAYMENTS_API_BASE_URL = parsePaymentsBaseUrl(readOptional(Config.PAYMENTS_
 const IS_MOCK_MODE = !EXTERNAL_API_BASE_URL;
 
 export interface AppEnvironment {
+  readonly QR_COLLECTION_ENABLED?: boolean;
   readonly ENABLE_TEST_CANCELLATION?: boolean;
   /** Base URL for the REST API. Undefined when no backend is configured. */
   readonly API_BASE_URL: string | undefined;
@@ -63,6 +64,7 @@ export interface AppEnvironment {
 }
 
 export const env: AppEnvironment = {
+  QR_COLLECTION_ENABLED: Config.QR_COLLECTION_ENABLED !== 'false',
   ENABLE_TEST_CANCELLATION: Config.ENABLE_TEST_CANCELLATION === 'true',
   API_BASE_URL: EXTERNAL_API_BASE_URL,
   WS_ENDPOINT: EXTERNAL_WS_ENDPOINT,
