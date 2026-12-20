@@ -118,9 +118,10 @@ it('clears visible chat and prevents sends immediately when the trip completes',
   await act(async()=>{renderer=TestRenderer.create(<BookingContext.Provider value={state('IN_TRANSIT')}><ActiveTripChatScreen /></BookingContext.Provider>);});
   expect(renderer.root.findByType(TextInput).props.editable).toBe(true);
   await act(async()=>renderer.update(<BookingContext.Provider value={state('COMPLETED')}><ActiveTripChatScreen /></BookingContext.Provider>));
-  expect(renderer.root.findByType(TextInput).props.editable).toBe(false);
+  expect(renderer.root.findAllByType(TextInput)).toHaveLength(0);
   const visible=renderer.root.findAllByType(Text).map(node=>node.props.children).flat(Infinity).join(' ');
   expect(visible).not.toContain('Hello'); expect(visible).toContain('Chat is closed');
+  expect(visible).not.toMatch(/Live Trip in Progress|No messages yet|Send a message/);
   expect(await getCachedCustomerChat(booking)).toEqual([]);
  } finally {if(renderer) act(()=>renderer.unmount());}
 });
@@ -153,7 +154,7 @@ it('closes a chat opened with old route props when the live trip completes', asy
  expect(view.root.findByType(TextInput).props.editable).toBe(true);
  mockPolledTrip={...trip,status:'COMPLETED'};
  await act(async()=>view.update(render()));
- expect(view.root.findByType(TextInput).props.editable).toBe(false);
+ expect(view.root.findAllByType(TextInput)).toHaveLength(0);
  expect(view.root.findAllByType(Text).map((node:any)=>node.props.children).flat().join(' ')).toContain('Chat is closed');
  act(()=>view.unmount());
 });

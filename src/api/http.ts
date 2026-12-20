@@ -1,4 +1,5 @@
 import { withDeadline } from './deadline';
+import { SERVER_STARTING_MESSAGE, waitForEngine } from './serviceReadiness';
 import { env, assertApiConfig } from '../config/env';
 import { getAuth } from '@react-native-firebase/auth';
 /** Milliseconds before a request is aborted. */
@@ -343,6 +344,16 @@ export const request = async <T>(
   options: RequestOptions = {},
 ): Promise<T> => {
   const ownerUid = getAuth().currentUser?.uid;
+  if (ownerUid && (options.method ?? 'GET') === 'GET' && /^\/(trips|rides)\//.test(path)) {
+    const ready = await waitForEngine(options.signal);
+    if (options.signal?.aborted) throw new ApiError('network', 'Request cancelled');
+    if (getAuth().currentUser?.uid !== ownerUid) {
+      throw new ApiError('session_changed', 'Your account changed. Please try again.');
+    }
+    if (!ready) {
+      throw new ApiError('http', SERVER_STARTING_MESSAGE, 503, { message: SERVER_STARTING_MESSAGE });
+    }
+  }
   return withDeadline(
     options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     options.signal,

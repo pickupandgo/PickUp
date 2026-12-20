@@ -2,6 +2,7 @@ import { withDeadline } from './deadline';
 import { getAuth } from '@react-native-firebase/auth';
 import { env, hasPaymentsConfig } from '../config/env';
 import { ApiError } from './http';
+import { SERVER_STARTING_MESSAGE, waitForBackend } from './serviceReadiness';
 import type {
   CustomerAccount,
   CustomerBooking,
@@ -186,6 +187,9 @@ export const paymentsRequest = async <T>(
   options: PaymentsRequestOptions = {},
 ): Promise<T> => {
   const ownerUid = getAuth().currentUser?.uid;
+  if (ownerUid && (options.method ?? 'GET') === 'GET' && path.startsWith('/v1/bookings/')) {
+    await awaitBackend(ownerUid, options.signal);
+  }
   return withDeadline(
     options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     options.signal,
@@ -200,6 +204,17 @@ export const paymentsRequest = async <T>(
   );
 };
 
+async function awaitBackend(ownerUid: string, signal?: AbortSignal): Promise<void> {
+  const ready = await waitForBackend(signal);
+  if (signal?.aborted) throw new ApiError('network', 'Request cancelled');
+  if (getAuth().currentUser?.uid !== ownerUid) {
+    throw new ApiError('session_changed', 'Your account changed. Please try again.');
+  }
+  if (!ready) {
+    throw new ApiError('http', SERVER_STARTING_MESSAGE, 503, { message: SERVER_STARTING_MESSAGE });
+  }
+}
+
 // ─── Account ──────────────────────────────────────────────────────────────────
 
 /** Only account reads and idempotent registration tolerate one transient retry.
@@ -212,6 +227,7 @@ const accountRequest = async (
 ): Promise<CustomerAccount> => {
   assertPaymentsConfig();
   const identity = getAuth().currentUser?.uid;
+  if (identity) await awaitBackend(identity, signal);
   for (let retry = 0; ; retry++) {
     if (signal?.aborted || getAuth().currentUser?.uid !== identity) {
       throw new ApiError('network', 'Account request cancelled');

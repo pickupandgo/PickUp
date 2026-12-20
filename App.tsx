@@ -15,6 +15,7 @@ import { SessionProvider, useSession } from './src/state/SessionContext';
 import { colors, spacing, typography, borderRadius } from './src/theme';
 import ErrorBoundary from './src/components/common/ErrorBoundary';
 import BrandedSplash from './src/components/splash/BrandedSplash';
+import { useServiceReadiness } from './src/api/serviceReadiness';
 
 import ActiveTripChatScreen from './src/screens/support/ActiveTripChatScreen';
 import HelpScreen from './src/screens/support/HelpScreen';
@@ -308,6 +309,7 @@ function RootNavigator({ splashComplete, onSplashComplete }: { splashComplete: b
 }
 
 export default function App() {
+  useServiceReadiness();
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent={true} />

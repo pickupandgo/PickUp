@@ -1,6 +1,7 @@
 import { createNavigationContainerRef } from "@react-navigation/native";
 import type { RemoteMessage } from "@react-native-firebase/messaging";
 import { ownsPush, pushSessionReady } from "./pushRegistration";
+import { paymentsRequest } from "../api/payments";
 type Routes = {
   ActiveTripStack: { screen: string; params: { bookingId: string } };
   BookingStack: { screen: string; params: { paymentBookingId: string } };
@@ -39,6 +40,14 @@ export const flushPendingPush = async () => {
     if (message.messageId) {
       seen.add(message.messageId);
       if (seen.size > 100) seen.delete(seen.values().next().value!);
+    }
+    const notificationId = message.data?.notificationId;
+    if (typeof notificationId === "string" &&
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(notificationId)) {
+      // Only acknowledge an owned tap. An unavailable inbox must not block chat.
+      void paymentsRequest(`/v1/notifications/inbox/${notificationId}/read`, {
+        method: "POST", body: {}, timeoutMs: 5000,
+      }).catch(() => {});
     }
     const id = message.data?.bookingId;
     if (

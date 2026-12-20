@@ -88,16 +88,13 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
 
   const vehicleInfo =
     route?.params?.vehicleType ||
-    assignedDriver?.vehicleType ||
-    (trip as any)?.vehicleType ||
-    ride?.vehicleType ||
-    draft?.vehicleType ||
-    'Not available';
+    trip?.vehicleType ||
+    (conversationId && ride?.paymentBookingId === conversationId ? ride?.vehicleType : undefined);
 
   const driverRating =
-    (assignedDriver as any)?.rating != null
+    (assignedDriver as any)?.rating != null && Number.isFinite(Number((assignedDriver as any).rating))
       ? Number((assignedDriver as any).rating).toFixed(1)
-      : 'Not available';
+      : null;
 
   const tripBannerText =
     trip?.status === 'DRIVER_ARRIVED'
@@ -116,7 +113,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
   }, []);
 
   useEffect(() => {
-    if (!conversationId || !appActive || !focused) return;
+    if (!conversationId || !appActive || !focused || chatClosed) return;
     const controller = new AbortController();
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -136,7 +133,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
     };
     void load();
     return () => { disposed = true; controller.abort(); if (timer) clearTimeout(timer); };
-  }, [conversationId, appActive, focused]);
+  }, [conversationId, appActive, focused, chatClosed]);
 
   const transmit = async (message: CustomerChatMessage) => {
     if (!conversationId || !appActive || !focused || chatClosed || !confirmedActive || !message.clientMessageId) return;
@@ -183,10 +180,12 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
               {driverName}
             </Text>
             <View style={styles.driverSubInfo}>
-              <Text style={styles.driverSubText}>{vehicleInfo}</Text>
-              <View style={styles.dotSeparator} />
-              <Feather name="star" size={12} color="#EAB308" />
-              <Text style={styles.driverSubText}>{driverRating}</Text>
+              <Text style={styles.driverSubText}>{vehicleInfo?.replace(/_/g, ' ') || 'Trip chat'}</Text>
+              {driverRating && <>
+                <View style={styles.dotSeparator} />
+                <Feather name="star" size={12} color="#EAB308" />
+                <Text style={styles.driverSubText}>{driverRating}</Text>
+              </>}
             </View>
           </View>
 
@@ -205,12 +204,12 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
 
         {/* Trip Context Banner */}
         <View style={styles.tripBanner}>
-          <Image
+          {vehicleInfo && <Image
             source={getVehicleImage(vehicleInfo)}
             style={{ width: 20, height: 20, marginRight: 8 }}
             resizeMode="contain"
-          />
-          <Text style={styles.tripBannerText}>{tripBannerText}</Text>
+          />}
+          <Text style={styles.tripBannerText}>{chatClosed ? 'Chat closed' : confirmedActive ? tripBannerText : 'Trip chat'}</Text>
         </View>
       </View>
 
@@ -218,7 +217,13 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
         style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Chat Canvas */}
+        {chatClosed ? (
+          <View style={styles.emptyContainer}>
+            <Feather name="lock" size={24} color={colors.onSurfaceVariant} />
+            <Text style={styles.emptyTitle}>Chat is closed</Text>
+            <Text style={styles.emptySubtitle}>Messages are only available during an assigned trip.</Text>
+          </View>
+        ) : <>
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.chatCanvas}
@@ -367,6 +372,7 @@ const ConversationChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?
             />
           </Pressable>
         </View>
+        </>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -612,7 +618,10 @@ const styles = StyleSheet.create({
 
 const ActiveTripChatScreen: React.FC<ActiveTripChatScreenProps & { navigation?: any; route?: any }> = props => {
   const context = useBooking();
-  const selected = useSelectedTrip(props.route?.params, context.trip);
+  const reference = props.route?.params?.paymentBookingId ?? props.route?.params?.bookingId;
+  const requested = useSelectedTrip(props.route?.params, context.trip);
+  const selected = requested ?? (reference && !props.route?.params?.tripId && !props.route?.params?.trip &&
+    context.trip?.paymentBookingId === reference ? context.trip : undefined);
   const current = context.trip?.id === selected?.id ? context.trip : context.completedBooking?.trip.id === selected?.id ? context.completedBooking?.trip : selected;
   const [focused, setFocused] = useState(false);
   useFocusEffect(useCallback(() => { setFocused(true); return () => setFocused(false); }, []));
