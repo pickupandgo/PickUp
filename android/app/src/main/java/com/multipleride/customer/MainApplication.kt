@@ -7,12 +7,11 @@ import android.os.Build
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
+import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
-import com.facebook.soloader.SoLoader
 
 class MainApplication : Application(), ReactApplication {
 
@@ -43,9 +42,6 @@ class MainApplication : Application(), ReactApplication {
         NotificationChannel("chat_messages", "Chat messages", NotificationManager.IMPORTANCE_DEFAULT)
       ))
     }
-    SoLoader.init(this, com.facebook.react.soloader.OpenSourceMergedSoMapping)
-    if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
-      load()
-    }
+    loadReactNative(this)
   }
 }

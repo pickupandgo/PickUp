@@ -1,0 +1,55 @@
+name: Customer validation - No Deployment
+on:
+  push:
+    branches: [codex/aws-customer-source-review-20261217, customer-android-main]
+  pull_request:
+    branches: [customer-android-main]
+permissions:
+  contents: read
+concurrency:
+  group: customer-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validation:
+    name: Customer source validation
+    if: github.repository == 'pickupandgo/PickUp' && ((github.event_name == 'push' && (github.ref == 'refs/heads/customer-android-main' || github.ref == 'refs/heads/codex/aws-customer-source-review-20261217')) || (github.event_name == 'pull_request' && github.base_ref == 'customer-android-main' && github.head_ref == 'codex/aws-customer-source-review-20261217' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      CI_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.SOURCE_COMMIT }}
+      - name: Verify exact source and scan introduced commits
+        run: bash ops/ci/scan-secrets.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+          package-manager-cache: false
+      - name: Install locked test dependencies
+        id: dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck actual application source
+        run: npm run typecheck
+      - name: Run existing focused regressions
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npx --no-install jest --runInBand --ci __tests__/assignedDriverLocation.test.tsx __tests__/assignedTripDetails.test.tsx
+      - name: Record tested source identity
+        if: always()
+        run: |
+          mkdir -p ci-evidence
+          printf '%s\n' "$SOURCE_COMMIT" > ci-evidence/tested-source-commit.txt
+          git rev-parse HEAD > ci-evidence/checkout-commit.txt
+          git rev-parse HEAD^{tree} > ci-evidence/source-tree.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: customer-validation-${{ github.run_id }}
+          path: ci-evidence/
+          retention-days: 7

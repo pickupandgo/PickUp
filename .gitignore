@@ -67,3 +67,13 @@ update*.js
 /android/replay_pid*.log
 /android/app/src/main/res/drawable*/assets_*
 /android/app/src/main/res/drawable*/src_assets_*
+
+# Private AWS build inputs and generated release artifacts
+.env.*
+!.env.example
+!.env.aws-https.example
+__pycache__/
+*.pyc
+
+/artifacts/
+/android/app/google-services.json
