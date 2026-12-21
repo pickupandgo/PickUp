@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+import { OnboardingRequestError } from '../src/services/onboarding/DriverOnboardingService';
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { RootNavigator } from '../src/navigation/RootNavigator';
@@ -60,4 +62,22 @@ test('unapproved accounts retain existing onboarding gate', async () => {
   mockBootstrap.mockResolvedValue({ driverId: 'driver', approvalStatus: 'PENDING' });
   mockOnboarding.mockResolvedValue({ driverId: 'driver', approvalStatus: 'PENDING', eligible: false });
   await mount(); await authenticate(); expect(routes()).toEqual([]);
+});
+
+test('resume removes Partner routes when access is revoked but not on a timeout', async () => {
+  const events = jest.spyOn(AppState, 'addEventListener');
+  try {
+    await mount();
+    await authenticate();
+    const active = events.mock.calls.filter(([event]) => event === 'change').pop()![1];
+    mockOnboarding.mockRejectedValueOnce(new Error('timeout'));
+    await act(async () => { active('active'); });
+    expect(routes()).toEqual(partnerRoutes);
+    mockOnboarding.mockRejectedValueOnce(new OnboardingRequestError('Forbidden', 403));
+    await act(async () => { active('active'); });
+    expect(routes()).not.toContain('Main');
+    expect(mockUser?.uid).toBe('partner');
+  } finally {
+    events.mockRestore();
+  }
 });

@@ -57,6 +57,16 @@ export function SupportContactPanel({ showAccountDeletion = false }: { showAccou
       {showAccountDeletion && (
         <AccountGroup>
           <AccountMenuRow
+            title="Privacy policy"
+            subtitle="How we use and retain your data"
+            icon="policy"
+            onPress={() => {
+              openApprovedLink(legalLinks.privacy).catch(error =>
+                Alert.alert('Could not open privacy policy', error.message),
+              );
+            }}
+          />
+          <AccountMenuRow
             title="Delete account"
             subtitle="Request deletion of your Partner account and data"
             icon="delete_outline"

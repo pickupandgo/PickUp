@@ -43,7 +43,7 @@ export class PartnerProfileService {
     if (!user || user.uid !== uid) throw new ProfileRequestError('Please sign in again to view your profile.', 401);
     return user;
   }
-  private async request(uid: string, path: string, method: 'GET' | 'PATCH' = 'GET', body?: object): Promise<unknown> {
+  private async request(uid: string, path: string, method: 'GET' | 'PATCH' | 'POST' = 'GET', body?: object): Promise<unknown> {
     const user = this.session(uid);
     const base = this.deps.baseUrl();
     if (!base) throw new Error('Profile service is unavailable. Please try again later.');
@@ -84,6 +84,20 @@ export class PartnerProfileService {
     }
     throw new ProfileRequestError('Please sign in again to view your profile.', 401);
   }
+  async deletion(uid: string, action: 'status' | 'submit') {
+    const path = '/v1/drivers/me/deletion';
+    const result = object(action === 'submit'
+      ? await this.request(uid, path, 'POST', { confirmed: true })
+      : await this.request(uid, path));
+    if (result.request === null && action === 'status') return null;
+    const { state, reference } = object(result.request);
+    if (
+      (state !== 'REQUESTED' && state !== 'PROCESSING' && state !== 'COMPLETED') ||
+      typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,99}$/.test(reference)
+    ) throw new Error('Could not confirm deletion status.');
+    return { state, reference };
+  }
+
   async load(uid: string): Promise<PartnerProfile> {
     const [summary, account] = await Promise.all([
       this.request(uid, '/v1/drivers/me/onboarding'), this.request(uid, '/v1/drivers/me'),

@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import {
   SettingsPage,
   SettingsSection,
@@ -51,7 +51,7 @@ export function HelpSupportScreen({
               compact
               last
               label="Delete account"
-              subtitle="Request deletion by email"
+              subtitle="Request Partner deletion or check status"
               iconName="delete_outline"
               onPress={showDriverAccountDeletionRequest}
             />

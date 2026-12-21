@@ -13,7 +13,7 @@ export function approvedHttpsUrl(value?: string): string | null {
 }
 export const legalLinks = {
   // Approved by the product owner in the implementation request, 2 November 2026.
-  privacy: approvedHttpsUrl(Config.PRIVACY_POLICY_URL ?? 'https://www.multipleride.com/privacy'),
+  privacy: approvedHttpsUrl(Config.PRIVACY_POLICY_URL) ?? 'https://www.multipleride.com/privacy',
   terms: approvedHttpsUrl(Config.TERMS_OF_SERVICE_URL?.trim() || 'https://www.multipleride.com/terms'),
   support: approvedHttpsUrl(Config.PARTNER_SUPPORT_URL),
 };

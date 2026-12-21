@@ -184,3 +184,13 @@ test('legacy service calls fail explicitly instead of granting demo plans or pos
     service.purchase('fake-plan', 'fake-method'),
   ).rejects.toMatchObject({ code: 'SUBSCRIPTIONS_UNAVAILABLE' });
 });
+
+test('restricted Partner help exposes privacy without sending a request', async () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const view = await mount(<SupportContactPanel showAccountDeletion />);
+  expect(text(view)).toContain('Delete account');
+  await act(async () => view.root.findAll(node =>
+    node.props.accessibilityLabel === 'Privacy policy')[0].props.onPress());
+  expect(open).toHaveBeenCalledWith('https://www.multipleride.com/privacy');
+  await act(async () => view.unmount());
+});

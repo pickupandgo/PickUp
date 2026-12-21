@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AppState } from 'react-native';
 import { getAuth } from '@react-native-firebase/auth';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -46,6 +47,13 @@ type AccountIssue = {
 function describeAccountIssue(error: unknown): AccountIssue {
   const status = error instanceof ApiError ? error.statusCode
     : error instanceof OnboardingRequestError ? error.status : undefined;
+  if (status === 403) {
+    return {
+      title: 'Partner access unavailable',
+      message: 'This sign-in cannot access the Partner account. For deletion status, open Help & account options and select Delete account, then Review request. Your Customer account is unaffected.',
+      retryLabel: 'Check access',
+    };
+  }
   if (status === 401) {
     return {
       title: 'Sign in again',
@@ -142,7 +150,24 @@ export const RootNavigator: React.FC<{
     const request = generation.current;
     const uid = getAuth().currentUser?.uid;
     const seq=++refreshSequence.current;
-    const state = await AuthService.getInstance().getOnboarding();
+    let state: DriverOnboardingSummary;
+    try {
+      state = await AuthService.getInstance().getOnboarding();
+    } catch (error) {
+      // An explicit role denial must also remove previously mounted Partner data.
+      if (error instanceof OnboardingRequestError && error.status === 403 &&
+          mounted.current && request === generation.current &&
+          uid && uid === getAuth().currentUser?.uid && seq === refreshSequence.current) {
+        invalidateSession();
+        setIsAuthenticated(false);
+        setOnboarding(null);
+        setAccount(null);
+        setApprovalNotice(null);
+        setBootstrapError(describeAccountIssue(error));
+        return;
+      }
+      throw error;
+    }
     if(seq!==refreshSequence.current)return;
     if (
       !mounted.current ||
@@ -160,7 +185,18 @@ export const RootNavigator: React.FC<{
     setAccount(current =>
       current ? { ...current, approvalStatus: state.approvalStatus } : current,
     );
-  }, [account?.driverId,onboarding?.eligible]);
+  }, [account?.driverId, onboarding?.eligible, invalidateSession]);
+
+  useEffect(() => {
+    // The KYC flow already refreshes on resume. Check the approved stack too.
+    if (!isAuthenticated || !onboarding?.eligible || approvalNotice) return;
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshOnboarding().catch(() => {
+        // A transient network failure does not revoke access.
+      });
+    });
+    return () => sub.remove();
+  }, [isAuthenticated, onboarding?.eligible, approvalNotice, refreshOnboarding]);
 
   useEffect(() => {
     const authGeneration = generation;

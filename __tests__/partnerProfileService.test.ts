@@ -81,3 +81,35 @@ test('inconsistent account IDs and malformed save acknowledgements are rejected'
   network.mockResolvedValue(response({ id: 'other-driver', profileName: 'Other name' }));
   await expect(service.saveName('firebase-partner', account.driverId, 'Saved name')).rejects.toThrow('could not be verified');
 });
+
+test('Partner deletion is scoped to the current login and only posts explicit confirmation', async () => {
+  const receipt = { reference: 'APP-local', state: 'REQUESTED' };
+  network.mockResolvedValueOnce(response({ request: null }))
+    .mockResolvedValueOnce(response({ request: receipt }));
+  expect(await service.deletion(uid!, 'status')).toBeNull();
+  expect(await service.deletion(uid!, 'submit')).toEqual(receipt);
+  expect(network).toHaveBeenNthCalledWith(1, 'https://backend.example.test/v1/drivers/me/deletion',
+    expect.objectContaining({ method: 'GET', body: undefined }));
+  expect(network).toHaveBeenNthCalledWith(2, 'https://backend.example.test/v1/drivers/me/deletion',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ confirmed: true }) }));
+  uid = 'changed-login';
+  await expect(service.deletion('firebase-partner', 'submit')).rejects.toThrow();
+  expect(network).toHaveBeenCalledTimes(2);
+});
+
+test.each([null, { state: 'UNKNOWN', reference: 'APP-local' }, { state: 'REQUESTED' }])(
+  'a missing or malformed receipt never means success (%j)', async receipt => {
+    network.mockResolvedValueOnce(response({ request: receipt }));
+    await expect(service.deletion(uid!, 'submit')).rejects.toThrow();
+    expect(network).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('a timed out deletion is not replayed and a later check can read its outcome', async () => {
+  network.mockRejectedValueOnce(new Error('timeout'));
+  await expect(service.deletion(uid!, 'submit')).rejects.toThrow('timeout');
+  expect(network).toHaveBeenCalledTimes(1);
+  const receipt = { state: 'COMPLETED', reference: 'APP-local' };
+  network.mockResolvedValueOnce(response({ request: receipt }));
+  expect(await service.deletion(uid!, 'status')).toEqual(receipt);
+});
