@@ -13,9 +13,16 @@ export function useIncomingDriverDispatch({ enabled }: { readonly enabled: boole
       incomingOffers.expire();
       if (AppState.currentState === 'active') incomingOffers.refresh();
     };
-    tick();
-    const timer = setInterval(tick, 3000);
-    const foreground = AppState.addEventListener('change', next => { if (next === 'active') tick(); });
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = (state: string | null | undefined) => {
+      clearInterval(timer);
+      if (state === 'active') {
+        tick();
+        timer = setInterval(tick, 3000);
+      }
+    };
+    const foreground = AppState.addEventListener('change', sync);
+    sync(AppState.currentState);
     return () => {
       clearInterval(timer);
       foreground.remove();

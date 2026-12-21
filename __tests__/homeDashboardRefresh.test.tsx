@@ -1,3 +1,6 @@
+import { NetworkError } from '../src/services/api/ApiError';
+import { OnboardingRequestError } from '../src/services/onboarding/DriverOnboardingService';
+import { PaymentsApiError } from '../src/services/payments/paymentsErrors';
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { AppState } from 'react-native';
@@ -93,4 +96,44 @@ test('logout invalidates late financial responses', async () => {
   await act(async () => { mockUser = null; mockAuthListener(null); });
   await act(async () => { resolve({ balance: 999, currency: '₹', minimumBalance: null, isLowBalance: false }); });
   expect(state.wallet.data).toBeNull(); expect(state.wallet.error).toContain('sign in');
+});
+
+test('a partial network outage recovers without refetching the successful cards', async () => {
+  wallet.mockRejectedValueOnce(new Error('Network request failed'));
+  await mount();
+  expect(state.wallet.error).toBeTruthy();
+  await act(async () => { await jest.advanceTimersByTimeAsync(4000); });
+  expect(state.wallet.data?.balance).toBe(0);
+  expect(wallet).toHaveBeenCalledTimes(2);
+  await act(async () => { await jest.advanceTimersByTimeAsync(35000); });
+  expect(wallet).toHaveBeenCalledTimes(2);
+});
+
+test('background pauses midnight, recovery and trip reads until resume', async () => {
+  wallet.mockRejectedValueOnce(new Error('offline'));
+  await mount();
+  const listener = jest.mocked(AppState.addEventListener).mock.calls.filter(([key]) => key === 'change').slice(-1)[0][1];
+  await act(async () => { listener('background'); view.update(<Harness trip="completed" />); });
+  await act(async () => { await jest.advanceTimersByTimeAsync(7 * 3600000); });
+  expect(wallet).toHaveBeenCalledTimes(1);
+  await act(async () => { listener('active'); });
+  expect(wallet).toHaveBeenCalledTimes(2);
+  expect(state.wallet.data?.balance).toBe(0);
+});
+
+test('permanent access errors do not join the network retry loop', async () => {
+  wallet.mockRejectedValue(new PaymentsApiError('FORBIDDEN', 'denied', 403));
+  await mount();
+  await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
+  expect(wallet).toHaveBeenCalledTimes(1);
+});
+
+test('vehicle recovers from gateway and connection errors without resetting money cards', async () => {
+  const vehicle = jest.mocked(HomeDashboardService.prototype.getVehicles)
+    .mockRejectedValueOnce(new OnboardingRequestError('unavailable', 503))
+    .mockRejectedValueOnce(new NetworkError('Could not connect to the account service.'));
+  await mount();
+  await act(async () => { await jest.advanceTimersByTimeAsync(14000); });
+  expect(vehicle).toHaveBeenCalledTimes(3);
+  expect(wallet).toHaveBeenCalledTimes(1);
 });

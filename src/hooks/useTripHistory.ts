@@ -23,12 +23,19 @@ export function useTripHistory(tripId?: string) {
     });
   }, [store]);
   useFocusEffect(useCallback(() => {
-    focused.current = true; store.setSession(getAuth().currentUser?.uid ?? null); store.setActive(true);
-    store.refresh().catch(() => {});
-    const app = AppState.addEventListener('change', next => {
-      store.setActive(next === 'active');
-      if (next === 'active') store.refresh().catch(() => {});
-    });
+    store.setSession(getAuth().currentUser?.uid ?? null);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = (next: string | null | undefined) => {
+      clearInterval(timer);
+      focused.current = next === 'active';
+      store.setActive(focused.current);
+      if (!focused.current) return;
+      const refresh = () => { void store.refresh().catch(() => {}); };
+      refresh();
+      timer = setInterval(refresh, 30_000);
+    };
+    const app = AppState.addEventListener('change', sync);
+    sync(AppState.currentState ?? 'active');
     const invalidate = tripHistoryEvents.subscribe(() => store.invalidate());
     let previousTrip = '';
     let observedInitialTrip = false;
@@ -38,9 +45,6 @@ export function useTripHistory(tripId?: string) {
       previousTrip = key;
       observedInitialTrip = true;
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') store.refresh().catch(() => {});
-    }, 30_000);
     return () => { focused.current = false; store.setActive(false); app.remove(); invalidate(); trip(); clearInterval(timer); };
   }, [store]));
   // Never render a previous user's records while Firebase's observer callback is pending.
