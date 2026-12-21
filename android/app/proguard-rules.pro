@@ -1,28 +1,14 @@
-# Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /usr/local/Cellar/android-sdk/24.3.3/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# react-native-config reads these fields by name at runtime.
+-keep class com.multipleride.driver.BuildConfig { public static <fields>; }
 
-# Add any project specific keep options here:
-
-# Firebase Authentication
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.auth.api.** { *; }
--keep class com.google.android.gms.tasks.** { *; }
-
-# React Native Firebase
--keep class io.invertase.firebase.** { *; }
--dontwarn io.invertase.firebase.**
-
-# Razorpay Checkout (rules from Razorpay's React Native integration docs)
+# Firebase, Play services and React Native provide their own consumer rules.
+# Checkout uses reflection and payment callbacks from the host app.
 -keepattributes *Annotation*
--dontwarn com.razorpay.**
--keep class com.razorpay.** {*;}
--optimizations !method/inlining/
+-keep class com.razorpay.** { *; }
 -keepclasseswithmembers class * {
-  public void onPayment*(...);
+    public void onPayment*(...);
 }
+
+# RNScreensFragmentFactory checks the package prefix before restoring saved state.
+# Renaming these classes makes Android instantiate an invalid saved screen.
+-keepnames class com.swmansion.rnscreens.** extends androidx.fragment.app.Fragment
