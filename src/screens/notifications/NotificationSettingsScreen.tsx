@@ -38,7 +38,10 @@ export function NotificationSettingsScreen({
         PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
       )
         .then(value => {
-          if (mounted.current && revision === request) setAllowed(value);
+          if (mounted.current && revision === request) {
+            setAllowed(value);
+            if (value) setMessage(null);
+          }
         })
         .catch(() => {
           if (mounted.current && revision === request) setAllowed(null);

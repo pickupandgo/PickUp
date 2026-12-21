@@ -12,6 +12,7 @@ export interface TrackingDependencies {
   apply(trip: ActiveTrip | null): void;
   identity?(): string | null;
   subscribe(listener: (trip: ActiveTrip | null) => void): () => void;
+  hasPreciseLocation?(): Promise<boolean>;
   loadOnline?(): Promise<boolean>;
   saveOnline?(online: boolean): Promise<void>;
   readAvailability?(uid: string): Promise<boolean>;
@@ -77,6 +78,7 @@ export class TrackingService {
         subscribe: listener => controller.subscribe(listener),
         readAvailability: readDriverAvailability,
         loadOnline: TrackingAdapter.loadOnline,
+        hasPreciseLocation: TrackingAdapter.hasPreciseLocation,
         saveOnline: TrackingAdapter.saveOnline,
         availability: async online => {
           const uid = getCurrentDriverId();
@@ -297,6 +299,23 @@ export class TrackingService {
       const enabled = this.session && ((this.online && !this.offlinePending) || tripId !== null);
       const key = `${enabled}:${tripId ?? ''}`;
       if (key === this.applied && (!recoverNative || !enabled)) return;
+      // Android can restart the process with Online persisted but precise access revoked.
+      // Stop GPS and suppress new offers before reconciling idle availability in recover().
+      if (enabled && this.deps.hasPreciseLocation && !await this.deps.hasPreciseLocation()) {
+        if (!this.owns(generation) || tripId !== this.tripId) return;
+        if (this.online && !tripId) {
+          this.offlinePending = true;
+          this.uncertain = true;
+          this.publishOnline();
+        }
+        await this.deps.configure(false, null);
+        this.applied = 'false:';
+        if (this.writes && this.online && !tripId) {
+          throw new Error('Precise location permission is required to go online.');
+        }
+        return;
+      }
+      if (generation !== this.generation || tripId !== this.tripId) return;
       await this.deps.configure(enabled, tripId);
       this.applied = key;
     });

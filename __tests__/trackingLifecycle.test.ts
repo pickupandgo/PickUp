@@ -253,3 +253,36 @@ it('continues tracking an active trip while Offline is pending', async () => {
   expect(configure).toHaveBeenLastCalledWith(false, null);
   await service.stopSession();
 });
+
+it('reconciles a restored online preference to Offline when precise access was revoked', async () => {
+  const configure = jest.fn(async (_on: boolean, _id: string | null) => {});
+  const availability = jest.fn(async (_on: boolean) => {});
+  const service = new TrackingService({ configure, availability, hasPreciseLocation: async () => false,
+    loadOnline: async () => true, recover: async () => null, apply: () => {}, subscribe: () => () => {} });
+  service.startSession();
+  await service.recover();
+  await service.recover();
+  expect(availability.mock.calls).toEqual([[false]]);
+  expect(configure).not.toHaveBeenCalledWith(true, null);
+  expect(service.getOnline()).toBe(false);
+  expect(service.getOfflinePending()).toBe(false);
+  await service.stopSession();
+});
+
+it('pauses GPS without cancelling a trip, then restarts tracking after regrant', async () => {
+  let allowed = false;
+  let notify!: (value: ActiveTrip | null) => void;
+  const availability = jest.fn(async (_on: boolean) => {});
+  const configure = jest.fn(async (_on: boolean, _id: string | null) => {});
+  const service = new TrackingService({ configure, availability, hasPreciseLocation: async () => allowed,
+    loadOnline: async () => true, recover: async () => trip(), apply: value => notify(value),
+    subscribe: listener => { notify = listener; return () => {}; } });
+  service.startSession();
+  await service.recover();
+  expect(configure).toHaveBeenLastCalledWith(false, null);
+  allowed = true;
+  await service.recover();
+  expect(configure).toHaveBeenLastCalledWith(true, 'trip-a');
+  expect(availability).not.toHaveBeenCalled();
+  await service.stopSession();
+});

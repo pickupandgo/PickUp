@@ -25,7 +25,9 @@ export function FloatingWindowScreen({
   const refresh = useCallback(async () => {
     if (!available) return;
     try {
-      setState(await floatingPanel.status());
+      const current = await floatingPanel.status();
+      if (!current.permission && current.enabled) await floatingPanel.enable(false);
+      setState({ ...current, enabled: current.enabled && current.permission });
       setError(null);
     } catch {
       setError('Could not read floating window settings.');
@@ -43,7 +45,7 @@ export function FloatingWindowScreen({
   const requestPermission = () =>
     Alert.alert(
       'Floating window permission',
-      'Allow MultipleRide Partner to display the trip panel over other apps while you are online.',
+      'Allow MultipleRide Partner to display the trip panel over other apps while you are online. After granting access, turn on the switch here.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -61,12 +63,15 @@ export function FloatingWindowScreen({
 
   const change = async (enabled: boolean) => {
     if (busy || !state) return;
+    if (enabled && !state.permission) {
+      requestPermission();
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
       await floatingPanel.enable(enabled);
       await refresh();
-      if (enabled && !state.permission) requestPermission();
     } catch {
       setError('Could not update the floating window.');
     } finally {

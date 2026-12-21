@@ -25,6 +25,11 @@ const permissions = [
     text: 'Used to capture verification documents and delivery photos.',
   },
   {
+    title: 'Floating window (optional)',
+    icon: 'picture_in_picture_alt',
+    text: 'Show the trip panel over other apps while online. Manage this separately in Settings → Floating window.',
+  },
+  {
     title: 'Notifications',
     icon: 'notifications_none',
     text: 'Used for trip requests, trip updates and account alerts.',

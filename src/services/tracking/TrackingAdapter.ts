@@ -4,6 +4,8 @@ import { NativeLocationModule } from '../../location/NativeLocationModule';
 
 /** Android owns GPS and authenticated HTTP even when JavaScript is suspended. */
 export class TrackingAdapter {
+  static hasPreciseLocation = async () =>
+    Platform.OS !== 'android' || (await LocationService.getPermissionStatus()) === 'granted';
   static loadOnline = () => NativeLocationModule.getOnlinePreference();
   static saveOnline = async (online: boolean) => { await NativeLocationModule.setOnlinePreference(online); };
   static async configure(enabled: boolean, tripId: string | null): Promise<void> {

@@ -5,6 +5,7 @@ import { colors, typography, spacing } from '../../theme';
 import { EarningsCard } from '../../components/molecules/EarningsCard';
 import { WalletCard } from '../../components/molecules/WalletCard';
 import Icon from '../../components/atoms/Icon';
+import { openDeviceSettings } from '../../services/supportContact';
 import { GoLiveSheet } from '../../components/organisms/GoLiveSheet';
 import { GoOfflineSheet } from '../../components/organisms/GoOfflineSheet';
 import { incomingOffers } from '../../services/trip/incomingOfferRuntime';
@@ -210,6 +211,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
   const [availabilityConfirmed, setAvailabilityConfirmed] = useState(true);
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [openLocationSettings, setOpenLocationSettings] = useState(false);
   const availabilityLock = useRef(false);
   const availabilityTarget = useRef(false);
   const mounted = useRef(true);
@@ -226,14 +228,16 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
     if (!uid) { setAvailabilityError('Please sign in again.'); return; }
     const current = () => mounted.current && getCurrentDriverId() === uid;
     availabilityLock.current = true; availabilityTarget.current = value;
-    setAvailabilityBusy(true); setAvailabilityError(null);
+    setAvailabilityBusy(true); setAvailabilityError(null); setOpenLocationSettings(false);
     let attemptedServer = false, acknowledged = false;
     try {
       if (value) {
         const permission = await requestPermission();
         if (!current()) return;
-        if (permission === 'permanently_denied')
-          throw new Error('Enable Precise location in Android Settings → Apps → Multiple Ride Partner → Permissions.');
+        if (permission === 'permanently_denied') {
+          setOpenLocationSettings(true);
+          throw new Error('Enable precise location in Permissions → Location.');
+        }
         if (permission !== 'granted')
           throw new Error('Precise location permission is required to go live.');
         if (!await LocationService.isProviderEnabled())
@@ -345,11 +349,15 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
 
           {availabilityError || dispatchError ? (
             <Pressable accessibilityRole="button" disabled={availabilityBusy} onPress={() => {
-              if (availabilityError) void updateAvailability(availabilityTarget.current);
+              if (openLocationSettings) {
+                setAvailabilityError(null);
+                setOpenLocationSettings(false);
+                void openDeviceSettings();
+              } else if (availabilityError) void updateAvailability(availabilityTarget.current);
               else resumeDispatch();
             }}>
               <Text style={{ ...typography.bodyMd, color: colors.error }} accessibilityRole="alert">
-                {availabilityError ?? dispatchError} Tap to retry.
+                {availabilityError ?? dispatchError} {openLocationSettings ? 'Open settings' : 'Tap to retry.'}
               </Text>
             </Pressable>
           ) : null}
