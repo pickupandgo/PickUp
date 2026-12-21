@@ -138,14 +138,18 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
   }, [navigation, trip, currentStop, isPickup]);
 
   const handleGrantPermission = useCallback(async () => {
-    await requestPermission();
     try {
+      if (permissionState === 'permanently_denied') {
+        await Linking.openSettings();
+        return;
+      }
+      if ((await requestPermission()) !== 'granted') return;
       await TrackingService.getInstance().recover();
       await getCurrentLocation();
     } catch {
       /* handled via state */
     }
-  }, [requestPermission, getCurrentLocation]);
+  }, [permissionState, requestPermission, getCurrentLocation]);
 
   const handleRetryNetwork = useCallback(() => {
     if (routeError?.code === 'GPS_UNAVAILABLE')
@@ -316,7 +320,9 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
               onPress={handleGrantPermission}
               accessibilityRole="button"
             >
-              <Text style={styles.modalBtnText}>GRANT PERMISSION</Text>
+              <Text style={styles.modalBtnText}>
+                {permissionState === 'permanently_denied' ? 'OPEN SETTINGS' : 'GRANT PERMISSION'}
+              </Text>
             </Pressable>
           </View>
         </View>

@@ -4,6 +4,7 @@ import {
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -347,8 +348,14 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
   const retryRoute = async () => {
     if (!freshFix || road.error?.code === 'GPS_UNAVAILABLE') {
       try {
-        if (location.permissionState !== 'granted')
-          await location.requestPermission();
+        if (location.permissionState === 'permanently_denied') {
+          await Linking.openSettings();
+          return;
+        }
+        if (
+          location.permissionState !== 'granted' &&
+          (await location.requestPermission()) !== 'granted'
+        ) return;
         await TrackingService.getInstance().recover();
         await location.getCurrentLocation();
       } catch {
@@ -384,9 +391,11 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
       onPress={retryRoute}
     >
       <Text style={styles.link}>
-        {location.permissionState !== 'granted'
-          ? 'Enable location'
-          : 'Retry route'}
+        {location.permissionState === 'permanently_denied'
+          ? 'Open settings'
+          : location.permissionState !== 'granted'
+            ? 'Enable location'
+            : 'Retry route'}
       </Text>
     </Pressable>
   );
@@ -601,7 +610,8 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
               <View style={styles.line}>
                 <View style={styles.fill}>
                   <Text style={styles.caption}>{routeStatus}</Text>
-                  {road.error ? routeRetry : null}
+                  {road.error || location.permissionState === 'denied' ||
+                  location.permissionState === 'permanently_denied' ? routeRetry : null}
                 </View>
                 <Pressable
                   style={({ pressed }) => [

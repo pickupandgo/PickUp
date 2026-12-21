@@ -19,6 +19,8 @@ const mockTrip = {
   currentStopIndex: 0,
 };
 const mockRetry = jest.fn();
+let mockPermission = 'granted';
+const mockRequest = jest.fn();
 jest.mock('../src/hooks/useActiveTrip', () => ({
   useLiveTrip: () => mockTrip,
 }));
@@ -44,8 +46,9 @@ jest.mock('../src/hooks/useTripRoute', () => ({
 }));
 jest.mock('../src/location', () => ({
   useDriverLocation: () => ({
-    currentLocation: { latitude: 26.2, longitude: 73.02, bearing: 30, accuracy: 10, timestamp: Date.now() },
-    permissionState: 'granted',
+    currentLocation: mockPermission !== 'granted' ? null : { latitude: 26.2, longitude: 73.02, bearing: 30, accuracy: 10, timestamp: Date.now() },
+    permissionState: mockPermission,
+    requestPermission: mockRequest,
     providerEnabled: true,
     error: null,
   }),
@@ -157,3 +160,29 @@ test('Navigate changes the same Active Trip map and Back exits navigation in pla
   await act(async () => view.unmount());
   link.mockRestore();
 });
+
+test.each([ActiveTripScreen, NavigationScreen])(
+  'blocked location during a trip offers Settings without retrying GPS',
+  async Screen => {
+    const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    mockRetry.mockClear();
+    mockPermission = 'permanently_denied';
+    try {
+      const { view } = await render(Screen);
+      const button = view.root.findAll(node =>
+        typeof node.props.onPress === 'function' &&
+        node.findAllByType(Text).some(child =>
+          String(child.props.children).toLowerCase() === 'open settings',
+        ),
+      )[0];
+      await act(async () => button.props.onPress());
+      expect(settings).toHaveBeenCalledTimes(1);
+      expect(mockRequest).not.toHaveBeenCalled();
+      expect(mockRetry).not.toHaveBeenCalled();
+      await act(async () => view.unmount());
+    } finally {
+      mockPermission = 'granted';
+      settings.mockRestore();
+    }
+  },
+);
