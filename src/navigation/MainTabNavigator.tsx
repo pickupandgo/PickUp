@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { noteTabPress } from '../hooks/useTabRefresh';
 import { TrackingService } from '../services/tracking/TrackingService';
 import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NotificationBanner } from '../components/notifications/NotificationRuntime';
 import Icon from '../components/atoms/Icon';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -77,7 +77,26 @@ const TabLabel = React.memo((props: TabVisual & { label: string }) => (
   </View>
 ));
 
+// Create one unfocused stack per quiet interval. Screen data remains focus-driven.
+// Stop warming as soon as the driver leaves Home or an offer needs attention.
+const warmOrder: (keyof MainTabParamList)[] = ['TripsTab', 'EarningsTab', 'WalletTab', 'AccountTab'];
+function useWarmTabs() {
+  const [count, setCount] = useState(0);
+  const stopped = React.useRef(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || stopped.current || count === warmOrder.length) return;
+    const timer = setTimeout(() => {
+      if (stopped.current || AppState.currentState !== 'active' ||
+          TripController.getInstance().getTrip() || incomingOffers.getSnapshot().offer) return;
+      setCount(count + 1);
+    }, count === 0 ? 1500 : 600);
+    return () => clearTimeout(timer);
+  }, [count]);
+  return { count, stopped };
+}
+
 export const MainTabNavigator: React.FC = () => {
+  const warm = useWarmTabs();
   const [offerHeight, setOfferHeight] = useState(0);
   useEffect(() => {
     const tracking = TrackingService.getInstance();
@@ -94,12 +113,15 @@ export const MainTabNavigator: React.FC = () => {
     <View style={styles.container}>
       <Tab.Navigator
         screenListeners={({ route, navigation }) => ({
+          blur: () => { warm.stopped.current = true; },
           tabPress: () => {
+            warm.stopped.current = true;
             if (!navigation.isFocused()) noteTabPress(route.name);
           },
         })}
         screenOptions={({ route }) => ({
           headerShown: false,
+          lazy: !warmOrder.slice(0, warm.count).includes(route.name),
           tabBarButton: Platform.OS === 'android' ? renderAndroidTab : undefined,
           tabBarIcon: ({ focused }) => <TabIcon name={route.name} focused={focused} />,
           tabBarLabel: ({ focused }) => (

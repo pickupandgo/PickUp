@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Animated, Keyboard, Platform, StyleSheet, type KeyboardEvent } from 'react-native';
+import { AppState, Animated, Keyboard, Platform, StyleSheet, type KeyboardEvent } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { BottomTabBar } from '@react-navigation/bottom-tabs';
 import { SafeAreaInsetsContext, SafeAreaFrameContext } from 'react-native-safe-area-context';
@@ -117,4 +117,29 @@ test('keyboard events hide the tab bar and restore it without treating IME heigh
   await act(() => { hide({} as KeyboardEvent); });
   expect(renderedBarStyle(24).height).toBe(80);
   expect(view.root.findByType(BottomTabBar).findAllByType(Animated.View).some(node => node.props.pointerEvents === 'auto')).toBe(true);
+});
+
+test('Android prepares one tab at a time without leaving Home and pauses when backgrounded', async () => {
+  const original = Platform.OS;
+  const previous = AppState.currentState;
+  jest.useFakeTimers();
+  try {
+    Platform.OS = 'android';
+    AppState.currentState = 'active';
+    await act(async () => { view = Renderer.create(tree(24)); });
+    const bar = () => view.root.findByType(BottomTabBar).props;
+    const lazy = (index: number) => bar().descriptors[bar().state.routes[index].key].options.lazy;
+    expect(lazy(1)).toBe(true);
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(lazy(1)).toBe(false);
+    expect(lazy(2)).toBe(true);
+    expect(bar().state.index).toBe(0);
+    AppState.currentState = 'background';
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(lazy(2)).toBe(true);
+  } finally {
+    AppState.currentState = previous;
+    Platform.OS = original;
+    jest.useRealTimers();
+  }
 });
