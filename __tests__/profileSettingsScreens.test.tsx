@@ -20,8 +20,8 @@ jest.mock('react-native', () => Object.defineProperties({}, { ...Object.getOwnPr
 jest.mock('../src/components/atoms/Icon', () => 'Icon');
 const mockLogout = jest.fn();
 jest.mock('../src/hooks/useAuth', () => ({ useAuth: () => ({ logout: mockLogout }) }));
-jest.mock('../src/i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'hi' }) }));
-const profile = { driverId: 'driver', name: 'Actual Partner', phone: '+919000000001', email: 'actual@example.test', address: 'Actual address', photoUrl: 'https://example.test/photo.png', approvalStatus: 'APPROVED' };
+jest.mock('../src/i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'en' }) }));
+const profile = { driverId: 'driver', name: 'Actual Partner', phone: '+919000000001', email: 'actual@example.test', address: 'Actual address', photoUrl: 'https://example.test/photo.png', approvalStatus: 'PENDING' };
 const mockState = { profile, loading: false, saving: false, error: null as string | null, refresh: jest.fn(), saveName: jest.fn(async (_name: string) => 'Updated Partner') };
 jest.mock('../src/hooks/usePartnerProfile', () => ({ usePartnerProfile: () => mockState }));
 let view: Renderer.ReactTestRenderer;
@@ -72,10 +72,13 @@ test('approved supplied Privacy Policy opens safely, with useful feedback if bro
   await press('View Privacy Policy'); expect(open).toHaveBeenCalledWith('https://www.multipleride.com/privacy');
   open.mockRejectedValue(new Error('No handler')); await press('View Privacy Policy'); expect(text()).toContain('Could not open this page');
 });
-test('missing Terms and privacy support have clear states', async () => {
+test('published Terms and privacy support have distinct actions', async () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(<LegalInformationScreen navigation={navigation as never} route={{ params: { document: 'terms' } } as never} />);
-  expect(text()).toContain('unavailable'); expect(view.root.findAllByType(SettingsRow)).toHaveLength(0);
+  expect(legalLinks.terms).toBe('https://www.multipleride.com/terms');
+  await press('View Terms of Service');
+  expect(open).toHaveBeenCalledWith(legalLinks.terms);
+  open.mockClear();
   await act(() => view.unmount()); await render(<HelpSupportScreen navigation={navigation as never} route={{ params: { topic: 'privacy' } } as never} />);
   expect(text()).toContain('Delete account');
   await press('Email privacy support'); expect(open.mock.calls[0][0]).toMatch(/^mailto:multipleride@gmail\.com\?/);
@@ -122,6 +125,16 @@ test('Data and Permissions opens actual app settings and handles missing setting
   await press(label); expect(open).toHaveBeenCalledTimes(1);
   open.mockRejectedValue(new Error('Unavailable')); await press(label); expect(text()).toContain('Could not open app settings');
 });
+test.each(['APPROVED', 'IN_REVIEW', 'VERIFIED'])('locked %s profiles route corrections to support', async status => {
+  Object.assign(mockState, { profile: { ...profile, ...(status === 'APPROVED' ? { approvalStatus: status } : { kycStatus: status }) } });
+  await render(<EditProfileScreen navigation={navigation as never} route={{} as never} />);
+  expect(view.root.findByType(TextInput).props.editable).toBe(false);
+  const button = view.root.findByType(PrimaryButton);
+  expect(button.props.label).toBe('Contact support');
+  await act(() => button.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('Support');
+  expect(mockState.saveName).not.toHaveBeenCalled();
+});
 test('editor loads actual values, preserves phone/identity fields, and saves only after confirmation', async () => {
   await render(<EditProfileScreen navigation={navigation as never} route={{} as never} />);
   expect(text()).toContain(profile.phone); expect(text()).toContain(profile.email); expect(text()).toContain(profile.address);
@@ -152,5 +165,5 @@ test('restricted partner cannot edit name and Back/Cancel preserve navigation', 
   mockState.profile = { ...profile, approvalStatus: 'SUSPENDED' };
   await render(<EditProfileScreen navigation={navigation as never} route={{} as never} />);
   expect(view.root.findByType(TextInput).props.editable).toBe(false); expect(text()).toContain('account is restricted');
-  await press('Cancel'); expect(navigation.goBack).toHaveBeenCalled();
+  await press('Back'); expect(navigation.goBack).toHaveBeenCalled();
 });

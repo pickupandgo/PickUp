@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getAuth } from '@react-native-firebase/auth';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import { AuthStack } from './stacks/AuthStack';
@@ -19,27 +18,84 @@ import { LegalInformationScreen } from '../screens/account/LegalInformationScree
 import { DataPermissionsScreen } from '../screens/account/DataPermissionsScreen';
 import { HelpSupportScreen } from '../screens/account/HelpSupportScreen';
 import { NotificationSettingsScreen } from '../screens/notifications/NotificationSettingsScreen';
-import { SupportContactPanel } from '../components/account/SupportContactPanel';
+import { DriverAccountStatus } from '../components/auth/DriverAccountStatus';
+import { ApiError, NetworkError } from '../services/api/ApiError';
+import { OnboardingRequestError } from '../services/onboarding/DriverOnboardingService';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+
+const progressCopy = {
+  session: { title: 'Preparing sign-in', message: 'Checking your secure session.' },
+  connecting: {
+    title: 'Connecting to server',
+    message: 'You’re signed in. The account service can take a moment to start after being idle.',
+  },
+  account: {
+    title: 'Checking your account',
+    message: 'Loading your Partner profile and approval status.',
+  },
+} as const;
+
+type AccountIssue = {
+  title: string;
+  message: string;
+  retryLabel?: string;
+  sessionExpired?: boolean;
+};
+
+function describeAccountIssue(error: unknown): AccountIssue {
+  const status = error instanceof ApiError ? error.statusCode
+    : error instanceof OnboardingRequestError ? error.status : undefined;
+  if (status === 401) {
+    return {
+      title: 'Sign in again',
+      message: 'Your sign-in session expired. Return to sign-in to continue.',
+      sessionExpired: true,
+    };
+  }
+  if (error instanceof NetworkError || (status !== undefined && status >= 500)) {
+    return {
+      title: 'Couldn’t reach the account service',
+      message: 'You’re still signed in. Check your internet connection and retry. The server may still be starting.',
+      retryLabel: 'Retry connection',
+    };
+  }
+  if (error instanceof ApiError && error.code === 'CONFIG_ERROR') {
+    return {
+      title: 'Account service unavailable',
+      message: error.message,
+    };
+  }
+  return {
+    title: 'We could not verify your account',
+    message: error instanceof Error && (status === 400 || status === 403 || status === 409)
+      ? error.message
+      : 'We couldn’t finish checking your Partner account. Try again or open Help for support.',
+    retryLabel: 'Try again',
+  };
+}
 
 export const RootNavigator: React.FC<{
   onReadyChange?: (ready: boolean) => void;
 }> = ({ onReadyChange }) => {
-  const [initializing, setInitializing] = useState(true);
+  const [step, setStep] = useState<keyof typeof progressCopy | null>('session');
+  const [sessionKnown, setSessionKnown] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const generation = useRef(0);
   const invalidateSession = useCallback(() => { ++generation.current; }, []);
   const mounted = useRef(false);
   const [account, setAccount] = useState<DriverAccount | null>(null);
+  const [approvalNotice,setApprovalNotice]=useState<string|null>(null);
+  const refreshSequence=useRef(0);
   const [onboarding, setOnboarding] = useState<DriverOnboardingSummary | null>(
     null,
   );
-  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<AccountIssue | null>(null);
 
   useEffect(() => {
-    onReadyChange?.(!initializing);
-  }, [initializing, onReadyChange]);
+    // Once Firebase identifies the session, the account screen can explain any remaining wait.
+    onReadyChange?.(sessionKnown);
+  }, [sessionKnown, onReadyChange]);
 
   const bootstrap = useCallback(async () => {
     if (!mounted.current) return;
@@ -51,20 +107,24 @@ export const RootNavigator: React.FC<{
       !!uid &&
       getAuth().currentUser?.uid === uid;
     if (!uid) return;
-    setInitializing(true);
+    setSessionKnown(true);
+    setStep('connecting');
     setBootstrapError(null);
     setIsAuthenticated(false);
     setAccount(null);
+    setApprovalNotice(null);
     setOnboarding(null);
-    if (!uid) {
-      setInitializing(false);
-      return;
-    }
     try {
-      const driverAccount = await AuthService.getInstance().bootstrapDriver();
+      const driverAccount = await AuthService.getInstance().bootstrapDriver(() => {
+        if (current()) setStep('account');
+      });
       if (!current()) return;
+      setStep('account');
       const onboardingState = await AuthService.getInstance().getOnboarding();
       if (!current()) return;
+      if (onboardingState.driverId !== driverAccount.driverId) {
+        throw new Error('Driver identity mismatch');
+      }
       setAccount(driverAccount);
       setOnboarding(onboardingState);
       setIsAuthenticated(true);
@@ -72,20 +132,18 @@ export const RootNavigator: React.FC<{
       if (!current()) return;
       setAccount(null);
       setIsAuthenticated(false);
-      setBootstrapError(
-        error instanceof Error
-          ? error.message
-          : 'Could not verify your driver account.',
-      );
+      setBootstrapError(describeAccountIssue(error));
     } finally {
-      if (current()) setInitializing(false);
+      if (current()) setStep(null);
     }
   }, []);
 
   const refreshOnboarding = useCallback(async () => {
     const request = generation.current;
     const uid = getAuth().currentUser?.uid;
+    const seq=++refreshSequence.current;
     const state = await AuthService.getInstance().getOnboarding();
+    if(seq!==refreshSequence.current)return;
     if (
       !mounted.current ||
       !uid ||
@@ -93,11 +151,16 @@ export const RootNavigator: React.FC<{
       request !== generation.current
     )
       return;
+    if (state.driverId !== account?.driverId) {
+      throw new Error('Driver identity mismatch');
+    }
+    if(!state.eligible||state.approvalStatus!=='APPROVED')setApprovalNotice(null);
+    else if(!onboarding?.eligible)setApprovalNotice(state.driverId);
     setOnboarding(state);
     setAccount(current =>
       current ? { ...current, approvalStatus: state.approvalStatus } : current,
     );
-  }, []);
+  }, [account?.driverId,onboarding?.eligible]);
 
   useEffect(() => {
     const authGeneration = generation;
@@ -119,18 +182,22 @@ export const RootNavigator: React.FC<{
           invalidateSession();
           setIsAuthenticated(false);
           setAccount(null);
-          setOnboarding(null);
+          setApprovalNotice(null);
+    setOnboarding(null);
           setBootstrapError(null);
-          setInitializing(false);
+          setSessionKnown(true);
+          setStep(null);
         }
       }, uid => {
         if (!mounted.current) return;
         ++generation.current;
         setIsAuthenticated(false);
         setAccount(null);
-        setOnboarding(null);
+        setApprovalNotice(null);
+    setOnboarding(null);
         setBootstrapError(null);
-        setInitializing(uid !== null);
+        setSessionKnown(true);
+        setStep(uid ? 'session' : null);
       });
       return () => {
         authMounted.current = false;
@@ -139,10 +206,12 @@ export const RootNavigator: React.FC<{
       };
     } else {
       // Missing authentication infrastructure must never open protected routes.
-      setBootstrapError(
-        'Firebase authentication is unavailable. Please restart the app.',
-      );
-      setInitializing(false);
+      setBootstrapError({
+        title: 'Sign-in unavailable',
+        message: 'Restart MultipleRide Partner to try signing in again.',
+      });
+      setSessionKnown(true);
+      setStep(null);
       return () => {
         authMounted.current = false;
         ++authGeneration.current;
@@ -155,20 +224,33 @@ export const RootNavigator: React.FC<{
     [],
   );
 
-  if (initializing) {
-    return null; // Don't render until Firebase auth state is determined
+  const signOut = () => { void AuthService.getInstance().logout(); };
+
+  if (step) {
+    return (
+      <DriverAccountStatus
+        {...progressCopy[step]}
+        loading
+        secondary={step === 'session' ? undefined : { label: 'Sign out', onPress: signOut }}
+      />
+    );
   }
 
   if (bootstrapError) {
+    const primary = bootstrapError.sessionExpired
+      ? { label: 'Back to sign in', onPress: signOut }
+      : bootstrapError.retryLabel
+        ? { label: bootstrapError.retryLabel, onPress: bootstrap }
+        : undefined;
+    const canSignOut = !bootstrapError.sessionExpired && !!getAuth().currentUser;
+
     return (
-      <AccountState
-        title="We could not verify your account"
+      <DriverAccountStatus
+        title={bootstrapError.title}
+        message={bootstrapError.message}
         showSupport
-        message={bootstrapError}
-        primaryLabel="Try again"
-        onPrimary={bootstrap}
-        secondaryLabel="Sign out"
-        onSecondary={() => AuthService.getInstance().logout()}
+        primary={primary}
+        secondary={canSignOut ? { label: 'Sign out', onPress: signOut } : undefined}
       />
     );
   }
@@ -176,25 +258,36 @@ export const RootNavigator: React.FC<{
   if (
     isAuthenticated &&
     account &&
-    (onboarding?.eligible !== true || account.approvalStatus !== 'APPROVED')
+    (approvalNotice===account.driverId || onboarding?.eligible !== true ||
+      onboarding.approvalStatus !== 'APPROVED' ||
+      account.approvalStatus !== 'APPROVED')
   ) {
     if (!onboarding) {
       return (
-        <AccountState
+        <DriverAccountStatus
           title="Account review"
           showSupport
           message="Could not load your onboarding state."
-          primaryLabel="Try again"
-          onPrimary={bootstrap}
-          secondaryLabel="Sign out"
-          onSecondary={() => AuthService.getInstance().logout()}
+          primary={{ label: 'Try again', onPress: bootstrap }}
+          secondary={{ label: 'Sign out', onPress: signOut }}
         />
       );
     }
     return (
       <DriverOnboardingScreen
+        key={account.driverId}
+        startAtHome={
+          ['PENDING', 'UNDER_REVIEW'].includes(account.approvalStatus) &&
+          ['PENDING', 'UNDER_REVIEW'].includes(onboarding.approvalStatus) &&
+          onboarding.eligible === false &&
+          !onboarding.eligibilityReasons?.some(reason =>
+            ['USER_INACTIVE', 'PARTNER_ACCOUNT_DELETED'].includes(reason),
+          )
+        }
+        walletBalancePaise={account.walletBalancePaise}
         summary={onboarding}
         onRefresh={refreshOnboarding}
+        onApprovedHome={()=>setApprovalNotice(null)}
         onSignOut={() => AuthService.getInstance().logout()}
       />
     );
@@ -231,73 +324,5 @@ export const RootNavigator: React.FC<{
     </Stack.Navigator>
   );
 };
-
-const AccountState: React.FC<{
-  showSupport?: boolean;
-  title: string;
-  message: string;
-  primaryLabel?: string;
-  onPrimary?: () => void;
-  secondaryLabel?: string;
-  onSecondary?: () => void;
-}> = ({
-  title,
-  message,
-  primaryLabel,
-  onPrimary,
-  secondaryLabel,
-  onSecondary,
-  showSupport,
-}) => (
-  <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.container, { flex: undefined, flexGrow: 1 }]}>
-    <Text style={styles.title}>{title}</Text>
-    <Text style={styles.message}>{message}</Text>
-    {primaryLabel && onPrimary ? (
-      <Pressable style={styles.primary} onPress={onPrimary}>
-        <Text style={styles.primaryText}>{primaryLabel}</Text>
-      </Pressable>
-    ) : null}
-    {secondaryLabel && onSecondary ? (
-      <Pressable style={styles.secondary} onPress={onSecondary}>
-        <Text style={styles.secondaryText}>{secondaryLabel}</Text>
-      </Pressable>
-    ) : null}
-    {showSupport ? <View style={{ width: '100%', marginTop: 24 }}><SupportContactPanel showAccountDeletion /></View> : null}
-  </ScrollView>
-);
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#FFFFFF',
-  },
-  title: {
-    color: '#171C32',
-    fontSize: 22,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  message: {
-    color: '#5B5E71',
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  primary: {
-    alignItems: 'center',
-    backgroundColor: '#1A73E8',
-    borderRadius: 8,
-    marginTop: 28,
-    minWidth: 180,
-    padding: 14,
-  },
-  primaryText: { color: '#FFFFFF', fontWeight: '700' },
-  secondary: { marginTop: 12, padding: 12 },
-  secondaryText: { color: '#1A73E8', fontWeight: '600' },
-});
 
 export default RootNavigator;

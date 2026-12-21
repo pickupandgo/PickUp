@@ -100,6 +100,17 @@ export const DriverMap: React.FC<DriverMapProps> = ({
   }).current;
   const last = useRef('');
   const scope = useRef({ cameraScopeKey, navigationMode });
+  // Android may drop the first animation while applying new map padding.
+  // Repeat once per layout or camera command, never per GPS sample or after a pan.
+  const [cameraPass, setCameraPass] = useState(0);
+  const overviewGeometry = mode === 'overview' ? geometry : null;
+  useEffect(() => {
+    if (!ready || !activeTripStyle || mode === 'free' || !layout.width || !layout.height) return;
+    const timer = setTimeout(() => setCameraPass(value => value + 1), 550);
+    return () => clearTimeout(timer);
+  }, [ready, activeTripStyle, mode, intent, navigationMode, cameraScopeKey,
+    layout.width, layout.height, padding.left, padding.right, padding.top, padding.bottom,
+    overviewGeometry]);
   const canFollow = followDriver || navigationMode;
   const navigationHeading = useMemo(() => {
     if (!navigationFollowing || !driver) return 0;
@@ -137,6 +148,7 @@ export const DriverMap: React.FC<DriverMapProps> = ({
       cameraScopeKey,
       mode,
       intent,
+      cameraPass,
       mode === 'overview' ? geometry : null,
       padding,
       layout,
@@ -158,9 +170,10 @@ export const DriverMap: React.FC<DriverMapProps> = ({
           ]),
         ).values(),
       ];
+      const margin = activeTripStyle ? Math.min(48, Math.floor(layout.width / 6)) : 24;
       if (visible.length > 1)
         mapRef.current.fitToCoordinates(visible, {
-          edgePadding: { top: 24, right: 24, bottom: 24, left: 24 },
+          edgePadding: { top: 24, right: margin, bottom: 24, left: margin },
           animated: true,
         });
       else if (visible[0])
@@ -181,10 +194,12 @@ export const DriverMap: React.FC<DriverMapProps> = ({
     }
   }, [
     ready,
+    activeTripStyle,
     driver,
     layout,
     mode,
     intent,
+    cameraPass,
     geometry,
     padding,
     cameraScopeKey,

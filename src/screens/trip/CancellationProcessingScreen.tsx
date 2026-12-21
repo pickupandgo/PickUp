@@ -25,17 +25,17 @@ export const CancellationProcessingScreen: React.FC<CancellationProcessingScreen
   route,
   testID,
 }) => {
-  const { tripId, reason, testOnly = false } = route.params;
+  const { tripId, reason } = route.params;
   const { t } = useI18n();
   const job = useRef<{ key: string; work: Promise<TripActionResult> } | null>(null);
 
   useEffect(() => {
     let disposed = false;
     const owner = getCurrentDriverId();
-    const key = JSON.stringify([owner, tripId, reason, testOnly]);
+    const key = JSON.stringify([owner, tripId, reason]);
     if (job.current?.key !== key) job.current = {
       key,
-      work: Promise.resolve().then(() => TripController.getInstance().cancelTrip(tripId, reason, testOnly)),
+      work: Promise.resolve().then(() => TripController.getInstance().cancelTrip(tripId, reason)),
     };
     const current = () => !disposed && owner === getCurrentDriverId();
     job.current.work.then(result => {
@@ -52,12 +52,11 @@ export const CancellationProcessingScreen: React.FC<CancellationProcessingScreen
       if (!current()) return;
       navigation.replace('CancellationResult', {
         tripId, success: false,
-        message: (error as { code?: string })?.code === 'TEST_CANCELLATION_DISABLED' ?
-          'Test cancellation is not enabled on Engine for this customer and driver pair.' : describeTripError(error, t),
+        message: describeTripError(error, t),
       });
     });
     return () => { disposed = true; };
-  }, [navigation, tripId, reason, testOnly, t]);
+  }, [navigation, tripId, reason, t]);
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>

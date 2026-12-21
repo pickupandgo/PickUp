@@ -30,7 +30,6 @@ export interface UnifiedAuthScreenProps {
   readonly onSendOtp?: (phone: string) => Promise<void>;
   readonly onLoginWithEmail?: (email: string, password: string) => Promise<boolean>;
   readonly onSignUpWithEmail?: (email: string, password: string) => Promise<boolean>;
-  readonly onReviewSignIn?: () => void;
   readonly isLoading?: boolean;
   readonly error?: string | null;
   readonly testID?: string;
@@ -40,7 +39,6 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
   navigation,
   initialMode = 'login',
   onSendOtp,
-  onReviewSignIn,
   isLoading = false,
   error = null,
   testID,
@@ -58,12 +56,14 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
   const { cooldownRemaining, isCoolingDown } = usePhoneCooldown(isValidPhone ? cleanPhone : '');
 
   const busy = isLoading || isSubmitting;
-  const isGetOtpDisabled = !isValidPhone || busy || isCoolingDown || cooldownRemaining > 0;
+  const cooling = isCoolingDown || cooldownRemaining > 0;
+  const resume = isValidPhone && cooling && AuthService.getInstance().hasActiveSession?.(cleanPhone);
+  const isGetOtpDisabled = !isValidPhone || busy || (cooling && !resume);
 
   const isSignUp = authMode === 'signup';
 
   const handleSendPhoneOtp = useCallback(async () => {
-    if (isSubmittingRef.current || busy || isCoolingDown || cooldownRemaining > 0) return;
+    if (isSubmittingRef.current || busy || (cooling && !resume)) return;
     if (!isValidPhone) {
       setLocalError('Please enter a valid 10-digit mobile number.');
       return;
@@ -103,12 +103,12 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
         intendedRole: 'driver',
       });
     } catch (e: any) {
-      setLocalError(e?.message || mapFirebaseAuthError(e));
+      setLocalError(e?.code ? mapFirebaseAuthError(e) : e?.message || mapFirebaseAuthError(e));
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [busy, isCoolingDown, cooldownRemaining, isValidPhone, cleanPhone, onSendOtp, navigation, authMode]);
+  }, [busy, cooling, resume, isValidPhone, cleanPhone, onSendOtp, navigation, authMode]);
 
   const activeError = localError || error;
 
@@ -199,7 +199,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
             {isValidPhone && cooldownRemaining > 0 ? (
               <View style={styles.cooldownContainer}>
                 <Text style={styles.cooldownText}>
-                  Request a new OTP in {cooldownRemaining} {cooldownRemaining === 1 ? 'second' : 'seconds'}
+                  {resume ? 'Request a new OTP in' : 'Try again in'} {cooldownRemaining} {cooldownRemaining === 1 ? 'second' : 'seconds'}
                 </Text>
               </View>
             ) : null}
@@ -217,7 +217,7 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
                   <Text style={styles.buttonText}>Sending OTP...</Text>
                 </View>
               ) : (
-                <Text style={styles.buttonText}>GET OTP</Text>
+                <Text style={styles.buttonText}>{resume ? 'ENTER OTP' : 'GET OTP'}</Text>
               )}
             </Pressable>
           </View>
@@ -241,11 +241,6 @@ export const UnifiedAuthScreen: React.FC<UnifiedAuthScreenProps> = ({
           <Text style={styles.terms}>
             By continuing, you agree to MultipleRide's <Text style={styles.termsLink}>Terms of Service</Text>.
           </Text>
-          {onReviewSignIn && !isSignUp && (
-            <Pressable accessibilityRole="button" onPress={onReviewSignIn} disabled={busy} style={styles.toggleRow}>
-              <Text style={styles.toggleLink}>Google Play reviewer sign-in</Text>
-            </Pressable>
-          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

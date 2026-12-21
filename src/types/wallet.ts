@@ -19,6 +19,8 @@ export type PaymentMethod = 'bank_account' | 'upi' | 'card';
 export type WalletStatus = 'ACTIVE' | 'LOW_BALANCE' | 'BLOCKED';
 
 export interface WalletBalance {
+  readonly topUpMinPaise?: number;
+  readonly topUpMaxPaise?: number;
   /** Rupees (may include paise, e.g. 1250.5). */
   readonly balance: number;
   /** Display symbol, e.g. "₹". */
@@ -31,6 +33,11 @@ export interface WalletBalance {
 }
 
 export interface Transaction {
+  readonly tripId?: string;
+  readonly cashFarePaise?: number;
+  readonly paymentMethod?: string;
+  readonly balanceAfterPaise?: number;
+  readonly createdAt?: string;
   readonly id: string;
   readonly type: TransactionType;
   readonly category: TransactionCategory;

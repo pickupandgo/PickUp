@@ -119,6 +119,14 @@ function bankBody(overrides: Record<string, unknown> = {}) {
 }
 
 describe('earnings API', () => {
+  it('keeps fully cash trips separate from all trips and rejects malformed cash totals', async () => {
+    const cashTrips = { tripCount: 1, grossPaise: 50_000, platformFeePaise: 5_000 };
+    const api = (cash: unknown) =>
+      createPaymentsApi(fakeClient({ ...summaryBody, cashTrips: cash })).getEarningsSummary();
+    await expect(api(cashTrips)).resolves.toMatchObject({ tripCount: 5, cashTrips });
+    await expect(api({ ...cashTrips, tripCount: -1 })).rejects.toThrow();
+  });
+
   it('reads the totals per state', async () => {
     const client = fakeClient(summaryBody);
     await expect(
@@ -331,4 +339,16 @@ describe('translations for the collection and earnings screens', () => {
     const missing = [...used].filter(key => !en.has(key) || !hi.has(key));
     expect(missing).toEqual([]);
   });
+});
+
+it('distinguishes sandbox verification from permission to pay',async()=>{
+ const api=createPaymentsApi(fakeClient(bankBody({sandbox:true,payoutsEnabled:false})));
+ expect(bankNotice(await api.getBankAccount())).toMatchObject({key:'earnings.bankTest',ok:false});
+ await expect(createPaymentsApi(fakeClient(bankBody({sandbox:true}))).getBankAccount()).rejects.toThrow();
+});
+it('maps the reversal and trip reference without forwarding provider diagnostics',async()=>{
+ const reversedAt='2026-10-13T05:31:00.000Z';
+ const [result]=await createPaymentsApi(fakeClient([payoutBody({sandbox:true,status:'REVERSED',reversedAt,issue:'RETURNED',failureReason:'internal'})])).listPayouts();
+ expect(result).toMatchObject({sandbox:true,issue:'RETURNED',reversedAt,earningIds:[EARNING_ID]});
+ expect(result).not.toHaveProperty('failureReason');
 });

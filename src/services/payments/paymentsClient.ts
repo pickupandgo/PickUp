@@ -1,3 +1,4 @@
+import { withDeadline } from '../api/withDeadline';
 import { PaymentsApiError } from './paymentsErrors';
 
 /** Returns a Firebase ID token. `forceRefresh` bypasses the SDK's cached token. */
@@ -53,9 +54,8 @@ export function createPaymentsClient(
   async function sendOnce(
     request: PaymentsRequest,
     token: string,
+    signal: AbortSignal,
   ): Promise<unknown> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let status: number;
     let ok: boolean;
     let json: unknown;
@@ -64,17 +64,15 @@ export function createPaymentsClient(
         method: request.method,
         headers: buildHeaders(request, token),
         body: request.body ? JSON.stringify(request.body) : undefined,
-        signal: controller.signal,
+        signal,
       });
       status = response.status;
       ok = response.ok;
       json = await readJson(response);
     } catch {
-      throw controller.signal.aborted
+      throw signal.aborted
         ? new PaymentsApiError('TIMEOUT', 'The request timed out', 0)
         : new PaymentsApiError('NETWORK_ERROR', 'Network unavailable', 0);
-    } finally {
-      clearTimeout(timer);
     }
     if (ok) {
       return json;
@@ -90,8 +88,16 @@ export function createPaymentsClient(
       let forceRefresh = false;
       for (let attempt = 1; ; attempt += 1) {
         try {
-          const token = await options.getToken(forceRefresh);
-          return await sendOnce(request, token);
+          return await withDeadline(timeoutMs, async signal => {
+            const token = await options.getToken(forceRefresh);
+            // A late token must never start a second, timed-out payment request.
+            if (signal.aborted) throw new PaymentsApiError('TIMEOUT', 'The request timed out', 0);
+            return sendOnce(request, token, signal);
+          }).catch(error => {
+            if (error instanceof Error && error.name === 'AbortError')
+              throw new PaymentsApiError('TIMEOUT', 'The request timed out', 0);
+            throw error;
+          });
         } catch (error) {
           if (
             error instanceof PaymentsApiError &&

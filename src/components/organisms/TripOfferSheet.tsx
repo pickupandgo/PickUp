@@ -51,7 +51,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
   const hasCustomerFare = offer.customerFarePaise !== undefined && Number.isSafeInteger(offer.customerFarePaise) && offer.customerFarePaise >= 0;
   const amount = hasCustomerFare ? fareText(offer.customerFarePaise)
     : hasPartnerAmount ? formatRupees(partnerAmount) : 'Not supplied';
-  const cargo = offer.loadType ? offer.loadType.replace(/_/g, ' ').replace(/^./, text => text.toUpperCase()) : 'Not supplied';
+  const cargo = offer.goodsType?.trim() || (offer.loadType ? offer.loadType.replace(/_/g, ' ').replace(/^./, text => text.toUpperCase()) : 'Not supplied');
   const drops = details ? offer.dropStops : offer.dropStops.slice(-1);
   const routeData = useMemo<RouteData>(() => ({
     // Current offer contract supplies metrics, not geometry. Never fake a road.
@@ -130,7 +130,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
               <Text style={styles.caption}>Delivery road distance</Text><Text style={styles.metricValue}>{deliveryKm === null ? 'Unavailable' : `${deliveryKm.toFixed(1)} km · ${Math.ceil(road!.delivery.durationSeconds / 60)} min`}</Text>
             </View></View>
             <View style={[styles.metric, styles.loadMetric]}><Icon name="inventory_2" size={18} color={colors.homeGreen} /><View style={styles.grow}>
-              <Text style={styles.caption}>Load type</Text><Text style={styles.metricValue}>{cargo}</Text>
+              <Text style={styles.caption}>Load type</Text><Text numberOfLines={2} style={styles.metricValue}>{cargo}</Text>
             </View></View>
           </View>
           <Text style={styles.caption}>{offer.goodsDescription || 'Goods description not supplied'}</Text>

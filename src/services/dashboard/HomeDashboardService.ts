@@ -2,7 +2,7 @@ import { DriverOnboardingService, type DriverOnboardingSummary, type OnboardingV
 import { getPaymentsApi } from '../payments';
 import { toWalletBalance } from '../wallet/walletMapping';
 
-/** A frontend boundary for a future server-defined daily summary, NOT an existing DTO. */
+/** Net earnings recorded on the business date, matching the Trip earnings tab. */
 export interface DailyEarnings {
   readonly date: string;
   readonly timeZone: 'Asia/Kolkata';
@@ -39,15 +39,39 @@ export function currentVehicle(summary: DriverOnboardingSummary): OnboardingVehi
   return summary.vehicles.length === 1 ? summary.vehicles[0] : null;
 }
 
-const unavailableDailySource: DailyEarningsSource = {
-  async getToday() {
-    // /v1/earnings/summary is lifetime-only; it cannot safely populate TODAY.
-    throw new Error('Today’s earnings are currently unavailable. View details for your earnings history.');
+const ledgerDailySource: DailyEarningsSource = {
+  async getToday(date) {
+    const api = getPaymentsApi();
+    if (!api) throw new Error('Today’s earnings are currently unavailable.');
+    const seen = new Set<string>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let netAmountPaise = 0;
+    // The driver ledger is newest first. Never show a partial total on a failed page.
+    for (;;) {
+      const page = await api.listEarnings({ limit: 100, cursor });
+      let reachedEarlierDay = false;
+      for (const row of page.items) {
+        const day = businessDate(new Date(row.createdAt));
+        if (day < date) reachedEarlierDay = true;
+        if (day !== date || seen.has(row.earningId)) continue;
+        seen.add(row.earningId);
+        netAmountPaise += row.netAmountPaise;
+      }
+      if (reachedEarlierDay || !page.nextCursor) break;
+      if (cursors.has(page.nextCursor) || !page.items.length) {
+        throw new Error('Could not verify the earnings history.');
+      }
+      cursor = page.nextCursor;
+      cursors.add(cursor);
+    }
+    return { date, currency: 'INR', timeZone: 'Asia/Kolkata', metric: 'NET_DRIVER_EARNINGS',
+      netAmountPaise, completedTripCount: seen.size };
   },
 };
 
 export class HomeDashboardService {
-  constructor(private readonly daily: DailyEarningsSource = unavailableDailySource) {}
+  constructor(private readonly daily: DailyEarningsSource = ledgerDailySource) {}
 
   async getVehicles() {
     const summary = await DriverOnboardingService.getInstance().getSummary();

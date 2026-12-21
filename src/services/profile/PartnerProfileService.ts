@@ -9,6 +9,7 @@ export interface PartnerProfile {
   readonly address: string | null;
   readonly photoUrl: string | null;
   readonly approvalStatus: string;
+  readonly kycStatus?: string;
 }
 interface SessionUser { uid: string; photoURL?: string | null; getIdToken(force?: boolean): Promise<string> }
 export interface ProfileDependencies {
@@ -51,12 +52,25 @@ export class PartnerProfileService {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), env.REQUEST_TIMEOUT_MS);
       try {
-        const token = await user.getIdToken(attempt === 1);
+        const token = await Promise.race([
+          user.getIdToken(attempt === 1),
+          new Promise<never>((_, reject) => {
+            controller.signal.addEventListener('abort', () => reject(new Error('Profile request timed out. Please retry.')), { once: true });
+          }),
+        ]);
         this.session(uid);
         const response = await this.deps.fetch(`${base}${path}`, { method, headers: { Accept: 'application/json',
           'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined, signal: controller.signal });
         this.session(uid);
         if (response.status === 401 && attempt === 0) continue;
+        if (response.status === 409 && method === 'PATCH') {
+          const conflict = await response.json().catch(() => null);
+          this.session(uid);
+          if ((conflict?.error?.code ?? conflict?.code) === 'KYC_INVALID_STATE') {
+            throw new ProfileRequestError('Your profile is locked for verification. Contact support for a correction.', 409);
+          }
+          throw new Error('Your profile changed. Reopen the profile and try again.');
+        }
         if (!response.ok) throw new ProfileRequestError(response.status === 401 ? 'Please sign in again to view your profile.'
           : response.status === 403 ? 'Your account cannot update profile details at present.'
             : 'Profile request failed. Please check your connection and retry.', response.status);
@@ -81,7 +95,8 @@ export class PartnerProfileService {
     }
     const extra = s.profile == null ? null : object(s.profile);
     const photo = this.session(uid).photoURL;
-    return { driverId: a.driverId, name: nullableText(s.profileName) ?? nullableText(extra?.name) ?? nullableText(a.legalName) ?? '',
+    const kycStatus = s.kyc == null ? null : nullableText(object(s.kyc).status);
+    return { ...(kycStatus ? { kycStatus } : {}), driverId: a.driverId, name: nullableText(s.profileName) ?? nullableText(extra?.name) ?? nullableText(a.legalName) ?? '',
       phone: a.phone, email: nullableText(extra?.email) ?? nullableText(a.email), address: nullableText(extra?.residentialAddress),
       photoUrl: photo?.startsWith('https://') ? photo : null, approvalStatus: a.approvalStatus };
   }

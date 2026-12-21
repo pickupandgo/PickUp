@@ -24,8 +24,16 @@ export function useHomeDashboard(tripKey: string) {
   const focused = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
   const observedTrip = useRef(tripKey);
+  const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const attempt = useRef(0);
+  const clearRetry = useCallback(() => {
+    clearTimeout(retry.current);
+    retry.current = undefined;
+  }, []);
 
-  const refresh = useCallback((): Promise<void> => {
+  const refresh = useCallback(function reload(automatic = false): Promise<void> {
+    clearRetry();
+    if (!automatic) attempt.current = 0;
     if (inFlight.current) return inFlight.current;
     const request = ++generation.current;
     const user = getAuth().currentUser;
@@ -33,12 +41,14 @@ export function useHomeDashboard(tripKey: string) {
     const date = businessDate();
     const current = () => focused.current && request === generation.current && getAuth().currentUser?.uid === uid;
     setVehicle(initial()); setToday(initial()); setWallet(initial());
+    let failures = 0;
     async function load<T>(fetch: () => Promise<T>, set: (next: DashboardResource<T>) => void) {
       try {
         if (!user) throw new Error('Please sign in again to continue.');
         const data = await fetch();
         if (current()) set({ data, loading: false, error: null });
       } catch (cause) {
+        failures++;
         if (current()) set({ data: null, loading: false, error: cause instanceof PaymentsApiError
           ? describePaymentsError(cause) : cause instanceof Error ? cause.message : 'Unable to load. Please retry.' });
       }
@@ -53,16 +63,26 @@ export function useHomeDashboard(tripKey: string) {
       load(() => service.getWallet(), setWallet),
     ]).then(() => undefined).finally(() => {
       if (request === generation.current) inFlight.current = null;
+      // One shared recovery schedule for a dashboard-wide outage, never for mutations.
+      const delay = [4000, 10000, 25000][attempt.current];
+      const visible = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+      if (user && current() && failures === 3 && delay && visible()) {
+        attempt.current++;
+        retry.current = setTimeout(() => {
+          if (current() && visible()) void reload(true).catch(() => {});
+        }, delay);
+      }
     });
     inFlight.current = work;
     return work;
-  }, []);
+  }, [clearRetry]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
     refresh().catch(() => undefined);
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') refresh().catch(() => undefined);
+      else clearRetry();
     });
     let focusUid = getAuth().currentUser?.uid;
     const unsubscribe = onAuthStateChanged(getAuth(), user => {
@@ -87,9 +107,9 @@ export function useHomeDashboard(tripKey: string) {
     scheduleMidnight();
     return () => {
       focused.current = false; ++generation.current; inFlight.current = null;
-      appState.remove(); unsubscribe(); clearTimeout(midnight);
+      clearRetry(); appState.remove(); unsubscribe(); clearTimeout(midnight);
     };
-  }, [refresh]));
+  }, [refresh, clearRetry]));
 
   useEffect(() => {
     if (observedTrip.current === tripKey) return;

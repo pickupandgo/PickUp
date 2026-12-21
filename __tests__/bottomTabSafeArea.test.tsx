@@ -48,6 +48,28 @@ function renderedBarStyle(bottom: number) {
   return StyleSheet.flatten(rendered!.props.style);
 }
 
+test('Android tabs give press feedback without a ripple and keep navigation semantics', async () => {
+  const platform = Platform.OS;
+  try {
+    Platform.OS = 'android';
+    await act(async () => { view = Renderer.create(tree(24)); });
+    const bar = view.root.findByType(BottomTabBar);
+    const onPress = jest.fn();
+    const onLongPress = jest.fn();
+    const button = bar.props.descriptors[bar.props.state.routes[0].key].options.tabBarButton({
+      role: 'tab', 'aria-selected': true, 'aria-label': 'Home',
+      onPress, onLongPress, android_ripple: { borderless: true }, style: { flex: 1 },
+    });
+    expect(button.props.android_ripple).toBeUndefined();
+    expect(button.props).toMatchObject({ role: 'tab', 'aria-selected': true, 'aria-label': 'Home', onPress, onLongPress });
+    const style = (pressed: boolean) => StyleSheet.flatten(button.props.style({ pressed }));
+    expect(style(true).flex).toBe(1);
+    expect(style(true).backgroundColor).not.toEqual(style(false).backgroundColor);
+  } finally {
+    Platform.OS = platform;
+  }
+});
+
 test.each([[0, 320, 640], [8, 390, 844], [24, 390, 844], [48, 390, 844], [24, 800, 1280], [0, 1280, 800]])(
   'real tab bar reserves inset %i once at %i x %i', async (bottom, width, height) => {
     await act(async () => { view = Renderer.create(tree(bottom, width, height)); });

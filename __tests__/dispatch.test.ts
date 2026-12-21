@@ -383,6 +383,16 @@ describe('engine trip -> app trip', () => {
     });
   });
 
+  it('keeps customer goods on the offer without passing sender contact metadata', async () => {
+    mockAnswers = [{requests: [{rideId: RIDE_ID, pickup: {latitude: 26, longitude: 73},
+      metadata: {goodsType: 'Documents / Parcels', goodsDescription: 'Books', sender: {phone: 'private'}}}]}];
+    const [request] = await engine.fetchRideRequests('driverUid123');
+    const offer = engine.rideRequestToOffer(request);
+    expect(offer.goodsType).toBe('Documents / Parcels');
+    expect(offer.goodsDescription).toBe('Books');
+    expect(JSON.stringify(offer)).not.toContain('private');
+  });
+
   it('maps an offer with the engine deadline and every drop', () => {
     const offer = engine.rideRequestToOffer({
       rideId: RIDE_ID,
@@ -421,4 +431,13 @@ describe('engine trip -> app trip', () => {
     mockAnswers = [new Error('offline')];
     await expect(new ApiTripService().declineTrip(RIDE_ID)).rejects.toThrow('offline');
   });
+});
+
+it('requires a matching authenticated driver for read-only availability', async () => {
+  mockAnswers = [{ success:true, driver:{id:'driverUid123',isAvailable:false} }];
+  await expect(engine.readDriverAvailability('driverUid123')).resolves.toBe(false);
+  expect(mockRequests[mockRequests.length - 1]).toMatchObject({method:'GET',path:'/drivers/driverUid123'});
+  mockAnswers = [{ success:true, driver:{id:'someoneElse',isAvailable:true} }];
+  await expect(engine.readDriverAvailability('driverUid123')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  await expect(engine.readDriverAvailability('anotherUid')).rejects.toThrow('session changed');
 });

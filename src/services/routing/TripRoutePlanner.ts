@@ -16,7 +16,8 @@ export class TripRoutePlanner {
   state: RouteState = { route: null, isLoading: false, error: null };
   private key = '';
   private version = 0;
-  private busy = false;
+  private pendingVersion: number | null = null;
+  private failures = 0;
   private lastAttempt = -Infinity;
   private fetchedAt = -Infinity;
   constructor(
@@ -33,7 +34,7 @@ export class TripRoutePlanner {
     const stops = this.currentStopOnly ? remaining.slice(0, 1) : remaining;
     const key = JSON.stringify([trip?.id, trip?.paymentTripId, stops.map(s => [s.id, s.latitude, s.longitude])]);
     if (key !== this.key) {
-      ++this.version; this.key = key; this.lastAttempt = -Infinity;
+      ++this.version; this.key = key; this.lastAttempt = -Infinity; this.failures = 0;
       this.state = { route: null, isLoading: false, error: null };
     }
     if (!stops.length) { this.state = { route: null, isLoading: false, error: null }; return this.state; }
@@ -49,21 +50,24 @@ export class TripRoutePlanner {
     const route = this.state.route;
     const refresh = !route || now - this.fetchedAt >= this.staleMs ||
       pointToPolylineDistance(fix, route.polylinePoints) > this.deviation;
-    if (this.busy || !refresh || now - this.lastAttempt < 5000) return this.state;
+    const interval = Math.min(60000, 5000 * 2 ** Math.max(0, this.failures - 1));
+    if (this.pendingVersion === this.version || !refresh || now - this.lastAttempt < interval) return this.state;
     const version = this.version;
-    this.busy = true; this.lastAttempt = now;
+    this.pendingVersion = version; this.lastAttempt = now;
     this.state = { ...this.state, isLoading: true, error: null };
     try {
       const result = await this.provider.getRoute({ tripId: trip.paymentTripId, origin: fix,
         destinations: stops.map(s => ({ latitude: s.latitude, longitude: s.longitude })) });
       if (version === this.version) {
+        this.failures = 0;
         this.fetchedAt = now;
         this.state = { route: result, isLoading: false, error: null };
       }
     } catch {
+      if (version === this.version) this.failures++;
       if (version === this.version) this.state = { route: null, isLoading: false,
         error: new RoutingError('Road routing is unavailable. Check connectivity and retry.', 'PROVIDER_ERROR') };
-    } finally { this.busy = false; }
+    } finally { if (this.pendingVersion === version) this.pendingVersion = null; }
     return this.state;
   }
 }

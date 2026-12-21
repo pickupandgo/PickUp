@@ -231,6 +231,20 @@ describe('paymentsClient', () => {
     });
   });
 
+  it('does not submit after a timed-out token resolves late', async () => {
+    const fetchImpl = fetchMock();
+    let finish!: (token: string) => void;
+    const client = createPaymentsClient({
+      baseUrl: 'https://example.test', timeoutMs: 15, maxAttempts: 1, fetchImpl: fetchImpl as unknown as typeof fetch,
+      getToken: () => new Promise(resolve => { finish = resolve; }),
+    });
+    await expect(client.request({ method: 'POST', path: '/v1/wallet/topups' }))
+      .rejects.toMatchObject({ code: 'TIMEOUT' });
+    finish('late');
+    await Promise.resolve();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('reports a timeout when the server does not answer', async () => {
     const fetchImpl = fetchMock(
       (_url, init) =>

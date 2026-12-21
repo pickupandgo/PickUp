@@ -36,6 +36,7 @@ test('an authenticated history record restores the confirmed summary after the l
   mockRecord = historyTrip({ weight: 10 });
   await act(() => { view = Renderer.create(<TripCompletedScreen {...props} />); });
   expect(text()).toContain('Trip Completed!'); expect(text()).toContain('10 kg');
+  expect(text().match(/Journey Recap/g)).toHaveLength(1);
   expect(text()).toContain('Backend pickup address'); expect(text()).toContain('Backend second drop');
   expect(text()).toContain('Model and registration were not recorded'); expect(text()).toContain('Earnings unavailable');
 });

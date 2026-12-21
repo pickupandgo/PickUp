@@ -8,8 +8,7 @@ declare module 'fs' {
 }
 
 declare module 'path' {
-  function join(...parts: string[]): string;
-  const path: { join: typeof join };
+  const path: { join(...parts: string[]): string };
   export default path;
 }
 

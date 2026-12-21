@@ -29,7 +29,7 @@ it('restores explicit Online preference and detaches React without stopping nati
   expect(saveOnline).not.toHaveBeenCalled();
   expect(availability).not.toHaveBeenCalled();
 });
-it('does not confirm Offline after a backend failure and rolls back failed persistence', async () => {
+it('keeps failed Offline pending and never re-advertises after failed persistence', async () => {
   const availability = jest.fn(async () => {}), saveOnline = jest.fn(async () => {});
   const service = new TrackingService({ configure: async () => {}, recover: async () => null, apply: () => {},
     subscribe: () => () => {}, loadOnline: async () => true, saveOnline, availability });
@@ -39,8 +39,9 @@ it('does not confirm Offline after a backend failure and rolls back failed persi
   expect(service.getOnline()).toBe(true);
   saveOnline.mockRejectedValueOnce(new Error('storage'));
   await expect(service.setOnline(false)).rejects.toThrow('storage');
-  expect(availability).toHaveBeenLastCalledWith(true);
-  expect(service.getOnline()).toBe(true);
+  expect(availability).toHaveBeenLastCalledWith(false);
+  expect(service.getOnline()).toBe(false);
+  expect(service.getOfflinePending()).toBe(true);
   service.detachSession();
 });
 it('keeps the Driver Offline while native startup is pending and rolls back a failed start', async () => {
@@ -160,4 +161,95 @@ it('an old-session finally cannot clear a new-session recovery', async () => {
   newResolve({ ...trip(), id: 'trip-b' }); await settle();
   expect(h.configure).toHaveBeenLastCalledWith(true, 'trip-b');
   await h.service.stopSession();
+});
+
+it('holds a restored Online preference unconfirmed until Engine responds and follows remote Offline', async () => {
+  let answer!: (online: boolean) => void;
+  const readAvailability = jest.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
+  const configure = jest.fn(async () => {});
+  const saveOnline = jest.fn(async () => {});
+  const service = new TrackingService({ configure, saveOnline, readAvailability, identity: () => 'partner',
+    recover: async () => null, apply: () => {}, subscribe: () => () => {}, loadOnline: async () => true });
+  service.startSession(); await settle(); await settle();
+  expect(service.getUnconfirmed()).toBe(true);
+  answer(true); await settle();
+  expect(service.getUnconfirmed()).toBe(false);
+  expect(service.getOnline()).toBe(true);
+  const pending = service.recover(); await settle();
+  answer(false); await pending;
+  expect(service.getOnline()).toBe(false);
+  expect(saveOnline).toHaveBeenCalledWith(false);
+  expect(configure).toHaveBeenLastCalledWith(false, null);
+  await service.stopSession();
+});
+
+it('ignores a late availability result after explicit Offline and never polls Offline presence', async () => {
+  let resolve!: (available: boolean) => void;
+  const readAvailability = jest.fn(() => new Promise<boolean>(yes => { resolve = yes; }));
+  const service = new TrackingService({ configure: async () => {}, readAvailability, identity: () => 'partner',
+    recover: async () => null, apply: () => {}, subscribe: () => () => {} });
+  service.startSession(); await settle();
+  await service.setOnline(true);
+  const pending = service.recover(); await settle();
+  await service.setOnline(false);
+  resolve(true); await pending; await service.recover();
+  expect(readAvailability).toHaveBeenCalledTimes(1);
+  expect(service.getOnline()).toBe(false);
+  await service.stopSession();
+});
+
+it('blocks queued Online commands across a Driver session change', async () => {
+  const availability = jest.fn(async () => {});
+  const service = new TrackingService({ configure: async () => {}, availability,
+    recover: async () => null, apply: () => {}, subscribe: () => () => {} });
+  service.startSession();
+  const old = service.setOnline(true);
+  service.detachSession(); service.startSession();
+  await expect(old).rejects.toThrow('session changed');
+  expect(availability).not.toHaveBeenCalled();
+  await service.stopSession();
+});
+
+it('does not advertise a failed presence read as an online confirmation', async () => {
+  const readAvailability = jest.fn(async () => true);
+  const service = new TrackingService({ configure: async () => {}, readAvailability, identity: () => 'partner',
+    recover: async () => null, apply: () => {}, subscribe: () => () => {} });
+  service.startSession(); await settle(); await service.setOnline(true);
+  readAvailability.mockRejectedValueOnce(new Error('network'));
+  await service.recover(); expect(service.getUnconfirmed()).toBe(true);
+  await service.recover(); expect(service.getUnconfirmed()).toBe(false);
+  await service.stopSession();
+});
+
+it('stops idle GPS after a lost Offline response, then retries when the engine recovers', async () => {
+  const configure = jest.fn(async (_enabled: boolean, _tripId: string | null) => {});
+  const availability = jest.fn(async (_online: boolean) => {});
+  const saveOnline = jest.fn(async (_online: boolean) => {});
+  const service = new TrackingService({ configure, availability, saveOnline,
+    recover: async () => null, apply: () => {}, subscribe: () => () => {} });
+  service.startSession(); await settle(); await service.setOnline(true);
+  availability.mockRejectedValueOnce(new Error('network'));
+  await expect(service.setOnline(false)).rejects.toThrow('network');
+  expect(service.getOfflinePending()).toBe(true);
+  expect(configure).toHaveBeenLastCalledWith(false, null);
+  expect(saveOnline).toHaveBeenLastCalledWith(false);
+  await service.recover();
+  expect(service.getOnline()).toBe(false);
+  expect(service.getOfflinePending()).toBe(false);
+  expect(availability.mock.calls).toEqual([[true],[false],[false]]);
+  await service.stopSession();
+});
+
+it('continues tracking an active trip while Offline is pending', async () => {
+  let notify!: (value: ActiveTrip | null) => void;
+  const configure = jest.fn(async (_enabled: boolean, _tripId: string | null) => {});
+  const service = new TrackingService({ configure, availability: async () => { throw new Error('network'); },
+    loadOnline: async () => true, recover: async () => trip(), apply: value => notify(value),
+    subscribe: listener => { notify = listener; return () => {}; } });
+  service.startSession(); await settle(); await settle();
+  await expect(service.setOnline(false)).rejects.toThrow('network');
+  expect(configure).toHaveBeenLastCalledWith(true, 'trip-a');
+  notify(null); await settle();
+  expect(configure).toHaveBeenLastCalledWith(false, null);
+  await service.stopSession();
 });

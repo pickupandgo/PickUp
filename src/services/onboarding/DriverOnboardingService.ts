@@ -1,6 +1,8 @@
 import { getAuth } from '@react-native-firebase/auth';
 import type { Asset } from 'react-native-image-picker';
 import { env } from '../../config/env';
+import { NetworkError } from '../api/ApiError';
+import { withDeadline } from '../api/withDeadline';
 
 export type DriverApprovalStatus =
   | 'PENDING'
@@ -29,6 +31,7 @@ export interface OnboardingDocument {
 }
 
 export interface KycApplication {
+  readonly expiresAt?: string|null;
   readonly id: string;
   readonly provider: string;
   readonly status:
@@ -40,10 +43,12 @@ export interface KycApplication {
     | 'EXPIRED'
     | 'PROVIDER_UNAVAILABLE';
   readonly rejectionReason?: string | null;
+  readonly reviewedAt?: string|null;
   readonly documents: readonly OnboardingDocument[];
 }
 
 export interface OnboardingVehicle {
+  readonly variant?: string | null;
   readonly id: string;
   readonly category: VehicleCategory;
   readonly registrationNumber: string;
@@ -57,6 +62,7 @@ export interface OnboardingVehicle {
     | 'INACTIVE';
   readonly active: boolean;
   readonly rejectionReason?: string | null;
+  readonly reviewedAt?: string|null;
   readonly documents: readonly OnboardingDocument[];
 }
 
@@ -73,6 +79,8 @@ export interface DriverOnboardingSummary {
   readonly profileComplete: boolean;
   readonly profileName: string | null;
   readonly profile?: DriverProfile;
+  readonly availableVehicleVariants?: readonly string[];
+  readonly selectedVehicleVariant?: string | null;
   readonly availableVehicleCategories?: readonly VehicleCategory[];
   readonly selectedVehicleCategory?: VehicleCategory | null;
   readonly capabilities?: {
@@ -156,6 +164,7 @@ interface UploadInitiation {
 }
 
 export interface VehicleInput {
+  readonly variant?: string;
   readonly category: VehicleCategory;
   readonly registrationNumber: string;
   readonly makeModel: string;
@@ -203,32 +212,39 @@ export class DriverOnboardingService {
       throw new Error(
         'Account service is not configured. Please contact support.',
       );
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), env.REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(`${env.PAYMENTS_API_BASE_URL}${path}`, {
-        method,
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${await user.getIdToken()}`,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
+      return await withDeadline(env.REQUEST_TIMEOUT_MS, async signal => {
+        const token = await user.getIdToken();
+        if (signal.aborted || getAuth().currentUser?.uid !== user.uid)
+          throw new Error('Sign-in changed. Please retry.');
+        const response = await fetch(`${env.PAYMENTS_API_BASE_URL}${path}`, {
+          method,
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: body ? JSON.stringify(body) : undefined,
+          signal,
+        });
+        const payload: unknown = await response.json().catch(error => {
+          if (signal.aborted) throw error;
+          return null;
+        });
+        if (!response.ok)
+          throw new OnboardingRequestError(
+            parseError(payload, 'The onboarding request could not be completed.'),
+            response.status,
+          );
+        if (getAuth().currentUser?.uid !== user.uid) throw new Error('Sign-in changed. Please retry.');
+        return payload as T;
       });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok)
-        throw new OnboardingRequestError(
-          parseError(payload, 'The onboarding request could not be completed.'),
-          response.status,
-        );
-      return payload as T;
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError')
-        throw new Error('The onboarding request timed out. Please try again.');
+        throw new NetworkError('The onboarding request timed out. Please try again.');
+      if (error instanceof TypeError)
+        throw new NetworkError('Could not connect to the account service.');
       throw error;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -242,9 +258,9 @@ export class DriverOnboardingService {
       typeof input === 'string' ? { name: input } : input,
     );
   }
-  saveVehicleCategory(category: VehicleCategory): Promise<unknown> {
+  saveVehicleCategory(category: VehicleCategory, variant: string): Promise<unknown> {
     return this.request('/v1/drivers/me/onboarding/vehicle-category', 'PATCH', {
-      category,
+      category, variant,
     });
   }
   previewDocument(

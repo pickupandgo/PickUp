@@ -64,6 +64,7 @@ export interface TripStop {
 }
 
 export interface TripOffer {
+  readonly goodsType?: string;
   readonly dispatchOfferId?: string;
   readonly customerFarePaise?: number;
   readonly id: string;

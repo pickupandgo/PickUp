@@ -1,5 +1,5 @@
 import { ApiClient } from '../api/ApiClient';
-import { NetworkError, ServerError, RateLimitError, ApiError as DriverApiError } from '../api/ApiError';
+import { NetworkError, ApiError as DriverApiError } from '../api/ApiError';
 
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'parse' | 'config';
 

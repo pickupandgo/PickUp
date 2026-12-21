@@ -10,7 +10,10 @@ import type {
   LocationConfig 
 } from './types';
 
-export function useDriverLocation() {
+export function useDriverLocation(observe = true) {
+  // Permission-only consumers must not request a fix or subscribe to GPS.
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const observing = observe && foreground;
   const [currentLocation, setCurrentLocation] = useState<LocationResult | null>(null);
   const [permissionState, setPermissionState] = useState<PermissionState>('not_determined');
   const [trackingState, setTrackingState] = useState<TrackingState>('idle');
@@ -37,14 +40,22 @@ export function useDriverLocation() {
   }, []);
 
   useEffect(() => {
-    checkStatus();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') checkStatus();
-    });
+    if (!observe) return;
+    const update = (state: string | null | undefined) => {
+      const active = state !== 'background' && state !== 'inactive';
+      setForeground(active);
+      if (active) void checkStatus();
+    };
+    const subscription = AppState.addEventListener('change', update);
+    update(AppState.currentState);
     return () => subscription.remove();
-  }, [checkStatus]);
+  }, [checkStatus, observe]);
 
   useEffect(() => {
+    if (!observing) {
+      setCurrentLocation(null);
+      return;
+    }
     const locSub = LocationService.subscribeToLocationUpdates((location) => {
       if (!isFreshFix(location)) return;
       setCurrentLocation(current => newestFix(current, location));
@@ -64,19 +75,24 @@ export function useDriverLocation() {
       errSub.remove();
       trackSub.remove();
     };
-  }, []);
+  }, [observing]);
 
   useEffect(() => {
-    const timer = setInterval(() => setCurrentLocation(current => isFreshFix(current) ? current : null), 5000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!observing || !currentLocation) return;
+    const timer = setTimeout(() => {
+      setCurrentLocation(current => isFreshFix(current) ? current : null);
+    }, Math.max(1, currentLocation.timestamp + 30001 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [observing, currentLocation]);
 
   // Seed one immediate fix once permission is granted so maps can center on the
   // driver (and trip routing can compute) even before continuous tracking runs.
   useEffect(() => {
-    if (permissionState === 'granted' && !currentLocation) {
+    let alive = true;
+    if (observing && permissionState === 'granted' && !currentLocation) {
       LocationService.getCurrentLocation()
         .then((loc) => {
+          if (!alive) return;
           if (isFreshFix(loc)) setCurrentLocation(current => newestFix(current, loc));
           setError(null);
         })
@@ -84,7 +100,8 @@ export function useDriverLocation() {
           /* provider off / no fix yet — surfaced via error/toast elsewhere */
         });
     }
-  }, [permissionState, currentLocation]);
+    return () => { alive = false; };
+  }, [observing, permissionState, currentLocation]);
 
   const requestPermission = useCallback(async (): Promise<PermissionState> => {
     let blocked = false;

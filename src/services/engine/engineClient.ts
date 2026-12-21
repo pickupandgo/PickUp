@@ -1,6 +1,8 @@
 import { env } from '../../config/env';
+import { getAuth } from '@react-native-firebase/auth';
 import { getFirebaseIdToken } from '../payments/firebaseToken';
 import { PaymentsApiError } from '../payments/paymentsErrors';
+import { SERVER_STARTING_MESSAGE, waitForEngine } from '../serviceReadiness';
 
 /*
  * HTTP client for the trip engine (Phase 8 contract, docs/PAYMENT_FLOW_FINAL_REVIEW.md G and D).
@@ -280,11 +282,26 @@ export function getEngineClient(): EngineClient {
         0,
       );
     }
-    client = createEngineClient({
+    const engine = createEngineClient({
       baseUrl,
       getToken: getFirebaseIdToken,
       timeoutMs: env.REQUEST_TIMEOUT_MS,
     });
+    client = {
+      async request(request) {
+        if (request.method === 'GET' && /^\/(trips|rides)\//.test(request.path)) {
+          const uid = getAuth().currentUser?.uid;
+          if (uid) {
+            const ready = await waitForEngine();
+            if (getAuth().currentUser?.uid !== uid) {
+              throw new EngineApiError('NOT_SIGNED_IN', 'Your sign-in session changed.', 401);
+            }
+            if (!ready) throw new EngineApiError('HTTP_503', SERVER_STARTING_MESSAGE, 503);
+          }
+        }
+        return engine.request(request);
+      },
+    };
   }
   return client;
 }

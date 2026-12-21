@@ -49,8 +49,8 @@ it('single-flights requests, rejects late responses for old targets and permits 
   const planner = new TripRoutePlanner(provider);
   const old = planner.update(trip(), fix(), now);
   await planner.update(trip('DROP_PROGRESS', 2), fix(now + 1), now + 1);
-  expect(provider.getRoute).toHaveBeenCalledTimes(1);
-  complete(road); await old; expect(planner.state.route).toBeNull();
+  expect(provider.getRoute).toHaveBeenCalledTimes(2);
+  complete({ ...road, totalDurationSeconds: 1 }); await old; expect(planner.state.route).toBe(road);
   await planner.update(trip('DROP_PROGRESS', 2), fix(now + 5001), now + 5001);
   expect(planner.state.route).toBe(road);
 });
@@ -73,6 +73,15 @@ it('expires GPS and surfaces network failures without fake routes or aggressive 
   expect(provider.getRoute).toHaveBeenCalledTimes(1);
   await planner.update(trip(), fix(now + 5001), now + 5001);
   expect(provider.getRoute).toHaveBeenCalledTimes(2);
+});
+it('backs off repeated routing failures but allows an immediate manual retry', async () => {
+  const provider = { getRoute: jest.fn().mockRejectedValue(new Error('offline')) };
+  const planner = new TripRoutePlanner(provider);
+  for (const ms of [0, 5000, 10000]) await planner.update(trip(), fix(now + ms), now + ms);
+  expect(provider.getRoute).toHaveBeenCalledTimes(2);
+  planner.invalidate();
+  await planner.update(trip(), fix(now + 10001), now + 10001);
+  expect(provider.getRoute).toHaveBeenCalledTimes(3);
 });
 it('bounds Firebase refresh time so routing can recover instead of remaining busy forever', async () => {
   jest.useFakeTimers();

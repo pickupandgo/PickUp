@@ -10,10 +10,11 @@ const id = '00000000-0000-4000-8000-000000000001';
 const offerId = '00000000-0000-4000-8000-000000000002';
 const routes = { toPickup: { distanceMeters: 5600, durationSeconds: 1020 }, delivery: { distanceMeters: 12000, durationSeconds: 2100 } };
 let offer: TripOffer, fix: LocationResult;
+let sequence = 0;
 beforeEach(() => {
   jest.mocked(getCurrentDriverId).mockReturnValue('driver');
   jest.mocked(getEngineClient).mockReturnValue({ request });
-  offer = { id, dispatchOfferId: offerId, expiresAt: Date.now() + 30000 } as TripOffer;
+  offer = { id, dispatchOfferId: offerId, expiresAt: Date.now() + 30000 + ++sequence } as TripOffer;
   fix = { latitude: 26.2, longitude: 73.1, accuracy: 5, timestamp: Date.now() } as LocationResult;
   request.mockReset().mockResolvedValue({ rideId: id, offerId, expiresAt: new Date(offer.expiresAt).toISOString(), routes });
 });
@@ -40,4 +41,13 @@ test('discards reassigned offers and late responses after account switching', as
     return { rideId: id, offerId, expiresAt: new Date(offer.expiresAt).toISOString(), routes };
   });
   await expect(fetchOfferRoadRoutes(offer, fix)).rejects.toThrow('Offer changed');
+});
+
+test('background and foreground share one preview only for the same authenticated driver', async () => {
+  const results = await Promise.all([fetchOfferRoadRoutes(offer, fix), fetchOfferRoadRoutes(offer, fix)]);
+  expect(results).toEqual([routes, routes]);
+  expect(request).toHaveBeenCalledTimes(1);
+  jest.mocked(getCurrentDriverId).mockReturnValue('different-driver');
+  await fetchOfferRoadRoutes(offer, fix);
+  expect(request).toHaveBeenCalledTimes(2);
 });

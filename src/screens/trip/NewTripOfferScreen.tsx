@@ -18,13 +18,15 @@ export interface NewTripOfferScreenProps {
  */
 export function NewTripOfferScreen({ navigation, testID }: NewTripOfferScreenProps) {
   const state = useSyncExternalStore(incomingOffers.subscribe, incomingOffers.getSnapshot);
-  const { currentLocation } = useDriverLocation();
+  const { currentLocation } = useDriverLocation(!!state.offer);
   const [now, setNow] = useState(Date.now);
   const submitting = useRef(false);
   useEffect(() => {
+    if (!state.offer) return;
+    setNow(Date.now());
     const timer = setInterval(() => { setNow(Date.now()); incomingOffers.expire(); }, 500);
     return () => clearInterval(timer);
-  }, []);
+  }, [state.offer]);
   const respond = async (accept: boolean) => {
     if (submitting.current || !state.offer) return;
     submitting.current = true;

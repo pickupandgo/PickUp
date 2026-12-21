@@ -62,6 +62,20 @@ test('resume refreshes the dashboard after a recharge or payment on another scre
   await act(async () => listener('active'));
   expect(wallet).toHaveBeenCalledTimes(2);
 });
+test('bounds recovery after a complete outage and cancels retries on blur', async () => {
+  jest.spyOn(HomeDashboardService.prototype, 'getToday').mockRejectedValue(new Error('offline'));
+  wallet.mockRejectedValue(new Error('offline'));
+  await mount();
+  for (const delay of [4000, 10000, 25000, 60000]) {
+    await act(async () => { await jest.advanceTimersByTimeAsync(delay); });
+  }
+  expect(wallet).toHaveBeenCalledTimes(4);
+  await act(async () => { await state.refresh(); });
+  await act(async () => view.unmount());
+  await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
+  expect(wallet).toHaveBeenCalledTimes(5);
+});
+
 test('deduplicates simultaneous refreshes', async () => {
   await mount();
   let resolve!: (value: unknown) => void;

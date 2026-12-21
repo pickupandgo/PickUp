@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useDriverLocation } from '../location';
+import { AppState } from 'react-native';
+import type { LocationResult } from '../location';
 import { useTripResource } from './useActiveTrip';
 import { EngineRoutingProvider } from '../services/routing/EngineRoutingProvider';
 import {
@@ -8,6 +9,8 @@ import {
 } from '../services/routing/TripRoutePlanner';
 
 export interface UseTripRouteConfig {
+  currentLocation?: LocationResult | null;
+  enabled?: boolean;
   tripId?: string;
   deviationThresholdMeters?: number;
   staleRouteThresholdMs?: number;
@@ -16,7 +19,8 @@ export interface UseTripRouteConfig {
 export type UseTripRouteResult = RouteState & { retry: () => void };
 export function useTripRoute(config?: UseTripRouteConfig): UseTripRouteResult {
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const { currentLocation } = useDriverLocation();
+  const currentLocation = config?.currentLocation ?? null;
+  const enabled = config?.enabled !== false;
   const resource = useTripResource(config?.tripId);
   const trip = resource.trip;
   const stopId = config?.currentStopOnly ? trip?.stops[trip.currentStopIndex]?.id : '';
@@ -38,22 +42,33 @@ export function useTripRoute(config?: UseTripRouteConfig): UseTripRouteResult {
     value: { route: null, isLoading: false, error: null },
   });
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     const current = planner.current!;
     const tick = () => {
       const work = current.update(trip, currentLocation);
-      setState({ owner, value: { ...current.state } });
-      work.then(value => {
-        if (active) setState({ owner, value: { ...value } });
-      });
+      const publish = (value: RouteState) => {
+        if (active) setState(previous => previous.owner === owner && previous.value === value
+          ? previous : { owner, value });
+      };
+      publish(current.state);
+      void work.then(publish);
     };
-    tick();
-    const timer = setInterval(tick, 5000);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = (status: string | null | undefined) => {
+      if (timer !== undefined) clearInterval(timer);
+      if (status && status !== 'active') return;
+      tick();
+      timer = setInterval(tick, 5000);
+    };
+    const subscription = AppState.addEventListener('change', sync);
+    sync(AppState.currentState);
     return () => {
       active = false;
-      clearInterval(timer);
+      subscription.remove();
+      if (timer !== undefined) clearInterval(timer);
     };
-  }, [trip, currentLocation, owner, retryAttempt]);
+  }, [trip, currentLocation, owner, retryAttempt, enabled]);
   useEffect(() => () => planner.current?.invalidate(), []);
   return {
     ...(state.owner === owner

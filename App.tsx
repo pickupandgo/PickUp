@@ -1,4 +1,5 @@
-﻿import React from 'react';
+import React from 'react';
+import { RecoveryBoundary } from './src/components/RecoveryBoundary';
 import { StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -7,8 +8,10 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 import { I18nProvider } from './src/i18n';
 import { StartupExperience } from './src/components/startup/StartupExperience';
 import { NotificationRuntime } from './src/components/notifications/NotificationRuntime';
+import { useServiceReadiness } from './src/services/serviceReadiness';
 
 function App(): React.JSX.Element {
+  useServiceReadiness();
   const [startupReady, setStartupReady] = React.useState(false);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -27,4 +30,6 @@ function App(): React.JSX.Element {
   );
 }
 
-export default App;
+export default function DriverApp() {
+  return <RecoveryBoundary><App /></RecoveryBoundary>;
+}

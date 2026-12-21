@@ -10,7 +10,7 @@ export interface UseAuthResult {
   readonly error: string | null;
   readonly setPhone: (phone: string) => void;
   readonly sendOtp: (phone: string) => Promise<void>;
-  readonly verifyOtp: (otp: string) => Promise<boolean>;
+  readonly verifyOtp: (otp: string, sessionPhone?: string) => Promise<boolean>;
   readonly loginWithEmail: (email: string, password: string) => Promise<boolean>;
   readonly signUpWithEmail: (email: string, password: string) => Promise<boolean>;
   readonly resendOtp: (phoneOverride?: string) => Promise<void>;
@@ -29,24 +29,14 @@ export function useAuth(): UseAuthResult {
 
   const sendOtp = useCallback(async (phoneNumber: string) => {
     if (isRequestingOtp.current) {
-      console.log(`💥 [useAuth] sendOtp ignored because request is already in progress`);
       throw new Error('Request already in progress');
     }
     isRequestingOtp.current = true;
     setIsLoading(true);
     setError(null);
-    setPhone(phoneNumber);
     try {
-      console.log(`💥 [useAuth] sendOtp entered`);
-      console.log(`💥 [useAuth] sendOtp called with phone: ${phoneNumber.replace(/.(?=.{4})/g, '*')}`);
-      
-      console.log(`💥 [useAuth] calling AuthService.getInstance()`);
-      const authService = AuthService.getInstance();
-      
-      console.log(`💥 [useAuth] authService instance obtained:`, authService.constructor?.name);
-      console.log(`💥 [useAuth] calling authService.requestOtp`);
-      
-      await authService.requestOtp(phoneNumber);
+      await AuthService.getInstance().requestOtp(phoneNumber);
+      setPhone(phoneNumber);
       setAuthState('otp_sent');
     } catch (e: any) {
       const msg = e?.message || 'Failed to send OTP. Please try again.';
@@ -58,11 +48,11 @@ export function useAuth(): UseAuthResult {
     }
   }, []);
 
-  const verifyOtp = useCallback(async (otp: string): Promise<boolean> => {
+  const verifyOtp = useCallback(async (otp: string, sessionPhone?: string): Promise<boolean> => {
     setIsLoading(true);
     setError(null);
     try {
-      await AuthService.getInstance().verifyOtp(phone, otp);
+      await AuthService.getInstance().verifyOtp(sessionPhone ?? phone, otp);
       setAuthState('authenticated');
       return true;
     } catch (e: any) {
@@ -134,7 +124,7 @@ export function useAuth(): UseAuthResult {
       await AuthService.getInstance().logout();
       setAuthState('unauthenticated');
       setPhone('');
-    } catch (e) {
+    } catch {
       setError('Logout failed.');
     } finally {
       setIsLoading(false);

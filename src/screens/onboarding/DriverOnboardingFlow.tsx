@@ -1,3 +1,4 @@
+import {IdentityDocuments,EmptyDocument} from './IdentityDocuments';
 import { SupportContactPanel } from '../../components/account/SupportContactPanel';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -19,7 +20,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { requestCameraPermission } from '../../services/cameraPermission';
 import Icon from '../../components/atoms/Icon';
-import { VehicleAvatar } from '../../components/atoms/VehicleAvatar';
+import {VehicleType} from './VehicleType';
+import {VehicleDetails,VehicleUpload} from './VehicleDetails';
+import {canonicalPlate,validPlate} from '../../services/onboarding/plate';
+import {savedOption,vehicles} from '../../services/onboarding/vehicleOptions';
 import {
   DriverOnboardingService,
   type DriverOnboardingSummary,
@@ -39,17 +43,29 @@ import {
   Action,
   Badge,
   DocumentCard,
-  Field,
+
   Notice,
   palette,
 } from './OnboardingControls';
 
+import { LimitedDriverHome } from './LimitedDriverHome';
+
+import { VerificationChecklist } from './VerificationChecklist';
+import { checklist } from '../../services/onboarding/checklist';
+
+import {PersonalDetails,clearDraft} from './PersonalDetails';
+import { VerificationAlerts } from './VerificationAlerts';
+import {VerificationStatus} from './VerificationStatus';
 interface Props {
+  readonly onApprovedHome?:()=>void;
+  readonly walletBalancePaise?: number;
+  readonly startAtHome?: boolean;
   readonly summary: DriverOnboardingSummary;
   readonly onRefresh: () => Promise<void>;
   readonly onSignOut: () => Promise<void>;
 }
 type Step =
+  | 'CHECKLIST'
   | 'PROFILE'
   | 'CATEGORY'
   | 'KYC'
@@ -59,10 +75,11 @@ type Step =
   | 'HOME'
   | 'HELP';
 const TITLES: Record<Step, string> = {
+  CHECKLIST: 'VERIFICATION CHECKLIST',
   PROFILE: 'PERSONAL INFORMATION',
   CATEGORY: 'VEHICLE TYPE',
-  KYC: 'IDENTITY VERIFICATION',
-  VEHICLE: 'VEHICLE DETAILS',
+  KYC: 'Identity documents',
+  VEHICLE: 'Vehicle details',
   REVIEW: 'REVIEW & SUBMIT',
   STATUS: 'VERIFICATION STATUS',
   HOME: 'MULTIPLERIDE',
@@ -73,7 +90,7 @@ const initialStep = (summary: DriverOnboardingSummary): Step => {
   if (!(summary.profile?.detailsComplete ?? summary.profileComplete))
     return 'PROFILE';
   if (
-    !summary.selectedVehicleCategory &&
+    !(summary.availableVehicleVariants ? savedOption(summary) : summary.selectedVehicleCategory) &&
     !summary.vehicles.length &&
     summary.availableVehicleCategories
   )
@@ -101,29 +118,40 @@ const profileForm = (summary: DriverOnboardingSummary): ProfileInput => ({
 });
 export const DriverOnboardingScreen: React.FC<Props> = ({
   summary,
+  startAtHome = false,
+  walletBalancePaise,
   onRefresh,
-  onSignOut,
+  onSignOut,onApprovedHome,
 }) => {
   const api = DriverOnboardingService.getInstance();
-  const [step, setStep] = useState<Step>(() => initialStep(summary));
+  const [step, setStep] = useState<Step>(() =>
+    startAtHome ? 'HOME' : initialStep(summary),
+  );
+  const [section, setSection] = useState('Home');
+  const limited = startAtHome && (step === 'HOME' || step === 'CHECKLIST');
+  const route = checklist(summary);
+  const backStep = step==='HELP'&&(summary.eligible||['SUSPENDED','REJECTED'].includes(summary.approvalStatus))?'STATUS':startAtHome && step!=='STATUS' && step !== 'CHECKLIST' && step !== 'HOME'
+    ? 'CHECKLIST' : 'HOME';
   const [profile, setProfile] = useState<ProfileInput>(() =>
     profileForm(summary),
   );
-  const [licenceClasses, setLicenceClasses] = useState(
-    summary.profile?.licenceVehicleClasses.join(', ') ?? '',
-  );
-  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const identityScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+
   const [busy, setBusy] = useState<string | null>(null);
   const operation = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(()=>{ if((step==="KYC"||step==="VEHICLE") && error) identityScroll.current?.scrollTo({y:0, animated:true}); },[error,step]);
   const [preview, setPreview] = useState<string | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [progress, setProgress] = useState<Record<string, UploadProgress>>({});
   const vehicle = editableVehicle(summary.vehicles);
   const syncedVehicleId = useRef(vehicle?.id);
   const [category, setCategory] = useState<VehicleCategory | null>(
-    summary.selectedVehicleCategory ?? vehicle?.category ?? null,
+    vehicle?.category ?? summary.selectedVehicleCategory ?? null,
   );
+  const [variant,setVariant]=useState<string|undefined>(vehicle?.variant??(!vehicle?savedOption(summary)?.id:undefined));
+  const option=vehicles.find(item=>item.id===variant&&item.category===category);
   const [registration, setRegistration] = useState(
     vehicle?.registrationNumber ?? '',
   );
@@ -142,6 +170,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
   const kycEnabled =
     summary.capabilities?.manualKycEnabled ??
     summary.kyc?.status !== 'PROVIDER_UNAVAILABLE';
+  const canUploadIdentity = !profileLocked && summary.profileComplete && kycEnabled && uploadEnabled && (!summary.kyc || kycEditable);
   const requirements = summary.requiredDocuments.vehicleByCategory;
   const vehicleTypes =
     category && requirements
@@ -150,46 +179,31 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
   const currentVehicleTypes =
     vehicle && requirements
       ? requirements[vehicle.category] ?? []
-      : summary.requiredDocuments.vehicle;
-  const kycReady = documentsReady(
+      : vehicle ? summary.requiredDocuments.vehicle : vehicleTypes;
+  const requestedType = (parent: typeof vehicle | typeof summary.kyc) =>
+    parent?.reviewedAt && ['REJECTED','NEEDS_CORRECTION'].includes(parent.status)
+      ? parent.documents.find(doc => doc.status==='REJECTED' && doc.reviewedAt===parent.reviewedAt)?.documentType
+      : undefined;
+  const corrected = (parent: typeof vehicle | typeof summary.kyc) =>
+    !parent?.reviewedAt || !['REJECTED','NEEDS_CORRECTION'].includes(parent.status) ||
+    parent.documents.some(doc => Date.parse(doc.createdAt)>Date.parse(parent.reviewedAt!));
+  const kycReady = corrected(summary.kyc) && documentsReady(
     summary.kyc?.documents ?? [],
     summary.requiredDocuments.kyc,
   );
+  const vehicleDirty = !!vehicle && !replacement &&
+    (canonicalPlate(registration) !== canonicalPlate(vehicle.registrationNumber) || makeModel.trim() !== vehicle.makeModel || category !== vehicle.category || variant !== (vehicle.variant??undefined));
   const vehicleReady =
-    !!vehicle && documentsReady(vehicle.documents, currentVehicleTypes);
+    !!vehicle && corrected(vehicle) && !replacement && !vehicleDirty && validPlate(registration) && documentsReady(vehicle.documents, currentVehicleTypes);
   const canEditVehicle =
     !locked && !!vehicle && ['DRAFT', 'REJECTED'].includes(vehicle.status);
-  const needsAction =
-    locked ||
-    !summary.profileComplete ||
-    !summary.kyc ||
-    [
-      'PENDING',
-      'REJECTED',
-      'NEEDS_CORRECTION',
-      'PROVIDER_UNAVAILABLE',
-      'EXPIRED',
-    ].includes(summary.kyc.status) ||
-    !vehicle ||
-    ['DRAFT', 'REJECTED'].includes(vehicle.status);
-  const verificationTitle = locked
-    ? 'Action Required'
-    : summary.eligible
-    ? 'Approved'
-    : !kycEnabled
-    ? 'Verification unavailable'
-    : needsAction
-    ? 'Action Required'
-    : 'Under Review';
-  const categories =
-    summary.availableVehicleCategories ??
-    (Object.keys(CATEGORY_LABELS) as VehicleCategory[]);
   const refreshRef = useRef(onRefresh);
+  const picking = useRef(false);
   refreshRef.current = onRefresh;
   useEffect(() => {
     void NativeModules.OnboardingFiles?.pruneTemporary().catch(() => undefined);
     const refresh = () => {
-      if (!operation.current)
+      if (!operation.current && !picking.current)
         void refreshRef
           .current()
           .catch(() =>
@@ -211,18 +225,25 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
   }, []);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (operation.current) return true;
+      if(summary.eligible&&step!=='HELP'&&onApprovedHome){onApprovedHome();return true;}
       if (preview) {
         setPreview(null);
         return true;
       }
+      if (limited && step === 'HOME' && section !== 'Home') {
+        setSection('Home');
+        return true;
+      }
       if (step !== 'HOME') {
-        setStep('HOME');
+        setSection('Home');
+        setStep(backStep);
         return true;
       }
       return false;
     });
     return () => back.remove();
-  }, [step, preview]);
+  }, [step, preview, limited, section, backStep,summary.eligible,onApprovedHome]);
   useEffect(() => {
     if (locked) {
       setStep('HOME');
@@ -235,6 +256,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     setRegistration(vehicle?.registrationNumber ?? '');
     setMakeModel(vehicle?.makeModel ?? '');
     if (vehicle) setCategory(vehicle.category);
+    setVariant(vehicle?.variant??undefined);
     setReplacement(false);
   }, [vehicle]);
   const run = async (
@@ -261,40 +283,14 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
       setBusy(null);
     }
   };
-  const setField = (key: keyof ProfileInput, value: string) => {
-    setProfile(current => ({ ...current, [key]: value }));
-    setErrors(current => ({ ...current, [key]: '' }));
-  };
-  const saveProfile = () => {
-    const nextErrors: Record<string, string> = {};
-    if (profile.name.trim().length < 2)
-      nextErrors.name = 'Enter your full legal name.';
-    const dob = new Date(`${profile.dateOfBirth}T00:00:00Z`);
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(profile.dateOfBirth) ||
-      Number.isNaN(dob.getTime()) ||
-      dob.toISOString().slice(0, 10) !== profile.dateOfBirth ||
-      dob >= new Date()
-    )
-      nextErrors.dateOfBirth = 'Enter a valid past date: YYYY-MM-DD.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email))
-      nextErrors.email = 'Enter a valid email address.';
-    for (const key of ['residentialAddress', 'city', 'state'] as const)
-      if (profile[key].trim().length < (key === 'residentialAddress' ? 5 : 2))
-        nextErrors[key] = `Enter your ${label(key)}.`;
-    if (!/^[1-9][0-9]{5}$/.test(profile.pinCode))
-      nextErrors.pinCode = 'Enter a valid six-digit PIN code.';
-    setErrors(nextErrors);
-    if (!Object.keys(nextErrors).length)
-      void run('profile', () => api.updateProfile(profile), 'CATEGORY');
-  };
   const selectDocument = (
     kind: 'KYC' | 'VEHICLE',
     ownerId: string,
     type: string,
   ) => {
     const pick = async (camera: boolean) => {
-      if (operation.current) return;
+      if (operation.current || picking.current) return;
+      picking.current = true;
       let temporaryUri: string | undefined;
       try {
         if (camera && !(await requestCameraPermission()))
@@ -333,7 +329,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           try {
             if (kind === 'KYC')
               await api.uploadKycDocument(
-                ownerId,
+                ownerId || (await api.startKyc()).id,
                 type,
                 asset,
                 onProgress,
@@ -360,6 +356,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           cause instanceof Error ? cause.message : 'Document selection failed.',
         );
       } finally {
+        picking.current = false;
         if (temporaryUri)
           await NativeModules.OnboardingFiles?.removeTemporary(
             temporaryUri,
@@ -402,17 +399,25 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     types.length ? (
       types.map(type => {
         const document = latestDocument(records, type);
+        const requested=requestedType(kind==='KYC'?summary.kyc:vehicle);
+        const allowChange=editable&&uploadEnabled&&!busy&&(!requested||type===requested);
+        if(step==="VEHICLE" && kind==="VEHICLE" && !document && !progress["VEHICLE-"+type]){
+          return <VehicleUpload key={type} type={type} index={option?vehicles.indexOf(option):-1} enabled={editable&&uploadEnabled&&!busy} upload={()=>selectDocument(kind,ownerId,type)}/>;
+        }
+        if(step==="KYC" && kind==="KYC" && !document && !progress["KYC-"+type]){
+          return <EmptyDocument key={type} type={type} enabled={editable && uploadEnabled && !busy} upload={()=>selectDocument(kind,ownerId,type)}/>;
+        }
         return (
           <DocumentCard
             key={`${kind}-${type}`}
             type={type}
             document={document}
             progress={progress[`${kind}-${type}`]}
-            editable={editable && uploadEnabled && !busy}
+            editable={allowChange}
             onUpload={() => selectDocument(kind, ownerId, type)}
             onPreview={() => document && showPreview(kind, document)}
             onConfirm={
-              !locked && !busy && document
+              !locked && editable && uploadEnabled && !busy && document
                 ? () =>
                     void run('confirmation', () =>
                       api.retryDocumentCompletion(kind, ownerId, document.id),
@@ -428,23 +433,120 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
         will be available after approved requirements are published.
       </Notice>
     );
+  const identityLocked = startAtHome && !route.complete[1];
+  const vehicleLocked = startAtHome && !route.complete[2] && !route.vehicleFix && !route.complete[3];
+  const [alertVisible,setAlertVisible]=useState(false);
   const go = (next: Step) => {
+    if (startAtHome && next === 'CHECKLIST') setSection('Home');
     setError(null);
-    setErrors({});
+
     setStep(next);
   };
+  const alerts = <VerificationAlerts visible={alertVisible} show={setAlertVisible}
+    pending={step==='STATUS'&&route.reviewing&&!locked&&!summary.eligible}
+    refresh={()=>refreshRef.current()} open={()=>{if(!operation.current&&!picking.current)go('STATUS')}}/>;
+  if(step!=='HELP'&&(locked||step==='STATUS'||(summary.eligible&&onApprovedHome))){
+    return <><VerificationStatus summary={summary} error={error} busy={!!busy}
+      home={()=>{if(summary.eligible&&onApprovedHome)return onApprovedHome();setSection('Home');go('HOME')}}
+      help={()=>go('HELP')} signOut={()=>void onSignOut()}
+      refresh={()=>void run('refresh',async()=>{})}
+      edit={(target,type)=>{go(target);const owner=target==='KYC'?summary.kyc:vehicle;
+        if(type&&owner&&uploadEnabled&&target!=='CHECKLIST'&&(target==='KYC'?canUploadIdentity:canEditVehicle))selectDocument(target,owner.id,type);
+      }}/>{alerts}</>
+  }
+  // Keep unverified sessions outside MainTabNavigator. Mounting it starts
+  // tracking, dispatch and trip recovery even before a tab is pressed.
+  if (step === 'CATEGORY' && !locked) {
+    const toVehicle = route.complete[2] || replacement || route.vehicleFix;
+    const protectedVehicle = !!vehicle && !canEditVehicle && !replacement;
+    return <SafeAreaView style={[s.safe,{backgroundColor:'white'}]}>
+      <VehicleType initialVariant={variant} summary={summary} busy={!!busy||protectedVehicle} toVehicle={toVehicle}
+        error={protectedVehicle?'Vehicle is locked during or after review.':error}
+        back={()=>go(backStep)} help={()=>go('HELP')}
+        retry={()=>void run('refresh',async()=>{})}
+        save={item=>{
+          if (protectedVehicle || operation.current) return;
+          void run('category',async()=>{
+            if (!vehicle && !replacement && item.id!==savedOption(summary)?.id) await api.saveVehicleCategory(item.category,item.id);
+            setCategory(item.category);setVariant(item.id);
+          },toVehicle?'VEHICLE':'KYC');
+        }} />
+      {alerts}
+    </SafeAreaView>;
+  }
+  if ((limited || step === 'PROFILE') && !locked) {
+    const {reviewing, correction} = route;
+    const title = correction ? 'Correction required' : reviewing ? 'Verification in progress' : 'Complete your KYC';
+    const action = correction ? 'Review corrections' : reviewing ? 'View status' :
+      (summary.profile?.detailsComplete ?? summary.profileComplete) ? 'Continue KYC' : 'Complete your KYC';
+    const openKyc = () => { setSection('Home'); go(reviewing||correction||route.next==='STATUS'?'STATUS':'CHECKLIST'); };
+    return (
+      <SafeAreaView style={[s.safe, {backgroundColor: '#fff'}]}>
+        {step === 'PROFILE' ? (
+          <PersonalDetails summary={summary} profile={profile} locked={profileLocked} busy={!!busy} error={error}
+            back={() => {setSection('Home');go(backStep);}} help={() => go('HELP')}
+            submit={values => {
+              const updated = {...profile,...values};
+              void run('profile',async () => {
+                await api.updateProfile(updated);
+                setProfile(updated);
+                await clearDraft(summary.driverId);
+              },vehicle && !canEditVehicle && !replacement ? 'STATUS' : 'CATEGORY');
+            }} />
+        ) : step === 'CHECKLIST' ? (
+          <VerificationChecklist summary={summary} error={error} back={() => go('HOME')}
+            help={() => go('HELP')} advance={() => go(route.next)} editType={()=>go('CATEGORY')} />
+        ) : <ScrollView key={section} contentContainerStyle={s.limitedBody}>
+          {section !== 'Home' && <Text accessibilityRole="header" style={s.title}>{section}</Text>}
+          {error ? <Notice title="Unable to refresh" danger>{error}</Notice> : null}
+          {section === 'Home' ? (
+            <LimitedDriverHome summary={summary} vehicle={vehicle ?? summary.activeVehicle}
+              walletBalancePaise={walletBalancePaise} action={action} reviewing={reviewing}
+              correction={correction} openKyc={openKyc} openStatus={() => go('STATUS')}
+              openHelp={() => go('HELP')} openEarnings={() => setSection('Earnings')} />
+          ) : section === 'Account' ? (
+            <>
+              <Action title="Personal profile" onPress={() => go('PROFILE')} />
+              <Action title="Document review status" secondary onPress={() => go('STATUS')} />
+              <Action title="Help & support" secondary onPress={() => go('HELP')} />
+              <Action title="Sign out" secondary onPress={() => void onSignOut()} />
+            </>
+          ) : (
+            <View style={s.card}>
+              <Text style={s.cardTitle}>{title}</Text>
+              <Text style={s.explanation}>{section} will be available after driver approval.</Text>
+              <Action title={action} onPress={openKyc} />
+            </View>
+          )}
+        </ScrollView>}
+        {step !== 'PROFILE' && <View style={s.tabs}>
+          {([['Home','home'],['Trips','calendar_today'],['Earnings','payments'],
+            ['Wallet','account_balance_wallet'],['Account','person_outline']] as const).map(([name,icon]) => (
+            <Pressable key={name} accessibilityRole="tab" accessibilityLabel={name}
+              accessibilityState={{selected: section === name}} style={s.tab}
+              onPress={() => { setSection(name); go("HOME"); }}>
+              <Icon name={icon} size={22} color={section === name ? '#070F28' : palette.muted} />
+              <Text style={[s.tabLabel, section === name && {color: '#070F28'}]}>{name}</Text>
+              <View style={{height: 3, width: 18, borderRadius: 2, backgroundColor: section === name ? '#8AD9B4' : 'transparent'}} />
+            </Pressable>
+          ))}
+        </View>}
+        {alerts}
+      </SafeAreaView>
+    );
+  }
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={[s.safe,(step==="KYC"||step==="VEHICLE")&&{backgroundColor:"#fff"}]}>
       <View style={s.header}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back to onboarding home"
-          onPress={() => go('HOME')}
+          accessibilityLabel={backStep === 'CHECKLIST' ? 'Back to checklist' : 'Back to onboarding home'}
+          onPress={() => { setSection('Home'); go(backStep); }}
           style={s.headerButton}
         >
           <Icon name="arrow_back" size={23} color={palette.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>{TITLES[step]}</Text>
+        <Text style={[s.headerTitle,(step==="KYC"||step==="VEHICLE")&&{fontSize:17,textAlign:"left",color:"#0B142E"}]}>{TITLES[step]}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Help"
@@ -459,437 +561,84 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          key={step}
+          key={step} ref={identityScroll}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={s.content}
+          contentContainerStyle={[s.content,(step==="KYC"||step==="VEHICLE")&&{padding:15}]}
         >
           {error ? (
             <Notice title="Request could not be completed" danger>
               {error}
             </Notice>
           ) : null}
-          {summary.latestDecision?.reason ? (
+          {step === 'KYC' && summary.kyc?.status === 'NEEDS_CORRECTION' && summary.kyc.rejectionReason ? (
+            <Notice title="Identity correction" danger>{summary.kyc.rejectionReason}</Notice>
+          ) : step === 'VEHICLE' && vehicle?.status === 'REJECTED' && vehicle.rejectionReason ? (
+            <Notice title="Vehicle correction" danger>{vehicle.rejectionReason}</Notice>
+          ) : summary.latestDecision?.reason ? (
             <Notice title={label(summary.latestDecision.action)} danger>
               {summary.latestDecision.reason}
             </Notice>
           ) : null}
-          {step === 'PROFILE' ? (
-            <>
-              <Text style={s.step}>STEP 1 OF 4</Text>
-              <Text style={s.title}>Let's get to know you.</Text>
-              <Text style={s.body}>
-                Personal profile — use the details on your approved identity
-                evidence.
-              </Text>
-              {profileLocked ? (
-                <Notice title="Profile protected">
-                  Your profile is locked during or after review. Request a
-                  correction through support.
-                </Notice>
-              ) : null}
-              <Field
-                title="Full legal name"
-                value={profile.name}
-                onChange={value => setField('name', value)}
-                error={errors.name}
-                editable={!profileLocked}
-              />
-              <Field
-                title="Authenticated mobile number"
-                value={summary.profile?.phone ?? 'Confirmed by sign-in'}
-                onChange={() => {}}
-                editable={false}
-              />
-              <Field
-                title="Date of birth (YYYY-MM-DD)"
-                value={profile.dateOfBirth}
-                onChange={value => setField('dateOfBirth', value)}
-                error={errors.dateOfBirth}
-                editable={!profileLocked}
-                maxLength={10}
-              />
-              <Text style={s.caption}>
-                Age eligibility is calculated by MultipleRide using the approved
-                policy.
-              </Text>
-              <Text style={s.caption}>Gender (optional)</Text>
-              <View style={s.options}>
-                {['FEMALE', 'MALE', 'OTHER', 'PREFER_NOT_TO_SAY'].map(value => (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: profile.gender === value }}
-                    disabled={profileLocked}
-                    key={value}
-                    onPress={() => setField('gender', value)}
-                    style={[s.option, profile.gender === value && s.selected]}
-                  >
-                    <Text style={s.optionText}>{label(value)}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Field
-                title="Email address"
-                value={profile.email}
-                onChange={value => setField('email', value)}
-                error={errors.email}
-                keyboardType="email-address"
-                editable={!profileLocked}
-                maxLength={255}
-              />
-              <Field
-                title="Residential address"
-                value={profile.residentialAddress}
-                onChange={value => setField('residentialAddress', value)}
-                error={errors.residentialAddress}
-                editable={!profileLocked}
-                multiline
-                maxLength={500}
-              />
-              <Field
-                title="City"
-                value={profile.city}
-                onChange={value => setField('city', value)}
-                error={errors.city}
-                editable={!profileLocked}
-                maxLength={100}
-              />
-              <Field
-                title="State"
-                value={profile.state}
-                onChange={value => setField('state', value)}
-                error={errors.state}
-                editable={!profileLocked}
-                maxLength={100}
-              />
-              <Field
-                title="PIN code"
-                value={profile.pinCode}
-                onChange={value => setField('pinCode', value)}
-                error={errors.pinCode}
-                keyboardType="number-pad"
-                editable={!profileLocked}
-                maxLength={6}
-              />
-              <Notice title="Driver profile photograph">
-                Upload your portrait in the secure identity step when the
-                approved policy requires it.
-              </Notice>
-              <Action
-                title="View portrait / identity documents"
-                secondary
-                onPress={() => go('KYC')}
-              />
-              <Action
-                title="Save and Continue"
-                disabled={!!busy || profileLocked || !summary.profile}
-                busy={busy === 'profile'}
-                onPress={saveProfile}
-              />
-              {!summary.profile ? (
-                <Notice title="Account service update required">
-                  Detailed onboarding requires the updated backend contract.
-                </Notice>
-              ) : null}
-            </>
-          ) : null}
-          {step === 'CATEGORY' ? (
-            <>
-              <Text style={s.step}>STEP 2 OF 4</Text>
-              <Text style={s.body}>
-                Select your vehicle category to continue
-              </Text>
-              {categories.map(item => (
-                <Pressable
-                  key={item}
-                  accessibilityRole="radio"
-                  accessibilityLabel={CATEGORY_LABELS[item]}
-                  accessibilityState={{ selected: category === item }}
-                  disabled={!!busy || locked}
-                  onPress={() =>
-                    void run('category-draft', async () => {
-                      await api.saveVehicleCategory(item);
-                      setCategory(item);
-                    })
-                  }
-                  style={[s.category, category === item && s.selected]}
-                >
-                  <View style={s.iconBox}>
-                    <VehicleAvatar vehicle={item} size={64} />
-                  </View>
-                  <Text style={s.categoryText}>{CATEGORY_LABELS[item]}</Text>
-                  {category === item ? (
-                    <Icon name="check_circle" size={22} color={palette.green} />
-                  ) : null}
-                </Pressable>
-              ))}
-              <View style={s.spacer} />
-              <Action
-                title="CONTINUE"
-                disabled={!category || locked || !!busy}
-                busy={busy === 'category'}
-                onPress={() =>
-                  category &&
-                  void run(
-                    'category',
-                    () => api.saveVehicleCategory(category),
-                    'KYC',
-                  )
-                }
-              />
-            </>
-          ) : null}
           {step === 'KYC' ? (
             <>
-              <Text style={s.step}>STEP 3 OF 4</Text>
-              <Text style={s.title}>Identity verification</Text>
-              {!kycEnabled ||
-              !uploadEnabled ||
-              summary.kyc?.status === 'PROVIDER_UNAVAILABLE' ? (
-                <Notice title="Identity verification unavailable">
-                  Identity verification is securely disabled until approved
-                  policy, private storage, and malware scanning are configured.
-                </Notice>
-              ) : null}
-              {summary.kyc?.rejectionReason ? (
-                <Notice title="Action Required" danger>
-                  {summary.kyc.rejectionReason}
-                </Notice>
-              ) : null}
-              {!summary.kyc ||
-              ['EXPIRED', 'REJECTED'].includes(summary.kyc.status) ? (
-                <Action
-                  title="Start identity verification"
-                  disabled={
-                    locked || !kycEnabled || !summary.profileComplete || !!busy
-                  }
-                  busy={busy === 'kyc-start'}
-                  onPress={() => void run('kyc-start', () => api.startKyc())}
-                />
-              ) : null}
-              {summary.kyc ? (
-                <>
-                  <Badge status={summary.kyc.status} />
-                  {documents(
-                    'KYC',
-                    summary.requiredDocuments.kyc,
-                    summary.kyc.documents,
-                    summary.kyc.id,
-                    kycEditable,
-                  )}
-                </>
-              ) : null}
-              {summary.capabilities?.licenceNumberEnabled && !profileLocked ? (
-                <>
-                  <Field
-                    title="Driving licence number (optional, protected)"
-                    value={profile.drivingLicenseNumber ?? ''}
-                    onChange={value =>
-                      setField('drivingLicenseNumber', value.toUpperCase())
-                    }
-                    secureTextEntry
-                    maxLength={50}
-                  />
-                  <Field
-                    title="Licence expiry (YYYY-MM-DD, optional)"
-                    value={profile.licenceExpiresOn ?? ''}
-                    onChange={value => setField('licenceExpiresOn', value)}
-                    maxLength={10}
-                  />
-                  <Field
-                    title="Licence vehicle classes (optional, comma-separated)"
-                    value={licenceClasses}
-                    onChange={setLicenceClasses}
-                    maxLength={200}
-                  />
-                  <Action
-                    title="Save licence information"
-                    disabled={!!busy}
-                    onPress={() =>
-                      void run('profile', async () => {
-                        await api.updateProfile({
-                          ...profile,
-                          licenceVehicleClasses: licenceClasses
-                            .toUpperCase()
-                            .split(',')
-                            .map(item => item.trim())
-                            .filter(Boolean),
-                        });
-                        setProfile(current => ({
-                          ...current,
-                          drivingLicenseNumber: undefined,
-                        }));
-                      })
-                    }
-                  />
-                </>
-              ) : null}
-              {kycEditable && summary.requiredDocuments.kyc.length > 0 ? (
-                <Action
-                  title="Submit KYC for admin review"
-                  disabled={!kycReady || !kycEnabled || !!busy}
-                  busy={busy === 'kyc-submit'}
-                  onPress={() =>
-                    summary.kyc &&
-                    void run(
-                      'kyc-submit',
-                      () => api.submitKyc(summary.kyc!.id),
-                      'STATUS',
-                    )
-                  }
-                />
-              ) : null}
-              {summary.kyc?.status === 'VERIFIED' ? (
-                <Text style={s.success}>Identity verified</Text>
-              ) : null}
-              <Action
-                title="Continue to vehicle details"
-                secondary
-                disabled={!summary.profileComplete || locked}
-                onPress={() => go('VEHICLE')}
-              />
+              {(!kycEnabled || !uploadEnabled || summary.kyc?.status === 'PROVIDER_UNAVAILABLE') && (
+                <Notice title="Identity verification unavailable">Uploads are securely disabled. Please try again later.</Notice>
+              )}
+              {summary.kyc?.status === 'REJECTED' && summary.kyc.rejectionReason && (
+                <Notice title="Action required" danger>{summary.kyc.rejectionReason}</Notice>
+              )}
+              {summary.kyc && !kycEditable && <Badge status={summary.kyc.status} />}
+              {summary.kyc && (['EXPIRED','REJECTED','PROVIDER_UNAVAILABLE'].includes(summary.kyc.status)||!!(summary.kyc.expiresAt&&Date.parse(summary.kyc.expiresAt)<=Date.now())) ? (
+                <Action title="Restart identity verification" disabled={locked || !kycEnabled || !uploadEnabled || !summary.profileComplete || !!busy}
+                  onPress={()=>void run('kyc-start',()=>api.startKyc())} />
+              ) : (
+                <IdentityDocuments summary={summary} busy={!!busy} scroll={identityScroll}
+                  editable={canUploadIdentity} enabled={kycEnabled && uploadEnabled}
+                  ready={!!summary.kyc && kycReady}
+                  documents={documents('KYC',summary.requiredDocuments.kyc,summary.kyc?.documents??[],summary.kyc?.id??'',canUploadIdentity)}
+                  submit={fields=>{
+                    const id=summary.kyc?.id;
+                    if(!id || !kycReady || !canUploadIdentity || picking.current) return;
+                    void run('kyc-submit',async()=>{
+                      if(Object.keys(fields).length){
+                        const updated={...profileForm(summary),...fields};
+                        await api.updateProfile(updated);
+                        setProfile({...updated,drivingLicenseNumber:undefined});
+                      }
+                      await api.submitKyc(id);
+                    },!vehicle || canEditVehicle?'VEHICLE':'STATUS');
+                  }} />
+              )}
+              {summary.kyc?.status==='VERIFIED' && <Text style={s.success}>Identity verified</Text>}
+              {!vehicleLocked && <Action title="Continue to vehicle details" secondary disabled={!summary.profileComplete || locked || !!busy} onPress={()=>go('VEHICLE')}/>}
             </>
           ) : null}
           {step === 'VEHICLE' ? (
             <>
-              <Text style={s.step}>STEP 4 OF 4</Text>
-              <Text style={s.title}>Almost ready to drive.</Text>
-              <Text style={s.body}>
-                Provide vehicle information and upload the required documents to
-                verify your ride.
-              </Text>
-              <Text style={s.section}>BASIC INFORMATION</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => go('CATEGORY')}
-              >
-                <Text style={s.link}>
-                  {category
-                    ? CATEGORY_LABELS[category]
-                    : 'Select vehicle category'}
-                </Text>
-              </Pressable>
-              <Field
-                title="Manufacturer and model"
-                value={makeModel}
-                onChange={setMakeModel}
-                editable={!vehicle || canEditVehicle || replacement}
-                maxLength={100}
+              {vehicleDirty&&<Notice title="Unsaved vehicle changes">Save before uploading documents or submitting for review.</Notice>}
+              {!uploadEnabled&&<Notice title="Secure upload unavailable">Try again later.</Notice>}
+              <VehicleDetails category={category} option={option} scroll={identityScroll}
+                registration={registration} model={makeModel} onReg={setRegistration} onModel={setMakeModel}
+                change={()=>go('CATEGORY')} busy={!!busy} saved={!!vehicle&&!replacement}
+                fieldsLocked={!!requestedType(vehicle)} editable={!locked&&(!vehicle||canEditVehicle||replacement)} dirty={vehicleDirty}
+                replacement={replacement} reason={replacementReason} setReason={setReplacementReason}
+                save={()=>{
+                  if(!category||!validPlate(registration)||makeModel.trim().length<2||locked)return;
+                  const input={category,variant:option?.id,registrationNumber:canonicalPlate(registration),makeModel:makeModel.trim()};
+                  void run('vehicle',async()=>{
+                    if(replacement) await api.requestReplacement({...input,reason:replacementReason.trim()});
+                    else if(vehicle&&canEditVehicle)await api.updateVehicle(vehicle.id,input);
+                    else if(!vehicle)await api.createVehicle(input);
+                  });
+                }}
+                count={vehicle&&!replacement&&!vehicleDirty?vehicleTypes.filter(t=>documentsReady(vehicle.documents,[t])).length:0}
+                total={vehicleTypes.length}
+                documents={documents('VEHICLE',vehicleTypes,vehicle&&!replacement&&!vehicleDirty?vehicle.documents:[],vehicle?.id??'',canEditVehicle&&!vehicleDirty&&!replacement)}
+                canSubmit={vehicleReady&&canEditVehicle&&uploadEnabled}
+                submit={()=>vehicle&&vehicleReady&&canEditVehicle&&!picking.current&&void run('vehicle-submit',()=>api.submitVehicle(vehicle.id),'STATUS')}
               />
-              <Field
-                title="Registration number"
-                value={registration}
-                onChange={value => setRegistration(value.toUpperCase())}
-                editable={!vehicle || canEditVehicle || replacement}
-                maxLength={30}
-              />
-              <Text style={s.caption}>
-                Enter exactly as shown on the RC. Verified vehicle identity
-                requires reverification.
-              </Text>
-              {replacement ? (
-                <Field
-                  title="Reason for vehicle replacement"
-                  value={replacementReason}
-                  onChange={setReplacementReason}
-                  multiline
-                  maxLength={1000}
-                />
-              ) : null}
-              {(!vehicle || canEditVehicle || replacement) && !locked ? (
-                <Action
-                  title={
-                    replacement
-                      ? 'Request vehicle replacement'
-                      : 'Save vehicle details'
-                  }
-                  busy={busy === 'vehicle'}
-                  disabled={
-                    !!busy ||
-                    !category ||
-                    makeModel.trim().length < 2 ||
-                    !/^[A-Z0-9][A-Z0-9 -]{3,29}$/.test(registration) ||
-                    (replacement && replacementReason.trim().length < 3)
-                  }
-                  onPress={() =>
-                    category &&
-                    void run('vehicle', () => {
-                      const input = {
-                        category,
-                        registrationNumber: registration,
-                        makeModel: makeModel.trim(),
-                      };
-                      return replacement
-                        ? api.requestReplacement({
-                            ...input,
-                            reason: replacementReason,
-                          })
-                        : canEditVehicle && vehicle
-                        ? api.updateVehicle(vehicle.id, input)
-                        : api.createVehicle(input);
-                    })
-                  }
-                />
-              ) : null}
-              {vehicle?.active && !replacement && !locked ? (
-                <Action
-                  title="Change vehicle — reverification required"
-                  secondary
-                  onPress={() => {
-                    setReplacement(true);
-                    setRegistration('');
-                    setMakeModel('');
-                  }}
-                />
-              ) : null}
-              <Text style={s.section}>REQUIRED DOCUMENTS & PHOTOGRAPHS</Text>
-              {!uploadEnabled ? (
-                <Notice title="Secure upload unavailable">
-                  Uploads are unavailable until secure storage and malware
-                  scanning are configured.
-                </Notice>
-              ) : null}
-              {vehicle && !replacement ? (
-                documents(
-                  'VEHICLE',
-                  currentVehicleTypes,
-                  vehicle.documents,
-                  vehicle.id,
-                  canEditVehicle,
-                )
-              ) : (
-                <Notice title="Save vehicle first">
-                  {vehicleTypes.length
-                    ? `Approved requirements: ${vehicleTypes
-                        .map(label)
-                        .join(', ')}.`
-                    : 'Document requirements for this category have not been published.'}
-                </Notice>
-              )}
-              {vehicle?.rejectionReason ? (
-                <Notice title="Action Required" danger>
-                  {vehicle.rejectionReason}
-                </Notice>
-              ) : null}
-              {canEditVehicle && !replacement ? (
-                <Action
-                  title="SUBMIT FOR VERIFICATION →"
-                  disabled={!vehicleReady || !!busy}
-                  busy={busy === 'vehicle-submit'}
-                  onPress={() =>
-                    vehicle &&
-                    void run(
-                      'vehicle-submit',
-                      () => api.submitVehicle(vehicle.id),
-                      'STATUS',
-                    )
-                  }
-                />
-              ) : null}
-              <Action
-                title="Review saved information"
-                secondary
-                onPress={() => go('REVIEW')}
-              />
+              {vehicle?.active&&!replacement&&!locked&&<Action title="Change vehicle — reverification required" secondary onPress={()=>{setReplacement(true);setRegistration('');setMakeModel('');setVariant(undefined);setCategory(null)}}/>}
+              {vehicle&&<Action title="Review saved information" secondary onPress={()=>go('REVIEW')}/>}
             </>
           ) : null}
           {step === 'REVIEW' ? (
@@ -925,7 +674,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
                 <Text style={s.cardTitle}>Vehicle</Text>
                 <Text style={s.body}>
                   {vehicle
-                    ? `${CATEGORY_LABELS[vehicle.category]} · ${
+                    ? `${vehicles.find(item=>item.id===vehicle.variant)?.title??CATEGORY_LABELS[vehicle.category]} · ${
                         vehicle.makeModel
                       } · ${vehicle.registrationNumber}`
                     : 'Vehicle information not saved'}
@@ -996,67 +745,6 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
               />
             </>
           ) : null}
-          {step === 'STATUS' ? (
-            <>
-              <Notice
-                title={verificationTitle}
-                danger={
-                  locked ||
-                  summary.kyc?.status === 'NEEDS_CORRECTION' ||
-                  vehicle?.status === 'REJECTED'
-                }
-              >
-                {summary.eligible
-                  ? 'Your account is eligible.'
-                  : 'Complete the remaining requirements. Check your profile and review status while verification is pending.'}
-              </Notice>
-              <Badge status={summary.approvalStatus} />
-              <Text style={s.section}>IDENTITY DOCUMENTS</Text>
-              {documents(
-                'KYC',
-                summary.requiredDocuments.kyc,
-                summary.kyc?.documents ?? [],
-                summary.kyc?.id ?? '',
-                false,
-              )}
-              {summary.kyc?.rejectionReason ? (
-                <Notice title="Identity correction" danger>
-                  {summary.kyc.rejectionReason}
-                </Notice>
-              ) : null}
-              <Action
-                title="View identity / resolve corrections"
-                secondary
-                disabled={locked}
-                onPress={() => go('KYC')}
-              />
-              <Text style={s.section}>VEHICLE DOCUMENTS</Text>
-              {documents(
-                'VEHICLE',
-                currentVehicleTypes,
-                vehicle?.documents ?? [],
-                vehicle?.id ?? '',
-                false,
-              )}
-              {vehicle?.rejectionReason ? (
-                <Notice title="Vehicle correction" danger>
-                  {vehicle.rejectionReason}
-                </Notice>
-              ) : null}
-              <Action
-                title="View vehicle / resolve corrections"
-                secondary
-                disabled={locked}
-                onPress={() => go('VEHICLE')}
-              />
-              <Action
-                title="Refresh status"
-                busy={busy === 'refresh'}
-                disabled={!!busy}
-                onPress={() => void run('refresh', async () => {})}
-              />
-            </>
-          ) : null}
           {step === 'HOME' ? (
             <>
               <Text style={s.step}>DRIVER ACCOUNT</Text>
@@ -1117,7 +805,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           {step === 'HELP' ? <SupportContactPanel showAccountDeletion /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
-      <View style={s.tabs}>
+      {step !== "KYC" && step !== "VEHICLE" && <View style={s.tabs}>
         {(
           [
             ['HOME', 'home', 'Home'],
@@ -1131,7 +819,7 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
             accessibilityRole="tab"
             accessibilityState={{ selected: step === target }}
             accessibilityLabel={title}
-            onPress={() => go(target)}
+            onPress={() => { setSection('Home'); go(target); }}
             style={s.tab}
           >
             <Icon
@@ -1142,13 +830,12 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
             <Text style={s.tabLabel}>{title}</Text>
           </Pressable>
         ))}
-      </View>
-      <Modal
-        visible={!!preview}
+      </View>}
+      <Modal visible={!!preview}
         onRequestClose={() => setPreview(null)}
         animationType="slide"
       >
-        <SafeAreaView style={s.safe}>
+        <SafeAreaView style={[s.safe,(step==="KYC"||step==="VEHICLE")&&{backgroundColor:"#fff"}]}>
           <Action
             title="Close private preview"
             onPress={() => setPreview(null)}
@@ -1167,10 +854,13 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
           ) : null}
         </SafeAreaView>
       </Modal>
+      {alerts}
     </SafeAreaView>
   );
 };
 const s = StyleSheet.create({
+  limitedBody: { paddingHorizontal: 16, paddingVertical: 12, gap: 15 },
+  explanation: { color: palette.ink, fontSize: 15, lineHeight: 22 },
   safe: { flex: 1, backgroundColor: '#FAFBFD' },
   grow: { flex: 1 },
   header: {

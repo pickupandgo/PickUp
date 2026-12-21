@@ -56,7 +56,7 @@ test('Settings has unique working destinations and the actual selected language'
   const view = await mount(<SettingsScreen navigation={navigation as never} />);
   const rows = view.root.findAllByType(SettingsRow);
   expect(rows.map(row => row.props.label)).toEqual([
-    'Language', 'Notification settings', 'Privacy & permissions', 'Delete account', 'Help & support',
+    'भाषा', 'नोटिफ़िकेशन सेटिंग्स', 'गोपनीयता और अनुमतियाँ', 'अकाउंट हटाएँ', 'मदद और सहायता',
   ]);
   expect(rows[0].props.value).toBe('Hindi');
   await act(async () => {
@@ -112,20 +112,19 @@ test('Privacy links to the permission page and routes privacy requests to suppor
   await act(async () => view.unmount());
 });
 test('notification switches keep the confirmed value when saving fails', async () => {
-  const initial = { tripRequests: true, tripUpdates: true, walletPayments: true,
-    verification: true, announcements: true, soundEnabled: true };
+  const initial = { pushEnabled: true, soundEnabled: true };
   const api = jest.spyOn(notificationApi, 'notificationPreferences')
     .mockResolvedValueOnce(initial)
     .mockRejectedValueOnce(new Error('Network unavailable'))
-    .mockResolvedValueOnce({ ...initial, tripRequests: false });
+    .mockResolvedValueOnce({ ...initial, pushEnabled: false });
   const view = await mount(<NotificationPreferences />);
-  const toggle = () => view.root.findAllByType(Switch).find(node => node.props.accessibilityLabel === 'Trip requests')!;
+  const toggle = () => view.root.findAllByType(Switch).find(node => node.props.accessibilityLabel === 'Push notifications')!;
   expect(toggle().props.value).toBe(true);
   await act(async () => toggle().props.onValueChange(false));
   expect(text(view)).toContain('Your change was not saved');
   expect(toggle().props.value).toBe(true);
   await act(async () => toggle().props.onValueChange(false));
-  expect(api).toHaveBeenLastCalledWith({ tripRequests: false });
+  expect(api).toHaveBeenLastCalledWith({ pushEnabled: false });
   expect(toggle().props.value).toBe(false);
   await act(async () => view.unmount());
 });

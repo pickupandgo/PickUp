@@ -188,7 +188,7 @@ const ActiveTripHero: React.FC<{ trip: ActiveTrip; onOpen: () => void }> = ({
 // ─── Screen ────────────────────────────────────────────────────────
 
 export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, testID }) => {
-  const { requestPermission } = useDriverLocation();
+  const { requestPermission } = useDriverLocation(false);
   const { t } = useI18n();
   const recovery = useTripResource(undefined, false);
   const activeTrip = recovery.trip;
@@ -202,7 +202,9 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
     : collectable;
   const tracking = TrackingService.getInstance();
   const online = useSyncExternalStore(tracking.subscribeOnline, tracking.getOnline);
-  const connectionHealth = useConnectionHealth();
+  const unconfirmed = useSyncExternalStore(tracking.subscribeOnline, tracking.getUnconfirmed ?? (() => false));
+  const offlinePending = useSyncExternalStore(tracking.subscribeOnline, tracking.getOfflinePending ?? (() => false));
+  const connectionHealth = useConnectionHealth((online && !offlinePending) || !!activeTrip);
   const offerState = useSyncExternalStore(incomingOffers.subscribe, incomingOffers.getSnapshot);
   const [sheetMode, setSheetMode] = useState<'none' | 'go_live' | 'go_offline'>('none');
   const [availabilityConfirmed, setAvailabilityConfirmed] = useState(true);
@@ -246,6 +248,10 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
       setAvailabilityConfirmed(true);
     } catch (cause) {
       if (!current()) return;
+      if (!value && tracking.getOfflinePending?.()) {
+        setAvailabilityConfirmed(true);
+        return;
+      }
       if (cause instanceof EngineApiError && cause.code === 'DRIVER_BUSY') {
         setAvailabilityConfirmed(true);
         TripController.getInstance().loadInitialTrip().catch(() => {});
@@ -258,7 +264,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
       availabilityLock.current = false;
       if (current()) setAvailabilityBusy(false);
     }
-  }, [requestPermission, t]);
+  }, [requestPermission, t, tracking]);
 
   const confirmToggleLive = useCallback((value: boolean) => {
     setSheetMode('none'); void updateAvailability(value);
@@ -290,14 +296,28 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
 
   const isLive = online;
   // Recovering a trip does not require opting in to new offers / Go Live.
-  const mode: DriverMode = activeTrip ? 'active_trip' : isLive && availabilityConfirmed && recovery.status === 'ready' ? 'searching' : 'offline';
+  const mode: DriverMode = activeTrip ? 'active_trip' : isLive && !unconfirmed && availabilityConfirmed && !availabilityBusy && recovery.status === 'ready' ? 'searching' : 'offline';
 
   // Advertise availability + poll for offers only while live and not already on a trip.
   useDriverDispatch({ enabled: mode === 'searching' });
   const dispatchError = offerState.error;
+  // Only animate the native refresh indicator for a deliberate pull.
+  // Focus, reconnect and trip changes already update the individual cards.
+  const [pulling, setPulling] = useState(false);
+  const refreshHome = () => {
+    const refresh = dashboard.refresh().catch(() => {});
+    if (recovery.status === 'error') {
+      void TripController.getInstance().loadInitialTrip().catch(() => {});
+    }
+    return refresh;
+  };
+  const onPull = () => {
+    setPulling(true);
+    void refreshHome().finally(() => setPulling(false));
+  };
   const resumeDispatch = () => { void incomingOffers.refresh(); };
 
-  const statusLabel = availabilityBusy ? 'Updating...' : !availabilityConfirmed ? 'Unconfirmed' :
+  const statusLabel = availabilityBusy ? 'Updating...' : offlinePending ? 'Offline pending' : unconfirmed || !availabilityConfirmed ? 'Unconfirmed' :
     isLive ? "You're online" : "You're offline";
   const canToggle = (isLive || recovery.status === 'ready') && !availabilityBusy;
 
@@ -318,10 +338,9 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={dashboard.vehicle.loading || dashboard.wallet.loading || dashboard.today.loading}
-          onRefresh={() => { dashboard.refresh().catch(() => undefined); }} />}>
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />}>
         <View style={styles.content}>
-          {(isLive || activeTrip) && connectionHealth !== 'CONNECTED' ? <Text style={styles.heroSubtitle} accessibilityLiveRegion="polite">{connectionHealth === 'STALE' ? 'Location connection stale' : connectionHealth === 'RECONNECTING' ? 'Reconnecting' : 'Waiting for location connection'}</Text> : null}
+          {((isLive && !offlinePending) || activeTrip) && connectionHealth !== 'CONNECTED' ? <Text style={styles.heroSubtitle} accessibilityLiveRegion="polite">{connectionHealth === 'STALE' ? 'Location connection stale' : connectionHealth === 'RECONNECTING' ? 'Reconnecting' : 'Waiting for location connection'}</Text> : null}
           <CollectPaymentBanner trips={otherCollections} onPress={handleCollect} />
 
           {availabilityError || dispatchError ? (
@@ -335,10 +354,8 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             </Pressable>
           ) : null}
 
-          {recovery.status === 'error' ? (
-            <Pressable accessibilityRole="button" onPress={() => {
-              TripController.getInstance().loadInitialTrip().catch(() => {});
-            }}>
+          {recovery.status === 'error' && !offlinePending ? (
+            <Pressable accessibilityRole="button" onPress={refreshHome}>
               <Text style={{ ...typography.bodyMd, color: colors.error }} accessibilityRole="alert">
                 Could not refresh trip status. Tap to retry.
               </Text>
@@ -348,7 +365,9 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
           {activeTrip ? (
             <View>
               <ActiveTripHero trip={activeTrip} onOpen={handleOpenTrip} />
-              {isLive ? (
+              {offlinePending ? (
+                <Text style={styles.afterTripAction}>Offline pending. Tracking continues for this trip.</Text>
+              ) : isLive ? (
                 <Pressable accessibilityRole="button" disabled={availabilityBusy}
                   onPress={() => handleToggleLive(false)} style={styles.afterTripAction}>
                   <Text style={styles.afterTripLabel}>Go offline after this trip</Text>
@@ -361,7 +380,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
             <View>
               <View style={styles.availabilityRow}>
                 <View style={styles.availabilityStatus}>
-                  <View style={[styles.statusDot, isLive && availabilityConfirmed && styles.statusDotOnline]} />
+                  <View style={[styles.statusDot, isLive && !unconfirmed && availabilityConfirmed && styles.statusDotOnline]} />
                   <Text style={styles.statusLabel} accessibilityLiveRegion="polite">{statusLabel}</Text>
                 </View>
                 <View style={styles.availabilityDivider} />
@@ -376,7 +395,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
                 </Pressable>
               </View>
               <Text style={styles.availabilityCaption}>
-                {mode === 'searching' ? t('home.availableNearby') : isLive ? 'Waiting for trip status.' : 'Go online to receive trip requests.'}
+                {offlinePending ? 'Location paused. Retrying Offline when connected.' : mode === 'searching' ? t('home.availableNearby') : unconfirmed ? 'Checking availability with the server.' : isLive ? 'Waiting for trip status.' : 'Go online to receive trip requests.'}
               </Text>
             </View>
           )}
@@ -384,7 +403,7 @@ export const DriverHomeScreen: React.FC<DriverHomeScreenProps> = ({ navigation, 
 
           {/* Vehicle */}
           <CurrentVehicleCard compact resource={dashboard.vehicle}
-            onRetry={() => { dashboard.refresh().catch(() => undefined); }}
+            onRetry={refreshHome}
             onManage={() => navigation.getParent()?.navigate('AccountTab', { screen: 'VehicleStatus' })} />
 
           {/* Earnings + Wallet */}

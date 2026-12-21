@@ -14,6 +14,23 @@ beforeEach(() => {
     baseUrl: () => 'https://backend.example.test', fetch: network as ProfileDependencies['fetch'] });
 });
 
+test('reads KYC status and handles profile locking between load and save', async () => {
+  network.mockResolvedValueOnce(response({ ...summary, kyc: {status: 'IN_REVIEW'} })).mockResolvedValueOnce(response(account));
+  expect((await service.load('firebase-partner')).kycStatus).toBe('IN_REVIEW');
+  network.mockResolvedValueOnce(response({ error: { code: 'KYC_INVALID_STATE' } }, 409));
+  await expect(service.saveName('firebase-partner', account.driverId, 'Partner')).rejects.toThrow('correction');
+  expect(network).toHaveBeenCalledTimes(3);
+});
+test('a stalled sign-in token times out without sending a profile change', async () => {
+  jest.useFakeTimers();
+  try {
+    token.mockImplementationOnce(() => new Promise<string>(() => {}));
+    const pending = expect(service.saveName('firebase-partner', account.driverId, 'Partner')).rejects.toThrow('timed out');
+    jest.runOnlyPendingTimers();
+    await pending;
+    expect(network).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
 test('loads actual authenticated /me fields and drops protected document/payment data', async () => {
   const profile = await service.load('firebase-partner');
   expect(profile).toEqual({ driverId: 'driver-account', name: 'Actual Partner', phone: account.phone, email: account.email,

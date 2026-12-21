@@ -314,6 +314,9 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
         ) {
           setQr(null);
           loadTrip().catch(() => undefined);
+        } else if (method === 'CASH') {
+          // A fast failure may batch both busy updates into one render.
+          setQr(previous => previous && { ...previous });
         }
       } finally {
         collecting.current = false;
@@ -329,7 +332,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
   // the customer was paying): show that QR again instead of creating a new one.
   useEffect(() => {
     const api = getPaymentsApi();
-    if (!api || qr || screen.kind !== 'trip') {
+    if (!api || qr || busy || screen.kind !== 'trip') {
       return;
     }
     const availability = collectAvailability(screen.trip);
@@ -343,10 +346,11 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
     const collectionId = availability.collectionId;
     const trip = screen.trip;
     resumedCollection.current = collectionId;
+    let cancelled = false;
     api
       .getCollection(trip.tripId, collectionId)
       .then(collection => {
-        if (!mounted.current) {
+        if (cancelled || !mounted.current || collecting.current) {
           return;
         }
         if (collection.status === 'PENDING' && collection.qr?.url) {
@@ -358,14 +362,19 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
         }
       })
       .catch(() => {
-        resumedCollection.current = null;
+        if (!cancelled) resumedCollection.current = null;
       });
-  }, [screen, qr, loadTrip]);
+    return () => {
+      cancelled = true;
+      resumedCollection.current = null;
+    };
+  }, [screen, qr, busy, loadTrip]);
 
   // While a QR is shown, ask the server until it is paid, expires or is cancelled.
   useEffect(() => {
     const api = getPaymentsApi();
-    if (!qr || !api) {
+    // Restart polling if switching to cash fails while the QR is still open.
+    if (!qr || !api || busy) {
       return undefined;
     }
     watchGeneration.current += 1;
@@ -406,7 +415,7 @@ export const CollectPaymentScreen: React.FC<CollectPaymentScreenProps> = ({
     return () => {
       watchGeneration.current += 1;
     };
-  }, [qr, loadTrip, t]);
+  }, [qr, busy, loadTrip, t]);
 
   usePreventRemove(busy !== null, () => {
     Alert.alert(t('collect.pleaseWait'), t('collect.pleaseWaitMsg'));

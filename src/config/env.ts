@@ -4,8 +4,7 @@
  * Values are provided via a build-time `.env` file and read here through
  * `react-native-config`. See `.env.example` for the available keys.
  *
- * The application operates in mock mode when no backend (API_BASE_URL)
- * is configured.
+ * Missing backend configuration must never simulate successful actions.
  *
  * DO NOT hardcode production URLs or secrets in this file — put them in `.env`.
  */
@@ -40,15 +39,10 @@ const parsePaymentsBaseUrl = (value: string | undefined): string | undefined => 
 
 const PAYMENTS_API_BASE_URL = parsePaymentsBaseUrl(readOptional(Config.PAYMENTS_API_BASE_URL));
 
-/**
- * When true, domain services use mock adapters instead of
- * making real API calls. This is the default when no production
- * backend endpoint has been configured.
- */
-const IS_MOCK_MODE = !EXTERNAL_API_BASE_URL;
+const IS_MOCK_MODE = false;
 
 export interface AppEnvironment {
-  readonly ENABLE_TEST_CANCELLATION?: boolean;
+  readonly PAYMENT_MODE: 'test' | 'live';
   /** Base URL for the REST API. Undefined when no backend is configured. */
   readonly API_BASE_URL: string | undefined;
   /** WebSocket endpoint for real-time features. Undefined when no backend is configured. */
@@ -63,10 +57,10 @@ export interface AppEnvironment {
 }
 
 export const env: AppEnvironment = {
-  ENABLE_TEST_CANCELLATION: Config.ENABLE_TEST_CANCELLATION === 'true',
+  PAYMENT_MODE: Config.PAYMENT_MODE === 'live' ? 'live' : 'test',
   API_BASE_URL: EXTERNAL_API_BASE_URL,
   WS_ENDPOINT: EXTERNAL_WS_ENDPOINT,
-  ENVIRONMENT: 'development',
+  ENVIRONMENT: __DEV__ ? 'development' : Config.PAYMENT_MODE === 'live' ? 'production' : 'staging',
   IS_MOCK_MODE,
   REQUEST_TIMEOUT_MS: 15000,
   googleMapsApiKey: GOOGLE_MAPS_API_KEY,

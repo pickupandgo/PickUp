@@ -22,7 +22,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
   route,
   testID,
 }) => {
-  const { tripId, testOnly = false } = route.params;
+  const { tripId } = route.params;
   const [selectedReason, setSelectedReason] = useState<string | null>(null);
   const [otherDetails, setOtherDetails] = useState('');
 
@@ -34,9 +34,8 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
     navigation.navigate('CancellationProcessing', {
       tripId,
       reason,
-      testOnly,
     });
-  }, [navigation, tripId, reason, testOnly, validReason]);
+  }, [navigation, tripId, reason, validReason]);
 
   const renderItem = ({ item }: { item: { readonly id: string; readonly label: string } }) => {
     const isSelected = item.id === selectedReason;
@@ -60,7 +59,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
   return (
     <SafeAreaView style={styles.safeArea} testID={testID}>
       <AppHeader
-        title={testOnly ? 'Test cancel trip' : cancellationLabels.title}
+        title={cancellationLabels.title}
         onBackPress={() => navigation.goBack()}
         showBackButton
       />
@@ -90,7 +89,7 @@ export const CancellationReasonScreen: React.FC<CancellationReasonScreenProps> =
         ) : null}
 
         <PrimaryButton
-          label={testOnly ? 'CONFIRM TEST CANCELLATION' : cancellationLabels.confirmLabel}
+          label={cancellationLabels.confirmLabel}
           onPress={handleConfirm}
           disabled={!validReason}
           style={styles.confirmButton}

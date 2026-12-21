@@ -55,6 +55,8 @@ export type LedgerEntryTypeDto =
   | 'ADJUSTMENT';
 
 export interface WalletDto {
+  readonly topUpMinPaise?: number;
+  readonly topUpMaxPaise?: number;
   readonly walletId: string;
   readonly status: WalletStatusDto;
   readonly balancePaise: number;
@@ -62,6 +64,9 @@ export interface WalletDto {
 }
 
 export interface WalletTransactionDto {
+  readonly tripId?: string;
+  readonly cashFarePaise?: number;
+  readonly paymentMethod?: string;
   readonly id: string;
   readonly type: LedgerEntryTypeDto;
   readonly direction: 'CREDIT' | 'DEBIT';
@@ -348,7 +353,10 @@ export function createPaymentsApi(client: PaymentsClient): PaymentsApi {
 
     async getTripEarning(tripId) {
       text(tripId, 'payment trip id', UUID_PATTERN);
-      const value = await client.request({ method: 'GET', path: `/v1/earnings/trip/${tripId}` });
+      const value = await client.request({
+        method: 'GET',
+        path: `/v1/earnings/trip/${tripId}`,
+      });
       if (value === null) return null;
       const earning = parseEarning(value);
       if (earning.tripId !== tripId) invalid('earning trip identity');
@@ -421,6 +429,8 @@ function parseWallet(value: unknown): WalletDto {
   }
   return {
     walletId: text(json.walletId, 'wallet id'),
+    topUpMinPaise: json.topUpMinPaise == null ? undefined : wholeNumber(json.topUpMinPaise, 'recharge minimum'),
+    topUpMaxPaise: json.topUpMaxPaise == null ? undefined : wholeNumber(json.topUpMaxPaise, 'recharge maximum'),
     status: oneOf(json.status, WALLET_STATUSES, 'wallet status'),
     balancePaise: wholeNumber(json.balancePaise, 'wallet balance'),
     updatedAt: text(json.updatedAt, 'wallet timestamp'),
@@ -431,6 +441,15 @@ function parseTransaction(value: unknown): WalletTransactionDto {
   const json = record(value, 'transaction');
   return {
     id: text(json.id, 'transaction id'),
+    tripId: json.tripId == null ? undefined : text(json.tripId, 'trip id'),
+    cashFarePaise:
+      json.cashFarePaise == null
+        ? undefined
+        : wholeNumber(json.cashFarePaise, 'cash fare'),
+    paymentMethod:
+      json.paymentMethod == null
+        ? undefined
+        : text(json.paymentMethod, 'method'),
     type: oneOf(json.type, ENTRY_TYPES, 'transaction type'),
     direction: oneOf(
       json.direction,

@@ -48,7 +48,7 @@ export const MultiStopJourneyScreen: React.FC<MultiStopJourneyScreenProps> = ({
   const mapLayout = useTripMapLayout();
   const { currentLocation } = useDriverLocation();
   const trip = useLiveTrip(route.params.tripId);
-  const { route: routingData } = useTripRoute({ tripId: route.params.tripId });
+  const { route: routingData } = useTripRoute({ tripId: route.params.tripId, currentLocation });
 
   const handleNavigateToStop = useCallback(
     (stopId: string) => {

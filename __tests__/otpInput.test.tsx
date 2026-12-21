@@ -151,3 +151,27 @@ test('configures platform OTP suggestions without SMS permissions or a one-chara
   }
 });
 
+
+test('fast native typing keeps the prefix across a delayed focus change', async () => {
+  await enter('1'); await enter('2', 1); await enter('23', 1); await enter('234', 1);
+  await enter('5', 4); await enter('56', 4);
+  expect(value()).toBe('123456');
+  expect(completed).toHaveBeenCalledTimes(1);
+});
+
+test('login receives rapid digits and autofill in one native editor', async () => {
+  await act(() => renderer.update(<OTPInput singleField value="" onChange={changed} onComplete={completed} />));
+  expect(cells()).toHaveLength(1);
+  await enter('12 34-56');
+  expect(changed).toHaveBeenLastCalledWith('123456');
+  await act(() => renderer.update(<OTPInput singleField value="123456" onChange={changed} onComplete={completed} />));
+  expect(completed).toHaveBeenCalledTimes(1);
+});
+
+test('handover keeps only the boxed digits visible while accepting one native edit', async () => {
+  await act(() => renderer.update(<OTPInput singleField length={4} value="1234" onChange={changed} />));
+  expect(cells()).toHaveLength(1);
+  expect(StyleSheet.flatten(cells()[0].props.style).opacity).toBe(0);
+  await enter('5678');
+  expect(changed).toHaveBeenCalledWith('5678');
+});

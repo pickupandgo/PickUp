@@ -1,5 +1,5 @@
 import type { User } from '@react-native-firebase/auth';
-import { FirebaseAuthService } from '../src/services/auth/AuthService';
+import { FirebaseAuthService, OtpCooldownManager } from '../src/services/auth/AuthService';
 import { LocalAvatarStore } from '../src/services/account/LocalAvatarStore';
 
 const mockSession: { currentUser: User | null } = { currentUser: null };
@@ -123,6 +123,66 @@ describe('Firebase session restoration never reuses an obsolete identity', () =>
     mockSession.currentUser = null;
     resolve('synthetic-obsolete-token');
     await asserted;
+    expect(mockSetToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('phone confirmation ownership', () => {
+  const phone = '+919000000000';
+  const confirm = jest.fn();
+  const send = jest.fn(async () => ({ confirm }));
+  let auth: FirebaseAuthService;
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockSession.currentUser = null;
+    Object.assign(mockSession, { signInWithPhoneNumber: send });
+    auth = new FirebaseAuthService();
+    jest.spyOn(auth, 'getRemainingCooldown').mockReturnValue(0);
+    await auth.requestOtp(phone);
+  });
+  afterEach(() => {
+    OtpCooldownManager.getInstance().clearCooldown(phone);
+    jest.restoreAllMocks();
+    mockSession.currentUser = null;
+  });
+  it('resumes during cooldown and prevents forced duplicate sends', async () => {
+    jest.spyOn(auth, 'getRemainingCooldown').mockReturnValue(30);
+    await auth.requestOtp(phone);
+    await expect(auth.requestOtp(phone, true)).rejects.toThrow('wait');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('rejects a missing or changed phone and non-digit code before Firebase', async () => {
+    for (const number of ['', 'bad', '+919000000001']) {
+      await expect(auth.verifyOtp(number, '123456')).rejects.toThrow('session');
+    }
+    await expect(auth.verifyOtp(phone, 'abcdef')).rejects.toThrow('6-digit');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+  it('allows correcting a typo and consumes the challenge on success', async () => {
+    const user = { uid: 'a', phoneNumber: phone, getIdToken: async () => 'fixture' } as User;
+    confirm.mockRejectedValueOnce({code:'auth/invalid-verification-code'}).mockResolvedValueOnce({user});
+    await expect(auth.verifyOtp(phone, '123456')).rejects.toThrow('Incorrect');
+    mockSession.currentUser = user;
+    await expect(auth.verifyOtp(phone, '654321')).resolves.toMatchObject({ token: 'fixture' });
+    expect(auth.hasActiveSession(phone)).toBe(false);
+  });
+  it('clears an expired session', async () => {
+    confirm.mockRejectedValueOnce({ code: 'auth/session-expired' });
+    await expect(auth.verifyOtp(phone, '123456')).rejects.toThrow('expired');
+    expect(auth.hasActiveSession(phone)).toBe(false);
+  });
+  it('blocks concurrent verification, resend and stale token writes', async () => {
+    const user = { uid: 'a', phoneNumber: phone, getIdToken: async () => {
+      mockSession.currentUser = null;
+      return 'obsolete';
+    } } as User;
+    mockSession.currentUser = user;
+    confirm.mockResolvedValueOnce({user});
+    await Promise.all([
+      expect(auth.verifyOtp(phone, '123456')).rejects.toThrow('changed'),
+      expect(auth.verifyOtp(phone, '123456')).rejects.toThrow('progress'),
+      expect(auth.requestOtp(phone, true)).rejects.toThrow('progress'),
+    ]);
     expect(mockSetToken).not.toHaveBeenCalled();
   });
 });

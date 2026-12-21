@@ -135,7 +135,7 @@ the upload certificate fingerprint in Play Console to verify the selected key.
 
 The default version code is 6. Check the highest uploaded version code in Play
 Console and set `DRIVER_PLAY_VERSION_CODE` if that default is already in use.
-Use `ENABLE_TEST_CANCELLATION=false` for release. From `android/`, run
+Set PAYMENT_MODE=test for internal testing and PAYMENT_MODE=live for release. Both builds require HTTPS API_BASE_URL and PAYMENTS_API_BASE_URL. From `android/`, run
 `./gradlew :app:bundleRelease` for a Play bundle or `./gradlew :app:assembleInternal`
 for a separately named, debug-signed device test APK.
 

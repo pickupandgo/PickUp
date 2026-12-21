@@ -8,7 +8,7 @@ const pickupGreen = '#2D6A4F';
 
 // Match the Customer trip map palette and keep the road ahead readable.
 export const tripMapStyle: MapStyleElement[] = [
-  { elementType: 'geometry', stylers: [{ color: colors.surfaceContainerLow }] },
+  { elementType: 'geometry', stylers: [{ color: '#E7EDF3' }] },
   { elementType: 'labels.text.fill', stylers: [{ color: colors.secondary }] },
   {
     elementType: 'labels.text.stroke',
@@ -22,7 +22,7 @@ export const tripMapStyle: MapStyleElement[] = [
   {
     featureType: 'road',
     elementType: 'geometry.stroke',
-    stylers: [{ color: colors.surface }],
+    stylers: [{ color: '#BFCBD8' }],
   },
   {
     featureType: 'road',

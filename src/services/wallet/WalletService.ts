@@ -1,5 +1,4 @@
 import type { WalletBalance, Transaction } from '../../types/wallet';
-import { mockWalletBalance, mockTransactions } from '../../data/mockData';
 import { getPaymentsApi } from '../payments';
 import type { PaymentsApi } from '../payments/paymentsApi';
 import { PaymentsApiError } from '../payments/paymentsErrors';
@@ -21,13 +20,9 @@ export interface IWalletService {
 }
 
 /** Where wallet data comes from in this build. */
-export type WalletMode = 'backend' | 'mock' | 'unavailable';
+export type WalletMode = 'backend' | 'unavailable';
 
 const PAGE_SIZE = 20;
-
-function delay(ms: number): Promise<void> {
-  return new Promise<void>(resolve => setTimeout(resolve, ms));
-}
 
 /** The payments + wallet backend (PAYMENTS_API_BASE_URL). */
 export class BackendWalletService implements IWalletService {
@@ -46,20 +41,7 @@ export class BackendWalletService implements IWalletService {
   }
 }
 
-/** Development builds without a payments backend: sample data, read-only. */
-export class MockWalletService implements IWalletService {
-  async getBalance(): Promise<WalletBalance> {
-    await delay(300);
-    return mockWalletBalance;
-  }
-
-  async getTransactions(cursor?: string): Promise<TransactionPage> {
-    await delay(300);
-    return { items: cursor ? [] : [...mockTransactions], nextCursor: null };
-  }
-}
-
-/** Release builds without a payments backend. Never falls back to sample data. */
+/** Builds without a payments backend. Never falls back to sample data. */
 export class UnavailableWalletService implements IWalletService {
   async getBalance(): Promise<WalletBalance> {
     throw notConfigured();
@@ -85,7 +67,7 @@ export class WalletService {
     if (getPaymentsApi()) {
       return 'backend';
     }
-    return __DEV__ ? 'mock' : 'unavailable';
+    return 'unavailable';
   }
 
   static getInstance(): IWalletService {
@@ -94,9 +76,7 @@ export class WalletService {
       if (api) {
         WalletService.instance = new BackendWalletService(api);
       } else {
-        WalletService.instance = __DEV__
-          ? new MockWalletService()
-          : new UnavailableWalletService();
+        WalletService.instance = new UnavailableWalletService();
       }
     }
     return WalletService.instance;

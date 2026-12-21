@@ -32,6 +32,7 @@ export const getFareEstimate = async (
     signal,
   });
   const { success, ...estimate } = res;
+  if (!success) throw new Error('Fare estimate unavailable. Please try again.');
   return estimate;
 };
 

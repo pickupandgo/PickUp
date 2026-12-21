@@ -30,6 +30,23 @@ function setup() {
   };
   return { deps, register, unregister, session: new PushSession(deps) };
 }
+test('verification updates respect recipient, deduplicate and open onboarding instead of Main',async()=>{
+  const {session,deps}=setup();
+  deps.verificationUpdate=jest.fn(()=>true);
+  await session.setUser(user('a'));
+  const event={messageId:'qa',data:{notificationType:'KYC_STATUS',role:'DRIVER',recipientId:'recipient-a'}};
+  session.receive({...event,data:{...event.data,role:'CUSTOMER'}});
+  session.tap({...event,data:{...event.data,recipientId:'recipient-b'}});
+  expect(deps.verificationUpdate).not.toHaveBeenCalled();
+  session.receive(event);
+  session.receive(event);
+  session.tap(event);
+  session.tap(event);
+  expect(jest.mocked(deps.verificationUpdate).mock.calls).toEqual([[false],[true]]);
+  expect(deps.openInbox).not.toHaveBeenCalled();
+  expect(deps.showBanner).not.toHaveBeenCalled();
+});
+
 test('registers/restores session, avoids duplicate registration and handles token refresh', async () => {
   const { session, register, unregister } = setup();
   await session.setUser(user('a'));
@@ -189,4 +206,23 @@ test('routes non-chat trip taps through the authenticated event resolver', async
   const { session, deps } = setup(); deps.openEvent = jest.fn(); await session.setUser(user('a'));
   const event = message('trip-event'); event.data!.tripId = 'backend-trip';
   session.tap(event); expect(deps.openEvent).toHaveBeenCalledWith(event); expect(deps.openInbox).not.toHaveBeenCalled();
+});
+
+test('only fresh targeted offers open available requests, once', async () => {
+  const { deps, session } = setup();
+  deps.openOffer = jest.fn();
+  await session.setUser(user('a'));
+  const expiry = Date.now() + 15000;
+  const offer = (id: string, time: number, recipient?: string) => {
+    const event = message(id, recipient);
+    event.data = { ...event.data, notificationType: 'RIDE_OFFER', expiresAt: new Date(time).toISOString() };
+    session.tap(event);
+  };
+  offer('wrong', expiry, 'other');
+  offer('fresh', expiry);
+  offer('fresh', expiry);
+  offer('expired', Date.now() - 1);
+  expect(deps.openOffer).toHaveBeenCalledTimes(1);
+  expect(deps.openOffer).toHaveBeenCalledWith(expiry);
+  expect(deps.openInbox).toHaveBeenCalledTimes(1);
 });

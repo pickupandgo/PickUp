@@ -1,5 +1,5 @@
 import { authorizeTripNotification } from '../src/services/notifications/TripNotificationNavigation';
-import { notificationCopy } from '../src/services/notifications/NotificationCopy';
+import { historyCopy, notificationCopy } from '../src/services/notifications/NotificationCopy';
 import type { ActiveTrip } from '../src/types/trip';
 const backendId = '00000000-0000-4000-8000-000000000001';
 const bookingId = '00000000-0000-4000-8000-000000000002';
@@ -36,6 +36,13 @@ test('discards authorization after an account change', async () => {
   const { deps, changeUser } = setup();
   deps.backendTrip.mockImplementation(async () => { changeUser(); return { tripId: backendId, bookingId, externalRef: `ENG-${rideId}` }; });
   await expect(authorizeTripNotification(target, deps)).rejects.toThrow('sign-in changed');
+});
+test('recognizes only fixed verification titles inside authenticated history',()=>{
+  for(const title of ['Driver account approved','Application rejected','Document correction needed']){
+    expect(historyCopy('KYC_STATUS',title).title).toBe(title);
+  }
+  expect(historyCopy('KYC_STATUS','Private reason')).toEqual(notificationCopy('KYC_STATUS'));
+  expect(notificationCopy('KYC_STATUS').title).toBe('MultipleRide • Verification update');
 });
 test('uses safe MultipleRide branding for Driver chat and trip events', () => {
   expect(notificationCopy('NEW_CHAT_MESSAGE')).toEqual({ title: 'MultipleRide • New Message', body: 'You have a new message from your customer.' });

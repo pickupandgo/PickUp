@@ -15,6 +15,8 @@ export interface PushDependencies {
   refreshInbox(): Promise<void>;
   showBanner(message: PushEnvelope): void;
   openInbox(notificationId?: string): void;
+  verificationUpdate?(tapped: boolean): boolean;
+  openOffer?(expiresAt: number): void;
   openEvent?(message: PushEnvelope): void;
   openChat?(bookingId: string): void;
   chatChanged?(): void;
@@ -182,6 +184,7 @@ export class PushSession {
       this.deps.chatChanged();
       return;
     }
+    if (message.data?.notificationType === 'KYC_STATUS' && this.deps.verificationUpdate?.(false)) return;
     this.deps.showBanner(message);
   }
   tap(message: PushEnvelope) {
@@ -194,6 +197,14 @@ export class PushSession {
     if (!key || this.opened.has(key)) return;
     this.remember(this.opened, key);
     this.deps.clearBanner();
+    if (message.data?.notificationType === 'KYC_STATUS' && this.deps.verificationUpdate?.(true)) return;
+    if (message.data?.notificationType === 'RIDE_OFFER' && this.deps.openOffer) {
+      const expiry = Date.parse(String(message.data.expiresAt ?? ''));
+      if (expiry > Date.now()) {
+        this.deps.openOffer(expiry);
+        return;
+      }
+    }
     const bookingId = message.data?.bookingId;
     if (
       message.data?.notificationType === 'NEW_CHAT_MESSAGE' &&

@@ -14,6 +14,7 @@ import { colors, typography, spacing } from '../../theme';
 import { otpVerificationLabels } from '../../data/mockData';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { PaymentGateNotice } from '../../components/molecules/PaymentGateNotice';
+import { EngineApiError } from '../../services/engine/engineClient';
 import { OTPInput } from '../../components/atoms/OTPInput';
 import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { TripLoadNotice } from '../../components/molecules/TripLoadNotice';
@@ -120,6 +121,7 @@ export function PickupOTPContent({
       await TripController.getInstance().verifyPickupOTP(tripId, otp);
       Keyboard.dismiss();
     } catch (e) {
+      if (e instanceof EngineApiError && e.status === 400) setOtp('');
       setError(describeTripError(e, t));
       gate.refresh();
     } finally {
@@ -176,9 +178,10 @@ export function PickupOTPContent({
           </Text>
         ) : null}
         <OTPInput
+          singleField
           length={OTP_LENGTH}
           value={otp}
-          onChange={setOtp}
+          onChange={value => { setOtp(value); setError(null); }}
           onComplete={handleComplete}
           disabled={isLoading || !allowed}
           hasError={error !== null}

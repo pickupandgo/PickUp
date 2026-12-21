@@ -1,4 +1,4 @@
-import { notificationCopy } from './NotificationCopy';
+import { historyCopy } from './NotificationCopy';
 import { createNotificationRequest, notificationUuid } from './NotificationApi';
 import type { NotificationIdentity } from './NotificationBackend';
 import type {
@@ -59,7 +59,7 @@ export function createNotificationHistory(
       return {
         id: row.id,
         type: row.type,
-        ...notificationCopy(row.type),
+        ...historyCopy(row.type, row.title),
         createdAt: row.createdAt,
         readAt: row.readAt,
         bookingId,

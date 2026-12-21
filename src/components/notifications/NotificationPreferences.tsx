@@ -16,22 +16,10 @@ const groups: ReadonlyArray<{
   title: string;
   options: ReadonlyArray<[keyof Preferences, string]>;
 }> = [
-  {
-    title: 'Trips',
-    options: [
-      ['tripRequests', 'Trip requests'],
-      ['tripUpdates', 'Trip updates'],
-    ],
-  },
-  {
-    title: 'Account and wallet',
-    options: [
-      ['walletPayments', 'Wallet and payments'],
-      ['verification', 'Document verification'],
-      ['announcements', 'Account announcements'],
-    ],
-  },
-  { title: 'Sound', options: [['soundEnabled', 'Notification sounds']] },
+  { title: 'Account alerts', options: [
+    ['pushEnabled', 'Push notifications'],
+    ['soundEnabled', 'Trip request sound'],
+  ] },
 ];
 
 export function NotificationPreferences() {
@@ -124,8 +112,7 @@ export function NotificationPreferences() {
         <SettingsNote error>Your change was not saved. Try again.</SettingsNote>
       )}
       <SettingsNote>
-        These switches control optional push alerts. Important account and
-        security notices still come through, and updates remain in your inbox.
+        Push settings apply across this account. Turning off push alerts keeps updates in your inbox.
       </SettingsNote>
     </>
   );

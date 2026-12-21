@@ -63,10 +63,25 @@ test('rejects yesterday, invalid money and the wrong business metric', () => {
   expect(() => validateToday({ ...daily, netAmountPaise: NaN }, daily.date)).toThrow();
   expect(() => validateToday({ ...daily, completedTripCount: -1 }, daily.date)).toThrow();
 });
-test('daily adapter stays unavailable until a real daily backend contract exists', async () => {
+test('daily earnings stay unavailable without a configured API', async () => {
   await expect(new HomeDashboardService().getToday(daily.date)).rejects.toThrow('currently unavailable');
 });
-test('future daily adapter propagates backend failure and rejects stale dates', async () => {
+test('today reads net earnings across pages once per row and stops before yesterday IST', async () => {
+  const cash = { earningId: 'cash', createdAt: '2026-10-31T18:30:00Z', netAmountPaise: 18000 };
+  const listEarnings = jest.fn()
+    .mockResolvedValueOnce({items: [{...cash, earningId: 'online', createdAt: '2026-11-01T11:00:00Z', netAmountPaise:45000}, cash],nextCursor:'second'})
+    .mockResolvedValueOnce({items:[cash,{...cash,earningId:'older',createdAt:'2026-10-31T18:29:59Z'}],nextCursor:'third'});
+  jest.mocked(getPaymentsApi).mockReturnValue({listEarnings} as unknown as ReturnType<typeof getPaymentsApi>);
+  await expect(new HomeDashboardService().getToday('2026-11-01')).resolves.toMatchObject({netAmountPaise:63000, completedTripCount:2});
+  expect(listEarnings).toHaveBeenCalledTimes(2);
+  expect(listEarnings).toHaveBeenLastCalledWith({limit:100,cursor:'second'});
+});
+test('never returns a partial daily amount after a ledger page fails', async () => {
+  const listEarnings = jest.fn().mockResolvedValueOnce({items:[{earningId:'a',createdAt:'2026-11-01T10:00:00Z',netAmountPaise:100}],nextCursor:'more'}).mockRejectedValueOnce(new Error('offline'));
+  jest.mocked(getPaymentsApi).mockReturnValue({listEarnings} as unknown as ReturnType<typeof getPaymentsApi>);
+  await expect(new HomeDashboardService().getToday('2026-11-01')).rejects.toThrow('offline');
+});
+test('daily adapter propagates backend failure and rejects stale dates', async () => {
   await expect(new HomeDashboardService({ getToday: async () => { throw new Error('offline'); } }).getToday(daily.date)).rejects.toThrow('offline');
   await expect(new HomeDashboardService({ getToday: async () => daily }).getToday('2026-11-02')).rejects.toThrow('verified');
 });

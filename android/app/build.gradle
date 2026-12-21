@@ -154,17 +154,25 @@ android {
 
 gradle.taskGraph.whenReady { graph ->
     def releaseTasks = ['assembleRelease', 'bundleRelease', 'packageRelease', 'packageReleaseBundle', 'signReleaseBundle', 'validateSigningRelease']
-    if (!graph.allTasks.any { it.project == project && releaseTasks.contains(it.name) }) {
-        return
+    def releaseBuild = graph.allTasks.any { it.project == project && releaseTasks.contains(it.name) }
+    def internalBuild = graph.allTasks.any { it.project == project && it.name in ['assembleInternal', 'packageInternal', 'bundleInternal'] }
+    if (releaseBuild || internalBuild) {
+        def mode = project.env.get('PAYMENT_MODE')?.trim()
+        if ((releaseBuild && mode != 'live') || (internalBuild && mode != 'test')) {
+            throw new GradleException('Set PAYMENT_MODE=test for internal or live for release. Build each separately.')
+        }
+        ['API_BASE_URL', 'PAYMENTS_API_BASE_URL'].each { name ->
+            def url = project.env.get(name)?.trim()
+            if (!url || !(url ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/?/)) {
+                throw new GradleException(name + ' must be an HTTPS origin.')
+            }
+        }
     }
-    if (project.env.get('ENABLE_TEST_CANCELLATION')?.trim()?.equalsIgnoreCase('true')) {
+    if (releaseBuild && project.env.get('ENABLE_TEST_CANCELLATION')?.trim()?.equalsIgnoreCase('true')) {
         throw new GradleException('Set ENABLE_TEST_CANCELLATION=false for the Driver release build.')
     }
-    def reviewerSettings = ['PROJECT_ID', 'APP_ID', 'API_KEY', 'UID'].collect { key ->
-        project.env.get("PLAY_REVIEW_FIREBASE_${key}")?.trim()
-    }
-    if (reviewerSettings.any { it } && (!reviewerSettings.every { it } || reviewerSettings.last() == 'bootstrap-pending')) {
-        throw new GradleException('Configure all Play reviewer settings with the verified reviewer UID before signing a release.')
+    if (!releaseBuild) {
+        return
     }
     if (!releaseSigningConfigured || !releaseStoreFile.isFile()) {
         throw new GradleException('Configure the existing Driver upload keystore with RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD. Use assembleInternal for device testing.')

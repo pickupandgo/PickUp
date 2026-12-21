@@ -9,6 +9,9 @@ type Translate = (
 
 /** Engine codes with their own message (EN and HI). Branch on the code, never on the text. */
 const CODE_KEYS: Readonly<Record<string, string>> = {
+  DELIVERY_PHOTO_UNAVAILABLE: 'trip.photoUnavailable',
+  DELIVERY_PHOTO_PENDING: 'trip.photoPending',
+  DELIVERY_PHOTO_REJECTED: 'trip.photoRejected',
   PAYMENT_REQUIRED: 'trip.errPaymentRequired',
   BOOKING_CANCELLED: 'trip.errCancelled',
   PAYMENT_BACKEND_UNAVAILABLE: 'trip.errBackendUnavailable',

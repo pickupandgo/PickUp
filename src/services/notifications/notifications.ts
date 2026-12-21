@@ -1,3 +1,4 @@
+import { verificationSignals } from './verificationSignals';
 import type { TripNotificationTarget } from './TripNotificationNavigation';
 import { getAuth } from '@react-native-firebase/auth';
 import {
@@ -10,9 +11,8 @@ import { notificationInbox } from './NotificationInbox';
 import { PushSession, type PushEnvelope } from './PushSession';
 import { historyPushTypes, tripHistoryEvents } from '../trip/tripHistoryEvents';
 import { incomingOffers } from '../trip/incomingOfferRuntime';
-import { notificationHistory } from './NotificationApi';
-import { chatUuid } from '../chat/ChatService';
 import { createNotificationHistory } from './NotificationHistory';
+import { chatUuid } from '../chat/ChatService';
 import { createChatSummaryRequest } from './NotificationApi';
 import { ChatNotifications } from './ChatNotifications';
 
@@ -23,8 +23,8 @@ const update = (value: Partial<PushState>) => {
   state = { ...state, ...value };
   listeners.forEach(listener => listener());
 };
-let openInbox: ((id?: string, bookingId?: string, target?: TripNotificationTarget) => void) | null = null;
-let pendingOpen: { uid: string; id?: string; bookingId?: string; target?: TripNotificationTarget } | null = null;
+let openInbox: ((id?: string, bookingId?: string, target?: TripNotificationTarget, offerUntil?: number) => void) | null = null;
+let pendingOpen: { uid: string; id?: string; bookingId?: string; target?: TripNotificationTarget; offerUntil?: number } | null = null;
 export const pushState = {
   getSnapshot: () => state,
   subscribe: (listener: () => void) => {
@@ -89,9 +89,13 @@ export const pushSession = new PushSession({
     ),
   resetInbox: uid => {
     pendingOpen = null;
-    notificationInbox.setSession(uid, notificationHistory);
+    const user = getAuth().currentUser;
+    notificationInbox.setSession(uid, user && user.uid === uid
+      ? createNotificationHistory(user, () => getAuth().currentUser?.uid === uid)
+      : undefined);
   },
   refreshInbox: () => notificationInbox.refresh(),
+  verificationUpdate: verificationSignals.publish,
   showBanner: banner => {
     // Recipient/account validation and deduplication happened in PushSession. A push
     // never creates an offer or decides acceptance; re-read the authenticated inbox.
@@ -110,6 +114,12 @@ export const pushSession = new PushSession({
     if (openInbox) openInbox(id);
     else pendingOpen = { uid, id };
   },
+  openOffer: offerUntil => {
+    const uid = getAuth().currentUser?.uid;
+    if (!uid) return;
+    if (openInbox) openInbox(undefined, undefined, undefined, offerUntil);
+    else pendingOpen = { uid, offerUntil };
+  },
   openChat: openChatNotification,
   openEvent: message => openTripNotification({
     type: String(message.data?.notificationType ?? ''),
@@ -121,11 +131,11 @@ export const pushSession = new PushSession({
 
 /** Navigation mounts after Firebase restoration; retain only this session's validated tap. */
 export function attachNotificationNavigation(
-  open: (id?: string, bookingId?: string, target?: TripNotificationTarget) => void,
+  open: (id?: string, bookingId?: string, target?: TripNotificationTarget, offerUntil?: number) => void,
 ) {
   openInbox = open;
   if (pendingOpen && pendingOpen.uid === getAuth().currentUser?.uid)
-    open(pendingOpen.id, pendingOpen.bookingId, pendingOpen.target);
+    open(pendingOpen.id, pendingOpen.bookingId, pendingOpen.target, pendingOpen.offerUntil);
   pendingOpen = null;
   return () => {
     if (openInbox === open) openInbox = null;

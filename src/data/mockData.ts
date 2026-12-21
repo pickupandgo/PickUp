@@ -12,7 +12,7 @@ import type { ChatMessage } from '../types/chat';
  * Components must not hardcode content — only reference this file or accept props.
  */
 
-import type { WalletBalance, Transaction, PaymentMethodInfo, EarningsSummary } from '../types/wallet';
+import type { PaymentMethodInfo, EarningsSummary } from '../types/wallet';
 
 // ───  ───
 
@@ -275,49 +275,6 @@ export const cancellationLabels = {
 } as const;
 
 // ───  ───
-
-export const mockWalletBalance: WalletBalance = {
-  balance: 2450.0,
-  currency: '₹',
-  minimumBalance: 500,
-  isLowBalance: false,
-};
-
-export const mockTransactions: readonly Transaction[] = [
-  {
-    id: 'txn-001',
-    type: 'credit',
-    category: 'trip_earning',
-    amount: 450.0,
-    currency: '₹',
-    title: 'Trip Earning',
-    description: 'TRP-4821',
-    date: 'Oct 24, 2023',
-    time: '2:30 PM',
-  },
-  {
-    id: 'txn-002',
-    type: 'debit',
-    category: 'platform_commission',
-    amount: 67.5,
-    currency: '₹',
-    title: 'Platform Commission',
-    description: '15% on TRP-4821',
-    date: 'Oct 24, 2023',
-    time: '2:30 PM',
-  },
-  {
-    id: 'txn-003',
-    type: 'credit',
-    category: 'recharge',
-    amount: 1000.0,
-    currency: '₹',
-    title: 'Wallet Recharge',
-    description: 'HDFC Bank **** 1234',
-    date: 'Oct 23, 2023',
-    time: '10:15 AM',
-  },
-];
 
 export const mockPaymentMethod: PaymentMethodInfo = {
   id: 'pm-001',

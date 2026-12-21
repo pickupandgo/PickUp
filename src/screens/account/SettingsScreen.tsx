@@ -16,20 +16,21 @@ export interface SettingsScreenProps {
 
 export function SettingsScreen({ navigation, testID }: SettingsScreenProps) {
   const { locale } = useI18n();
+  const hi = locale === 'hi';
   const floatingWindowAvailable = floatingPanel.isAvailable();
   return (
-    <SettingsPage title="Settings" onBack={navigation.goBack} testID={testID}>
-      <SettingsSection title="App preferences">
+    <SettingsPage title={hi ? 'सेटिंग्स' : 'Settings'} onBack={navigation.goBack} testID={testID}>
+      <SettingsSection title={hi ? 'ऐप की पसंद' : 'App preferences'}>
         <SettingsRow
-          label="Language"
+          label={hi ? 'भाषा' : 'Language'}
           value={locale === 'hi' ? 'Hindi' : 'English'}
           iconName="language"
           compact
           onPress={() => navigation.navigate('LanguageSelection')}
         />
         <SettingsRow
-          label="Notification settings"
-          subtitle="Trip, wallet and account alerts"
+          label={hi ? 'नोटिफ़िकेशन सेटिंग्स' : 'Notification settings'}
+          subtitle={hi ? 'ट्रिप, वॉलेट और अकाउंट की सूचनाएँ' : 'Trip, wallet and account alerts'}
           iconName="notifications_none"
           compact
           mint
@@ -38,10 +39,10 @@ export function SettingsScreen({ navigation, testID }: SettingsScreenProps) {
         />
       </SettingsSection>
       {floatingWindowAvailable && (
-        <SettingsSection title="On the road">
+        <SettingsSection title={hi ? 'ड्राइविंग' : 'On the road'}>
           <SettingsRow
-            label="Floating window"
-            subtitle="Trip updates over other apps"
+            label={hi ? 'फ़्लोटिंग विंडो' : 'Floating window'}
+            subtitle={hi ? 'दूसरे ऐप्स के ऊपर ट्रिप अपडेट' : 'Trip updates over other apps'}
             iconName="picture_in_picture_alt"
             compact
             last
@@ -49,27 +50,27 @@ export function SettingsScreen({ navigation, testID }: SettingsScreenProps) {
           />
         </SettingsSection>
       )}
-      <SettingsSection title="Privacy and legal">
+      <SettingsSection title={hi ? 'गोपनीयता और कानूनी जानकारी' : 'Privacy and legal'}>
         <SettingsRow
-          label="Privacy & permissions"
-          subtitle="Device access, policies and data requests"
+          label={hi ? 'गोपनीयता और अनुमतियाँ' : 'Privacy & permissions'}
+          subtitle={hi ? 'डिवाइस एक्सेस, नीतियाँ और डेटा अनुरोध' : 'Device access, policies and data requests'}
           iconName="shield"
           compact
           onPress={() => navigation.navigate('Privacy')}
         />
         <SettingsRow
-          label="Delete account"
-          subtitle="Request deletion of your Partner account and data"
+          label={hi ? 'अकाउंट हटाएँ' : 'Delete account'}
+          subtitle={hi ? 'पार्टनर अकाउंट और डेटा हटाने का अनुरोध करें' : 'Request deletion of your Partner account and data'}
           iconName="delete_outline"
           compact
           last
           onPress={showDriverAccountDeletionRequest}
         />
       </SettingsSection>
-      <SettingsSection title="Help">
+      <SettingsSection title={hi ? 'मदद' : 'Help'}>
         <SettingsRow
-          label="Help & support"
-          subtitle="Contact the Partner support team"
+          label={hi ? 'मदद और सहायता' : 'Help & support'}
+          subtitle={hi ? 'पार्टनर सहायता टीम से संपर्क करें' : 'Contact the Partner support team'}
           iconName="headset_mic"
           compact
           last

@@ -46,8 +46,8 @@ describe('DriverOnboardingScreen', () => {
         />,
       );
     });
-    expect(text(renderer)).toContain('Personal profile');
-    expect(text(renderer)).toContain('Save and Continue');
+    expect(text(renderer)).toContain('Personal information');
+    expect(text(renderer)).toContain('Save and continue');
   });
   it('does not offer onboarding mutations to a suspended driver', async () => {
     let renderer!: ReactTestRenderer.ReactTestRenderer;

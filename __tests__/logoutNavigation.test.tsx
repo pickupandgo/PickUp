@@ -27,7 +27,7 @@ const partnerRoutes = ['Main', 'Support', 'Privacy', 'LegalInformation', 'DataPe
   'HelpSupport', 'TripChat', 'NotificationSettings', 'Notifications'];
 const mount = async () => { await act(() => { view = Renderer.create(<RootNavigator />); }); };
 const authenticate = async () => { mockUser = { uid: 'partner' }; await act(async () => { await mockObserve(mockUser); }); };
-beforeEach(() => { jest.clearAllMocks(); mockUser = null; mockBootstrap.mockResolvedValue({ approvalStatus: 'APPROVED' }); mockOnboarding.mockResolvedValue({ eligible: true }); });
+beforeEach(() => { jest.clearAllMocks(); mockUser = null; mockBootstrap.mockResolvedValue({ driverId: 'driver', approvalStatus: 'APPROVED' }); mockOnboarding.mockResolvedValue({ driverId: 'driver', approvalStatus: 'APPROVED', eligible: true }); });
 afterEach(async () => { if (view) await act(() => view.unmount()); });
 
 test('signed-out startup registers only login/sign-up, without partner routes', async () => {
@@ -57,6 +57,7 @@ test('delayed old Firebase callback after logout is ignored', async () => {
   expect(routes()).toEqual(['Auth']); expect(mockBootstrap).not.toHaveBeenCalled();
 });
 test('unapproved accounts retain existing onboarding gate', async () => {
-  mockOnboarding.mockResolvedValue({ eligible: false });
+  mockBootstrap.mockResolvedValue({ driverId: 'driver', approvalStatus: 'PENDING' });
+  mockOnboarding.mockResolvedValue({ driverId: 'driver', approvalStatus: 'PENDING', eligible: false });
   await mount(); await authenticate(); expect(routes()).toEqual([]);
 });

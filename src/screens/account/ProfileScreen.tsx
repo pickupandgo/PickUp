@@ -20,7 +20,6 @@ import { SettingsRow } from '../../components/molecules/SettingsRow';
 import type { AccountScreenProps } from '../../types/navigation';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n';
-import { useDriverOnboarding } from '../../hooks/useDriverOnboarding';
 import { DocumentNavigationCard } from '../../components/documents/DocumentNavigationCard';
 
 export interface ProfileScreenProps {
@@ -33,15 +32,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   testID,
 }) => {
   const { logout, error: authError, isLoading: authBusy } = useAuth();
-  const { t } = useI18n();
-  const { summary } = useDriverOnboarding();
+  const { t, locale } = useI18n();
+  const hi = locale === 'hi';
   const avatar = useLocalAvatar();
-  const profile = usePartnerProfile();
+  // PartnerProfileService already fetches the onboarding name.
+  const profile = usePartnerProfile(true);
 
   const firebaseUser = getAuth().currentUser;
   const name =
     profile.profile?.name ||
-    summary?.profileName ||
     firebaseUser?.displayName ||
     firebaseUser?.phoneNumber ||
     'Driver';
@@ -69,13 +68,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.safeArea} testID={testID} edges={['top', 'left', 'right']}>
-      <AccountHeader title="Account" />
+      <AccountHeader title={hi ? 'अकाउंट' : 'Account'} />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.profileCard}>
           <View style={styles.profileRow}>
             <Pressable style={styles.avatarWrap} onPress={profile.profile?.photoUrl ? () => navigation.navigate('EditProfile') : avatar.choose} disabled={avatar.busy}
               accessibilityLabel={profile.profile?.photoUrl ? 'Edit profile photo and details' : 'Change device photo'} accessibilityState={{ busy: avatar.busy }} accessibilityRole="button">
-              {resolvedAvatar ? <Image key={`${avatar.uid}:${resolvedAvatar}`} source={{ uri: resolvedAvatar }} onError={avatar.remove} style={styles.avatarImg} /> :
+              {resolvedAvatar ? <Image key={`${avatar.uid}:${resolvedAvatar}`} source={{ uri: resolvedAvatar }} onError={profile.profile?.photoUrl ? undefined : avatar.remove} style={styles.avatarImg} /> :
                 <View style={styles.avatarPlaceholder}><Icon name="person" size={35} color={colors.homeMuted} /></View>}
               <View style={styles.avatarEditBadge}>
                 {avatar.busy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <Icon name="photo_camera" size={12} color={colors.onPrimary} />}
@@ -83,9 +82,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </Pressable>
             <View style={styles.profileText}>
               <Text style={styles.name}>{name}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Edit Profile" onPress={() => navigation.navigate('EditProfile')}><Text>Edit Profile</Text></Pressable>
-              <Text style={styles.subtitle}>Driver account</Text>
-              <Text style={styles.photoNote}>Photo saved on this device only.</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Edit Profile" onPress={() => navigation.navigate('EditProfile')}><Text>{hi ? 'प्रोफ़ाइल देखें' : 'View profile'}</Text></Pressable>
+              <Text style={styles.subtitle}>{hi ? 'ड्राइवर अकाउंट' : 'Driver account'}</Text>
+              {!profile.profile?.photoUrl && <Text style={styles.photoNote}>{avatar.uri
+                ? (hi ? 'फ़ोटो सिर्फ़ इस डिवाइस पर सेव है।' : 'Photo saved on this device only.')
+                : (hi ? 'फ़ोटो चुनने के लिए कैमरा दबाएँ।' : 'Tap the camera to add a device photo.')}</Text>}
             </View>
           </View>
           {avatar.error ? <Text accessibilityRole="alert" style={styles.error}>{avatar.error}</Text> : null}
@@ -97,16 +98,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <View>
           <Text style={styles.sectionHeading}>DRIVER</Text>
           <AccountGroup>
-            <DocumentNavigationCard title="Documents" subtitle="Personal, vehicle & KYC" icon="folder_open" compact mint
+            <DocumentNavigationCard title={hi ? 'दस्तावेज़' : 'Documents'} subtitle={hi ? 'व्यक्तिगत, गाड़ी और KYC' : 'Personal, vehicle & KYC'} icon="folder_open" compact mint
               onPress={() => navigation.navigate('DocumentsHub')} />
-            <SettingsRow label={t('profile.settings')} subtitle="Preferences, help & privacy" iconName="settings" compact last onPress={handleSettings} />
+            <SettingsRow label={t('profile.settings')} subtitle={hi ? 'पसंद, मदद और गोपनीयता' : 'Preferences, help & privacy'} iconName="settings" compact last onPress={handleSettings} />
           </AccountGroup>
         </View>
 
         <Pressable onPress={handleLogout} disabled={authBusy} accessibilityRole="button" accessibilityLabel="Sign out"
           accessibilityState={{ disabled: authBusy, busy: authBusy }} style={({ pressed }) => [styles.logoutBtn, (pressed || authBusy) && styles.dimmed]}>
           {authBusy ? <ActivityIndicator size="small" color={colors.error} /> : <Icon name="logout" size={20} color={colors.error} />}
-          <Text style={styles.logoutText}>Sign out</Text>
+          <Text style={styles.logoutText}>{hi ? 'साइन आउट' : 'Sign out'}</Text>
         </Pressable>
         {authError ? <Text accessibilityRole="alert" style={styles.error}>{authError}</Text> : null}
         <Text style={styles.brandFooter}>Multiple Ride Partner</Text>

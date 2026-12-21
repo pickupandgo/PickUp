@@ -46,6 +46,7 @@ import {
   NotificationError,
 } from '../../services/notifications/NotificationApi';
 import { AuthService } from '../../services/auth/AuthService';
+import { incomingOffers } from '../../services/trip/incomingOfferRuntime';
 import { TripService } from '../../services/trip/TripService';
 
 /** One listener set for the app, not one per tab or inbox mount. */
@@ -186,7 +187,14 @@ export function NotificationBanner() {
   }, []);
   useEffect(
     () =>
-      attachNotificationNavigation((id, bookingId, target) => {
+      attachNotificationNavigation((id, bookingId, target, offerUntil) => {
+        if (offerUntil && offerUntil > Date.now()) {
+          ++opening.current;
+          openingKey.current = null;
+          navigation.navigate('Main', { screen: 'HomeTab', params: { screen: 'DriverHome' } });
+          incomingOffers.refresh();
+          return;
+        }
         if (target) {
           const uid = getAuth().currentUser?.uid;
           if (!uid) return;

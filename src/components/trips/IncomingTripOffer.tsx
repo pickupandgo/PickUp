@@ -19,7 +19,7 @@ export function IncomingTripOffer({ onHeight }: { onHeight: (height: number) => 
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const available = Math.max(0, height - insets.top - insets.bottom - 56);
-  const { currentLocation } = useDriverLocation();
+  const { currentLocation } = useDriverLocation(!!state.offer);
   useEffect(() => {
     const publish = () => floatingPanel.update(incomingOffers.getSnapshot().offer, TripController.getInstance().getTrip());
     publish();

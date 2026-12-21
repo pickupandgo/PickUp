@@ -1,3 +1,4 @@
+import { withDeadline } from './withDeadline';
 import { env } from '../../config/env';
 import {
   ApiError,
@@ -30,6 +31,7 @@ interface PendingRequest {
 
 export class ApiClient {
   private static instance: ApiClient;
+  private authEpoch = 0;
   private token: string | null = null;
   private pendingRequests = new Map<string, PendingRequest>();
 
@@ -43,6 +45,7 @@ export class ApiClient {
   }
 
   setToken(token: string | null) {
+    if (this.token !== token) this.authEpoch++;
     this.token = token;
   }
 
@@ -73,11 +76,9 @@ export class ApiClient {
     }
 
     const errorData = data as Record<string, unknown> | null;
-    const message =
-      (errorData?.message as string) ||
-      (errorData?.error as string) ||
-      response.statusText ||
-      'Unknown error';
+    const nested = errorData?.error;
+    const message = [errorData?.message, nested, (nested as { message?: unknown } | null)?.message, response.statusText]
+      .find((value): value is string => typeof value === 'string' && !!value.trim()) || 'Request failed';
 
     switch (response.status) {
       case 400:
@@ -135,19 +136,20 @@ export class ApiClient {
       maxRetries = 2,
       deduplicate = method === 'GET',
       withAuth = true,
+      signal,
       ...rest
     } = config;
 
     const url = this.buildUrl(endpoint, params);
     
-    const requestKey = deduplicate ? `${method}:${url}:${JSON.stringify(body || {})}` : null;
+    const epoch = this.authEpoch;
+    const requestKey = deduplicate && !signal && !config.headers
+      ? JSON.stringify([withAuth ? epoch : null, method, url, body, timeoutMs, retryable, maxRetries])
+      : null;
 
     if (requestKey && this.pendingRequests.has(requestKey)) {
       return this.pendingRequests.get(requestKey)!.promise as Promise<T>;
     }
-
-    const abortController = new AbortController();
-    const timeoutId = setTimeout(() => abortController.abort(), timeoutMs);
 
     const requestHeaders = new Headers(headers);
     if (!requestHeaders.has('Content-Type') && !(body instanceof FormData)) {
@@ -160,7 +162,6 @@ export class ApiClient {
     const requestOptions: RequestInit = {
       method,
       headers: requestHeaders,
-      signal: abortController.signal,
       ...rest,
     };
 
@@ -168,17 +169,24 @@ export class ApiClient {
       requestOptions.body = body instanceof FormData ? body : JSON.stringify(body);
     }
 
+    const checkSession = () => {
+      if (withAuth && this.authEpoch !== epoch) throw new Error('Sign-in changed. Please retry.');
+      if (signal?.aborted) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
+    };
     const makeRequest = async (): Promise<T> => {
+      checkSession();
       try {
-        const response = await fetch(url, requestOptions);
-        clearTimeout(timeoutId);
-        return await this.handleResponse<T>(response);
+        const result = await withDeadline(timeoutMs, async attemptSignal => {
+          const response = await fetch(url, { ...requestOptions, signal: attemptSignal });
+          if (attemptSignal.aborted) throw new NetworkError('Request timed out');
+          return this.handleResponse<T>(response);
+        }, signal);
+        checkSession();
+        return result;
       } catch (error: unknown) {
-        clearTimeout(timeoutId);
-        if (error instanceof Error && error.name === 'AbortError') {
-          throw new NetworkError('Request timed out');
-        }
-        if (error instanceof TypeError && error.message === 'Failed to fetch') {
+        checkSession();
+        if (error instanceof Error && error.name === 'AbortError') throw new NetworkError('Request timed out');
+        if (error instanceof TypeError && /^(Failed to fetch|Network request failed)$/.test(error.message)) {
           throw new NetworkError('Network unavailable');
         }
         throw error;

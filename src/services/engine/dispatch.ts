@@ -316,6 +316,8 @@ function parseActionResult(value: unknown): EngineActionResult {
 
 /** A pending ride request as returned by GET /ride-requests/:driverId. */
 export interface EngineRideRequest {
+  readonly goodsType?: string;
+  readonly goodsDescription?: string;
   readonly payablePaise?: number;
   readonly rideId: string;
   readonly offerId?: string;
@@ -335,6 +337,7 @@ export interface EngineRideRequest {
 
 function parseRideRequest(value: unknown): EngineRideRequest {
   const json = record(value, 'ride request');
+  const goods = json.metadata && typeof json.metadata === 'object' ? json.metadata as Record<string, unknown> : {};
   const drops = Array.isArray(json.drops)
     ? json.drops.map(drop => parseLocation(drop, 'drop'))
     : [];
@@ -345,6 +348,8 @@ function parseRideRequest(value: unknown): EngineRideRequest {
   return {
     rideId: optionalText(json.rideId) ?? invalid('ride id'),
     offerId: optionalText(json.offerId),
+    goodsType: optionalText(goods.goodsType),
+    goodsDescription: optionalText(goods.goodsDescription),
     pickup: parseLocation(json.pickup, 'pickup'),
     drop,
     drops: drops.length > 0 ? drops : drop ? [drop] : [],
@@ -362,6 +367,20 @@ function parseRideRequest(value: unknown): EngineRideRequest {
 // ─── Presence and offers ────────────────────────────────────────────────────
 
 const enc = encodeURIComponent;
+
+/** Read-only reconciliation. Never turn a driver back on from a polling timer. */
+export async function readDriverAvailability(driverId: string): Promise<boolean> {
+  if (getCurrentDriverId() !== driverId) throw new Error('Driver session changed.');
+  const json = record(await getEngineClient().request({
+    method: 'GET', path: '/drivers/' + enc(driver(driverId)), retry: false,
+  }), 'driver presence');
+  const presence = record(json.driver, 'driver presence');
+  if (getCurrentDriverId() !== driverId || json.success !== true ||
+      presence.id !== driverId || typeof presence.isAvailable !== 'boolean') {
+    invalid('driver presence');
+  }
+  return presence.isAvailable as boolean;
+}
 
 /** PATCH /drivers/:id/availability: mark the signed-in driver available or not. */
 let availabilityQueue: Promise<void> = Promise.resolve();
@@ -522,10 +541,10 @@ export const verifyPickupOtp = (tripId: string, otp: string) =>
 export const startTrip = (tripId: string) => tripAction(tripId, 'start');
 
 /** Server authorizes controlled test pairs; the app never receives an internal key. */
-export const cancelTrip = (tripId: string, reason: string, testOnly = false) => {
+export const cancelTrip = (tripId: string, reason: string) => {
   const trimmed = reason.trim();
   if (trimmed.length < 3 || trimmed.length > 200) throw new RangeError('Enter a cancellation reason (3-200 characters).');
-  return tripAction(tripId, testOnly ? 'test-cancel' : 'cancel', { reason: trimmed });
+  return tripAction(tripId, 'cancel', { reason: trimmed });
 };
 
 /** POST /trips/:id/stop/arrive: at the current drop, or a retry of a failed delivery there. */
@@ -738,6 +757,8 @@ export const rideRequestToOffer = (r: EngineRideRequest): TripOffer => {
   return {
     id: r.rideId,
     dispatchOfferId: r.offerId,
+    goodsType: r.goodsType,
+    goodsDescription: r.goodsDescription,
     offerId: r.offerId,
     estimatedEarning: r.fare ?? 0, // Legacy model field; never label this customer fare as driver net.
     customerFarePaise: r.payablePaise,

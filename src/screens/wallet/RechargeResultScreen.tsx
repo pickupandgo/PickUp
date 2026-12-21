@@ -1,55 +1,33 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, BackHandler } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  Clipboard,
+  Alert,
+} from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from '../../components/atoms/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, typography, spacing } from '../../theme';
-import { PrimaryButton } from '../../components/atoms/PrimaryButton';
-import { SecondaryButton } from '../../components/atoms/SecondaryButton';
+import { Head, Art, s, pink } from './WalletReceipt';
+import { useWallet } from '../../hooks/useWallet';
+import { green, ink, muted, mint } from '../earnings/PayoutArt';
 import { getPaymentsApi } from '../../services/payments';
 import { formatRupees, paiseToRupees } from '../../services/payments/money';
 import {
   describePaymentsError,
   PaymentsApiError,
 } from '../../services/payments/paymentsErrors';
-import type {
-  RechargeOutcomeKind,
-  WalletScreenProps,
-} from '../../types/navigation';
+import type { WalletScreenProps } from '../../types/navigation';
 
 export interface RechargeResultScreenProps {
   readonly navigation: WalletScreenProps<'RechargeResult'>['navigation'];
   readonly route: WalletScreenProps<'RechargeResult'>['route'];
   readonly testID?: string;
 }
-
-interface OutcomeVisual {
-  readonly icon: string;
-  readonly iconColor: string;
-  readonly title: string;
-}
-
-const VISUALS: Readonly<Record<RechargeOutcomeKind, OutcomeVisual>> = {
-  success: {
-    icon: 'check_circle',
-    iconColor: colors.success,
-    title: 'Recharge Successful',
-  },
-  pending: {
-    icon: 'schedule',
-    iconColor: colors.onTertiaryFixedVariant,
-    title: 'Payment Is Being Confirmed',
-  },
-  cancelled: {
-    icon: 'cancel',
-    iconColor: colors.onSurfaceVariant,
-    title: 'Payment Cancelled',
-  },
-  failed: { icon: 'error', iconColor: colors.error, title: 'Recharge Failed' },
-};
-
-const MONEY_MAY_HAVE_MOVED =
-  'If money left your account, it will either be added to your wallet once the payment is confirmed or returned to your account.';
 
 export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
   navigation,
@@ -77,15 +55,62 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
   }, []);
 
   const amount = formatRupees(paiseToRupees(amountPaise));
-  const visual = VISUALS[outcome];
-  const canCheckStatus =
-    outcome === 'pending' &&
-    paymentId !== undefined &&
-    getPaymentsApi() !== null;
-  const showMoneyNote =
-    outcome === 'cancelled' ||
-    (outcome === 'failed' && paymentAttempted === true);
 
+  const success = outcome === 'success',
+    pending = outcome === 'pending',
+    failed = outcome === 'failed';
+  const { startedAt, providerPaymentId, orderId } = route.params;
+  const wallet = useWallet({ includeTransactions: success });
+  const receipt =
+    success && providerPaymentId
+      ? wallet.transactions.find(
+          t =>
+            t.category === 'recharge' &&
+            t.type === 'credit' &&
+            t.referenceId === providerPaymentId &&
+            Math.round(t.amount * 100) === amountPaise,
+        )
+      : undefined;
+  const ref = receipt?.id || orderId || paymentId;
+  const refLabel = receipt
+    ? 'Transaction ID'
+    : orderId
+    ? 'Order ID'
+    : 'Payment ID';
+  const date = receipt
+    ? [receipt.date, receipt.time].filter(Boolean).join(', ')
+    : startedAt
+    ? new Date(startedAt).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : '';
+  const current = balancePaise ?? receipt?.balanceAfterPaise;
+  const display =
+    current !== undefined
+      ? formatRupees(paiseToRupees(current))
+      : wallet.balance && !wallet.error
+      ? formatRupees(wallet.balance.balance)
+      : '—';
+  const title = success
+    ? 'Recharge successful'
+    : pending
+    ? 'Recharge pending'
+    : failed
+    ? 'Recharge failed'
+    : 'Recharge cancelled';
+  const info = success
+    ? amount + ' has been added to your wallet.'
+    : pending
+    ? 'We’re waiting for payment confirmation. Please don’t pay again.'
+    : failed
+    ? message || 'Payment didn’t go through.'
+    : 'Checkout was closed before confirmation.';
+  const caution = paymentAttempted || outcome === 'cancelled';
   const goToWallet = useCallback(() => {
     navigation.popTo('DriverWallet');
   }, [navigation]);
@@ -120,7 +145,12 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
       if (!mounted.current) {
         return;
       }
+      if (topUp.paymentId !== paymentId || topUp.amountPaise !== amountPaise) {
+        setStatusNote('Unable to confirm this payment. Check again later.');
+        return;
+      }
       if (topUp.status === 'PAID') {
+        wallet.refresh().catch(() => undefined);
         navigation.setParams({ outcome: 'success' });
       } else if (topUp.status === 'FAILED') {
         navigation.setParams({
@@ -148,180 +178,165 @@ export const RechargeResultScreen: React.FC<RechargeResultScreenProps> = ({
         setChecking(false);
       }
     }
-  }, [checking, navigation, paymentId]);
+  }, [checking, navigation, paymentId, amountPaise, wallet]);
 
+  const action = () => {
+    if (success) {
+      if (receipt)
+        navigation.navigate('WalletReceipt', { transaction: receipt });
+      else navigation.navigate('TransactionHistory');
+    } else if (pending) {
+      if (!paymentId || !getPaymentsApi())
+        setStatusNote(
+          'Status is unavailable. Check wallet history before paying again.',
+        );
+      else checkStatus();
+    } else tryAgain();
+  };
   return (
-    <SafeAreaView style={styles.safeArea} testID={testID}>
-      <View style={styles.container}>
-        <View style={[styles.icon, iconBackground(outcome)]}>
-          <Icon name={visual.icon} size={40} color={visual.iconColor} />
+    <SafeAreaView edges={['top']} style={s.page} testID={testID}>
+      <Head
+        title="Recharge wallet"
+        back={goToWallet}
+        help={() => navigation.navigate('Support')}
+      />
+      <ScrollView contentContainerStyle={s.content}>
+        <View
+          style={[
+            w.panel,
+            {
+              backgroundColor: success
+                ? mint
+                : pending
+                ? '#FFF6E3'
+                : failed
+                ? pink
+                : '#F2F5FA',
+            },
+          ]}
+        >
+          <Art kind={outcome} />
+          <Text accessibilityRole="header" style={w.title}>
+            {title}
+          </Text>
+          <Text style={w.amount}>{amount}</Text>
+          {date ? <Text style={s.small}>{date}</Text> : null}
         </View>
-
-        <Text style={styles.title} accessibilityRole="header">
-          {visual.title}
-        </Text>
-        <Text style={styles.amount}>{amount}</Text>
-
-        {outcome === 'success' ? (
-          <>
-            <Text style={styles.body}>
-              {amount} has been added to your wallet.
+        <Text style={w.info}>{info}</Text>
+        <View style={w.card}>
+          {receipt?.paymentMethod ? (
+            <View style={s.line}>
+              <Text style={s.left}>Payment method</Text>
+              <Text style={s.value}>{receipt.paymentMethod}</Text>
+            </View>
+          ) : (
+            <View style={s.line}>
+              <Text style={s.left}>Payment gateway</Text>
+              <Text style={s.value}>Razorpay</Text>
+            </View>
+          )}
+          {ref ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={'Copy ' + refLabel + ' ' + ref}
+              style={s.line}
+              onPress={() => {
+                Clipboard.setString(ref);
+                Alert.alert(refLabel + ' copied');
+              }}
+            >
+              <Text style={s.left}>{refLabel}</Text>
+              <Text style={s.value}>{ref}</Text>
+              <Icon name="content_copy" size={16} color={muted} />
+            </Pressable>
+          ) : null}
+          <View style={[s.line, s.final]}>
+            <Text style={s.left}>
+              {success ? 'Updated balance' : 'Current balance'}
             </Text>
-            {balancePaise !== undefined ? (
-              <Text style={styles.body}>
-                New balance: {formatRupees(paiseToRupees(balancePaise))}
-              </Text>
-            ) : null}
-          </>
-        ) : null}
-        {outcome === 'pending' ? (
-          <Text style={styles.body}>
-            Your bank has not confirmed this payment yet. Your wallet will
-            update automatically once it does, so please don't pay again.
+            <Text style={[s.value, success && w.positive]}>{display}</Text>
+          </View>
+        </View>
+        {requestId ? (
+          <Text selectable style={s.small}>
+            Support reference: {requestId}
           </Text>
         ) : null}
-        {outcome === 'cancelled' ? (
-          <Text style={styles.body}>
-            You closed the payment before it was completed.
-          </Text>
+        {caution && !success && !pending ? (
+          <View style={w.note}>
+            <Icon name="info_outline" color={muted} size={17} />
+            <Text style={[s.small, s.grow]}>
+              If money was debited, check with your bank before retrying.
+            </Text>
+          </View>
         ) : null}
-        {outcome === 'failed' ? (
-          <Text style={styles.body}>
-            {message ?? 'Unable to process payment. Please try again.'}
-          </Text>
-        ) : null}
-
-        {showMoneyNote ? (
-          <Text style={styles.note}>{MONEY_MAY_HAVE_MOVED}</Text>
-        ) : null}
-        {statusNote ? (
-          <Text style={styles.note} accessibilityLiveRegion="polite">
+        {statusNote && pending ? (
+          <Text style={w.info} accessibilityLiveRegion="polite">
             {statusNote}
           </Text>
         ) : null}
-
-        {outcome !== 'success' && (paymentId || requestId) ? (
-          <View style={styles.references}>
-            {paymentId ? (
-              <Text style={styles.reference} selectable>
-                Payment ref: {paymentId}
-              </Text>
-            ) : null}
-            {requestId ? (
-              <Text style={styles.reference} selectable>
-                Request ID: {requestId}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-
-      <View style={styles.actions}>
-        {outcome === 'success' ? (
-          <PrimaryButton label="DONE" onPress={goToWallet} />
-        ) : null}
-        {outcome === 'pending' ? (
-          <>
-            {canCheckStatus ? (
-              <PrimaryButton
-                label="CHECK STATUS"
-                onPress={checkStatus}
-                loading={checking}
-              />
-            ) : null}
-            <SecondaryButton label="BACK TO WALLET" onPress={goToWallet} />
-          </>
-        ) : null}
-        {outcome === 'cancelled' || outcome === 'failed' ? (
-          <>
-            <PrimaryButton label="TRY AGAIN" onPress={tryAgain} />
-            <SecondaryButton label="BACK TO WALLET" onPress={goToWallet} />
-          </>
-        ) : null}
-      </View>
+        <View style={s.grow} />
+        <Pressable
+          style={s.action}
+          accessibilityRole="button"
+          disabled={checking}
+          onPress={action}
+        >
+          <Icon
+            name={success ? 'receipt_long' : 'refresh'}
+            color="white"
+            size={20}
+          />
+          <Text style={s.white}>
+            {success
+              ? receipt
+                ? 'View receipt'
+                : 'View wallet history'
+              : pending
+              ? checking
+                ? 'Checking…'
+                : 'Check status'
+              : 'Try again'}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          style={w.back}
+          onPress={goToWallet}
+        >
+          <Text style={w.backText}>Back to wallet</Text>
+        </Pressable>
+      </ScrollView>
     </SafeAreaView>
   );
 };
-
-function iconBackground(outcome: RechargeOutcomeKind) {
-  switch (outcome) {
-    case 'success':
-      return styles.iconSuccess;
-    case 'pending':
-      return styles.iconPending;
-    case 'cancelled':
-      return styles.iconCancelled;
-    case 'failed':
-      return styles.iconError;
-  }
-}
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.surface,
+const w = StyleSheet.create({
+  panel: { alignItems: 'center', padding: 17, borderRadius: 17 },
+  title: { fontWeight: '700', fontSize: 19, color: ink, marginTop: 7 },
+  amount: { fontSize: 28, fontWeight: '700', color: ink, marginBottom: 6 },
+  info: {
+    fontSize: 15,
+    lineHeight: 21,
+    marginVertical: 17,
+    color: ink,
+    minHeight: 43,
   },
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.gutter,
-    paddingHorizontal: spacing.lg,
+  card: {
+    borderColor: '#DFE5ED',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingTop: 4,
+    marginBottom: 10,
   },
-  icon: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.xs,
-  },
-  iconSuccess: {
-    backgroundColor: '#e8f5e9',
-  },
-  iconPending: {
-    backgroundColor: colors.tertiaryFixed,
-  },
-  iconCancelled: {
-    backgroundColor: colors.surfaceContainerHigh,
-  },
-  iconError: {
-    backgroundColor: colors.errorContainer,
-  },
-  title: {
-    ...typography.headlineMd,
-    color: colors.onSurface,
-    textAlign: 'center',
-  },
-  amount: {
-    ...typography.headlineLg,
-    color: colors.primary,
-  },
-  body: {
-    ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-  },
+  positive: { color: green },
   note: {
-    ...typography.labelSm,
-    color: colors.outline,
-    textAlign: 'center',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: 7,
   },
-  references: {
-    marginTop: spacing.xs,
-    alignItems: 'center',
-    gap: 2,
-  },
-  reference: {
-    ...typography.labelSm,
-    color: colors.outline,
-    textAlign: 'center',
-  },
-  actions: {
-    paddingHorizontal: spacing.containerPadding,
-    paddingBottom: spacing.lg,
-    gap: spacing.gutter,
-  },
+  back: { alignItems: 'center', justifyContent: 'center', minHeight: 47 },
+  backText: { fontSize: 15, color: green, fontWeight: '600' },
 });
-
 export default RechargeResultScreen;

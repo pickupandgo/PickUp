@@ -39,6 +39,7 @@ function dateLabel(date: string) {
 
 export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation, testID }) => {
   const { t } = useI18n();
+  const [pulling, setPulling] = useState(false);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -148,7 +149,10 @@ export const TripHistoryScreen: React.FC<TripHistoryScreenProps> = ({ navigation
       </ScrollView>
     </View>
     <FlatList data={rows} keyExtractor={item => item.trip.id} renderItem={renderTripCard}
-      refreshing={isLoading} onRefresh={fetchHistory} contentContainerStyle={styles.listContent}
+      refreshing={pulling} onRefresh={() => {
+        setPulling(true);
+        void fetchHistory().finally(() => setPulling(false));
+      }} contentContainerStyle={styles.listContent}
       ItemSeparatorComponent={Separator} showsVerticalScrollIndicator={false} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
       ListHeaderComponent={error ? <Pressable onPress={fetchHistory} accessibilityRole="button" style={styles.notice}>
         <Text style={styles.error} accessibilityRole="alert">{error} Tap to retry.</Text>

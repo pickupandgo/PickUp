@@ -1,6 +1,6 @@
 import { TripMapSheet } from '../../components/organisms/TripMapSheet';
 import { useTripMapLayout } from '../../hooks/useTripMapLayout';
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -53,16 +53,9 @@ export const NavigationScreen: React.FC<NavigationScreenProps> = ({
     route: routingData,
     error: routeError,
     retry: retryRoute,
-  } = useTripRoute({ tripId: navRoute.params.tripId });
+  } = useTripRoute({ tripId: navRoute.params.tripId, currentLocation });
 
   const granted = permissionState === 'granted';
-
-  // Once we have permission but no fix yet, ask for an immediate location.
-  useEffect(() => {
-    if (granted && !currentLocation) {
-      getCurrentLocation().catch(() => {});
-    }
-  }, [granted, currentLocation, getCurrentLocation]);
 
   const currentStop = trip?.stops[trip?.currentStopIndex ?? 0];
   const isPickup = currentStop?.type === 'pickup';

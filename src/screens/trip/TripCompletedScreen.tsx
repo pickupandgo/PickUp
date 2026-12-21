@@ -112,8 +112,7 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
 
         {/* Journey Recap */}
         <View style={styles.recapSection}>
-          <Text style={styles.recapTitle}>{tripCompletedLabels.journeyRecapTitle}</Text>
-          <JourneyRecap stops={recapStops} />
+          <JourneyRecap title={tripCompletedLabels.journeyRecapTitle} stops={recapStops} />
           {record ? <>
             <Text style={styles.recapTitle}>{historicalVehicle(record).title}</Text>
             <Text style={styles.statValue}>{historicalVehicle(record).detailsNote}</Text>

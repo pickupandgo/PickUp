@@ -88,6 +88,10 @@ export class OtpCooldownManager {
    * Returns the remaining cooldown in seconds for a specific phone number.
    * Returns 0 if there is no active cooldown or if the phone number is invalid.
    */
+  public async ready(): Promise<void> {
+    await this.loadPromise;
+  }
+
   public getRemaining(phone: string): number {
     let normalized: string;
     try {
