@@ -15,7 +15,7 @@ import { useReviewData } from '@/features/onboarding/useReviewData';
 import { StatusBadge } from '@/features/onboarding/StatusBadge';
 import m from '@/components/ui/shared/module.module.css';
 const PAGE_SIZE = 10;
-const VEHICLE_CATEGORIES = ['TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'];
+const VEHICLE_CATEGORIES = ['TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK', 'LIGHT_THREE_WHEELER', 'HEAVY_PICKUP_TRUCK', 'PASSENGER_BIKE', 'PASSENGER_AUTO'];
 export default function VehiclesListPage() {
   const router = useRouter();
   const [search, setSearch] = useState('');

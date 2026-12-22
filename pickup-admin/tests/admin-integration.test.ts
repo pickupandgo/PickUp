@@ -218,3 +218,13 @@ test('approval guidance rejects multiple active vehicles and absent category pol
   const missing = driver(); missing.reviewPolicy.requiredVehicleDocumentsByCategory = {};
   assert.ok(approvalBlockers(missing).length);
 });
+
+test('pricing card transport allows only the active rate card read', async () => {
+  assert.equal(allowedProxyRoute('GET', 'admin/pricing-versions/current'), true);
+  assert.equal(allowedProxyRoute('POST', 'admin/pricing-versions'), false);
+  assert.equal(allowedProxyRoute('POST', 'admin/pricing-versions/current'), false);
+  assert.equal(allowedProxyQuery('admin/pricing-versions/current', new URLSearchParams('limit=2')), false);
+  const client = createApiClient(session(), async () => ok({ model: 'ROUTE_SLAB_V2' }));
+  assert.deepEqual(await client('/admin/pricing-versions/current'), { model: 'ROUTE_SLAB_V2' });
+  await assert.rejects(client('/admin/pricing-versions/current', { method: 'POST' }));
+});

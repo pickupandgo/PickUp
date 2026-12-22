@@ -16,7 +16,8 @@ export function createApiClient(session: TokenSession, transport: typeof fetch =
     const pathname = path.split('?')[0];
     const payoutReview = /^\/admin\/(payout-batches|payouts)(\/|$)/.test(pathname) &&
       allowedProxyRoute(method, pathname.slice(1));
-    if ((!/^\/admin\/(session|onboarding\/|bank-accounts(?:[/?]|$))/.test(path) && !payoutReview) || path.includes('..')) {
+    const pricingRead = pathname === '/admin/pricing-versions/current' && method === 'GET' && path === pathname;
+    if ((!/^\/admin\/(session|onboarding\/|bank-accounts(?:[/?]|$))/.test(path) && !payoutReview && !pricingRead) || path.includes('..')) {
       throw new ApiError(400, 'INVALID_ROUTE', 'Unsupported administrative request.');
     }
     const safeRetry = method === 'GET';

@@ -10,6 +10,7 @@ export const bankAccountStatusLabels = {
 
 const readRoutes = [
   /^admin\/session$/,
+  /^admin\/pricing-versions\/current$/,
   /^admin\/bank-accounts$/,
   new RegExp('^' + bankAccount + '$', 'i'),
   /^admin\/payout-batches$/,
@@ -37,6 +38,7 @@ export function allowedProxyRoute(method: string, path: string) {
 }
 
 export function allowedProxyQuery(path: string, query: URLSearchParams) {
+  if (path === 'admin/pricing-versions/current') return query.size === 0;
   if (path === 'admin/bank-accounts') {
     const status = query.get('status');
     return query.size === 0 || (query.size === 1 && status !== null && Object.hasOwn(bankAccountStatusLabels, status));
