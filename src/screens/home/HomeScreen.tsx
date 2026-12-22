@@ -366,7 +366,7 @@ const HomeScreen: React.FC<HomeScreenProps & { navigation?: any }> = ({
           {/* Booking Card */}
           <View style={styles.bookingCardWrapper}>
             <Card variant="filled" padding="md" style={styles.bookingCard}>
-            <Text style={styles.bookingHeading}>Where are you sending?</Text>
+            <Text style={styles.bookingHeading}>Where to?</Text>
             <View style={styles.bookingInputsContainer}>
               <View style={styles.inputRowContainer}>
                 <View style={styles.dotLineWrapper}><View style={[styles.dot, styles.pickupDot]} /><View style={styles.homeConnector}>{[0, 1, 2, 3, 4, 5].map(i => <View key={i} style={styles.connectorDash} />)}</View></View>

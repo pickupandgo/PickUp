@@ -68,6 +68,7 @@ export const normalizeVehicleCategory = (rawCategory?: string | null): VehicleCa
   // 4. Three-Wheeler / Cargo Auto / Tempo
   if (
     clean === 'THREE_WHEELER' ||
+    clean === 'LIGHT_THREE_WHEELER' ||
     clean === '3_WHEELER' ||
     clean === '3W' ||
     clean.includes('TEMPO') ||
@@ -111,6 +112,11 @@ export const normalizeVehicleCategory = (rawCategory?: string | null): VehicleCa
  * Returns the bundled local 3D vehicle image source for a vehicle category.
  */
 export const getVehicleMapIcon = (category?: string | null): ImageSourcePropType => {
+  const normalized = category?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (normalized === 'passengerbike') return require('../../assets/vehicles/passenger_bike.png');
+  if (normalized === 'passengerauto' || normalized === 'passengerautorickshaw') {
+    return require('../../assets/vehicles/passenger_auto.png');
+  }
   const key = normalizeVehicleCategory(category);
   return VEHICLE_MAP_ICONS[key];
 };
@@ -119,6 +125,12 @@ export const getVehicleMapIcon = (category?: string | null): ImageSourcePropType
  * Returns a human-friendly display name for the vehicle category.
  */
 export const getVehicleCategoryDisplayName = (category?: string | null): string => {
+  switch (category) {
+    case 'PASSENGER_BIKE': return 'Passenger Bike';
+    case 'PASSENGER_AUTO': return 'Auto Rickshaw';
+    case 'LIGHT_THREE_WHEELER': return 'Light Goods Auto';
+    case 'HEAVY_PICKUP_TRUCK': return 'Heavy Pickup Truck';
+  }
   const key = normalizeVehicleCategory(category);
   switch (key) {
     case 'bike_delivery':

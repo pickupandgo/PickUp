@@ -135,7 +135,7 @@ it('edits the selected existing drop with its own receiver and index', async () 
  const edit = (tree.root as any).findAll((node: any) => node.props.accessibilityLabel === 'Edit Drop 2')[0];
  expect(edit).toBeDefined();
  act(() => { (edit.props as any).onPress(); });
- expect(navigation.navigate).toHaveBeenCalledWith('SelectDropLocationScreen', { mode: 'edit', editTarget: { type: 'drop', index: 1 } });
+ expect(navigation.navigate).toHaveBeenCalledWith('SelectDropLocationScreen', { locationsOnly: true, mode: 'edit', editTarget: { type: 'drop', index: 1 } });
  const text = tree.root.findAllByType(Text).map(n => n.props.children).flat().join(' ');
  expect(text).toContain('Second receiver');
 });

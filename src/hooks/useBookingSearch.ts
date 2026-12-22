@@ -10,6 +10,7 @@ import { isQuoteBookable } from '../api/payments';
 import { toApiError } from '../api/http';
 import { leaveFailedSearch } from '../services/leaveFailedSearch';
 import { resetBookingDestination } from '../services/bookingNavigation';
+import { isPassengerCategory } from '../utils/rideCategory';
 export function useBookingSearch(enabled: boolean, navigation: any, retrySearch = false) {
   const { draft, primaryDrop, customerId, setRide, ride: currentRide, pendingInput, rememberPendingInput, recoverBooking, clearActiveRide } = useBooking();
   const [retryKey, setRetryKey] = useState(0);
@@ -47,6 +48,7 @@ export function useBookingSearch(enabled: boolean, navigation: any, retrySearch 
     retryRequested.current = false; routeRetryConsumed.current = true;
     const pickup = draft.pickup;
     const quote = draft.quote;
+    const passenger = isPassengerCategory(quote?.vehicleCategory);
     const paymentMethod = draft.paymentMethod;
     if (!currentRide && !pendingInput && (!pickup || !primaryDrop || !customerId)) {
       restartPending.current = false;
@@ -73,19 +75,22 @@ export function useBookingSearch(enabled: boolean, navigation: any, retrySearch 
             quoteId: quote.quoteId,
             paymentMethod,
             metadata: {
-              goodsType: draft.goodsType, goodsDescription: draft.goodsDescription,
-              declaredValue: draft.declaredValue, specialInstructions: collectionInstructions(draft.specialInstructions, draft.collectionPreference),
-              sender: { name: draft.senderName, phone: draft.senderPhone },
-              pickupInstructions: draft.pickupInstructions,
+              ...(!passenger ? {
+                goodsType: draft.goodsType, goodsDescription: draft.goodsDescription,
+                declaredValue: draft.declaredValue,
+                sender: { name: draft.senderName, phone: draft.senderPhone },
+                pickupInstructions: draft.pickupInstructions,
+              } : {}),
+              specialInstructions: collectionInstructions(passenger ? undefined : draft.specialInstructions, draft.collectionPreference),
             },
             pickup: { latitude: pickup.latitude, longitude: pickup.longitude, address: pickup.address },
             // Receiver details per drop, in the quote's order. Coordinates come from the quote.
             drops: draft.drops.map((d) => ({
               latitude: d.latitude, longitude: d.longitude,
               address: d.address,
-              instructions: d.instructions,
+              instructions: passenger ? undefined : d.instructions,
               receiver:
-                d.receiverName || d.receiverPhone
+                passenger ? undefined : d.receiverName || d.receiverPhone
                   ? { name: d.receiverName, phone: d.receiverPhone }
                   : draft.receiverName || draft.receiverPhone
                     ? { name: draft.receiverName, phone: draft.receiverPhone }

@@ -5,6 +5,8 @@ import { bookingRevision, readPendingBooking, writePendingBooking } from './pend
 import type { CreateRideInput, FareQuote, GeoPoint, NearbyDriver, PaymentMethod, Ride, Trip } from '../api/types';
 import { quoteMatchesDraft } from './quoteValidation';
 import type { ResolvedPlace } from '../api/geocoding';
+import { isPassengerCategory, type BookingService } from '../utils/rideCategory';
+import { vehicleCategoryFor } from '../data/mockData';
 
 /**
  * Shared booking state.
@@ -18,6 +20,7 @@ import type { ResolvedPlace } from '../api/geocoding';
  */
 
 export interface BookingDraft {
+  readonly serviceType?: BookingService;
   readonly pickup?: ResolvedPlace;
   readonly drops: readonly ResolvedPlace[];
   /** Chosen in address search, not yet confirmed on the map step. */
@@ -68,7 +71,7 @@ interface BookingContextValue {
   readonly addDrop: (place: ResolvedPlace) => void;
   readonly replaceDrop: (index: number, place: ResolvedPlace) => void;
   readonly removeDrop: (index: number) => void;
-  readonly setVehicleType: (vehicleType: string) => void;
+  readonly setVehicleType: (vehicleType: string, removeExtraDrops?: boolean) => void;
   readonly setGoods: (goods: {
     readonly weightKg?: number;
     readonly goodsDescription?: string;
@@ -85,7 +88,7 @@ interface BookingContextValue {
   readonly setPaymentMethod: (method: PaymentMethod | undefined) => void;
   readonly setCollectionPreference: (preference: 'CASH' | 'UPI') => void;
   readonly resetDraft: () => void;
-  readonly startNewBooking: () => void;
+  readonly startNewBooking: (serviceType?: BookingService) => void;
 
   // Active ride / trip
   readonly ride: Ride | undefined;
@@ -152,6 +155,7 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
           setDraft(previous => ({ ...previous, pickup, drops, quote: undefined,
             vehicleType: found?.vehicleType ?? previous.vehicleType,
             weightKg: found?.weight ?? previous.weightKg,
+            serviceType: isPassengerCategory(found?.vehicleType) ? 'PASSENGER' : 'GOODS',
             goodsType: metadata?.goodsType, goodsDescription: metadata?.goodsDescription,
             declaredValue: metadata?.declaredValue, specialInstructions: metadata?.specialInstructions,
             senderName: metadata?.sender?.name, senderPhone: metadata?.sender?.phone,
@@ -195,7 +199,7 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
 
   const addDrop = useCallback((place: ResolvedPlace) => {
     setDraft((d) => {
-      if (d.drops.length >= 5) return d;
+      if (d.drops.length >= (d.serviceType === 'PASSENGER' ? 1 : 5)) return d;
       return { ...d, drops: [...d.drops, place], quote: undefined };
     });
   }, []);
@@ -207,7 +211,7 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
   const commitPendingDrop = useCallback((): ResolvedPlace | undefined => {
     let committed: ResolvedPlace | undefined;
     setDraft((d) => {
-      if (!d.pendingDrop || d.drops.length >= 5) return d;
+      if (!d.pendingDrop || d.drops.length >= (d.serviceType === 'PASSENGER' ? 1 : 5)) return d;
       committed = d.pendingDrop;
       return {
         ...d,
@@ -225,7 +229,8 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
       const drops = [...d.drops];
       if (index < 0 || index >= drops.length) return d;
       drops[index] = place;
-      return { ...d, drops, quote: undefined };
+      const next = { ...d, drops };
+      return { ...next, quote: d.quote && quoteMatchesDraft(d.quote, next) ? d.quote : undefined };
     });
   }, []);
 
@@ -233,9 +238,21 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
     setDraft((d) => ({ ...d, drops: d.drops.filter((_, i) => i !== index), quote: undefined }));
   }, []);
 
-  const setVehicleType = useCallback((vehicleType: string) => {
-    // Changing vehicle invalidates any quote already priced.
-    setDraft((d) => ({ ...d, vehicleType, quote: undefined }));
+  const setVehicleType = useCallback((vehicleType: string, removeExtraDrops = false) => {
+    const serviceType: BookingService = isPassengerCategory(vehicleCategoryFor(vehicleType)) ? 'PASSENGER' : 'GOODS';
+    setDraft((d) => {
+      if (serviceType === 'PASSENGER' && d.drops.length > 1 && !removeExtraDrops) return d;
+      if (d.vehicleType === vehicleType && d.serviceType === serviceType && !removeExtraDrops) return d;
+      return {
+        ...d,
+        serviceType,
+        vehicleType,
+        drops: serviceType === 'PASSENGER' ? d.drops.slice(0, 1) : d.drops,
+        pendingDrop: undefined,
+        weightKg: serviceType === 'GOODS' && d.weightKg === 0 ? undefined : d.weightKg,
+        quote: undefined,
+      };
+    });
   }, []);
 
   const setGoods = useCallback(
@@ -284,11 +301,13 @@ const AccountBookingProvider: React.FC<{ children: React.ReactNode; customerId?:
 
   const resetDraft = useCallback(() => setDraft(EMPTY_DRAFT), []);
 
-  const startNewBooking = useCallback(() => {
+  const startNewBooking = useCallback((serviceType?: BookingService) => {
     setCompletedBooking(undefined);
     setDraft((d) => ({
       ...EMPTY_DRAFT,
       pickup: d.pickup,
+      serviceType,
+      ...(serviceType === 'PASSENGER' ? { weightKg: 0 } : {}),
     }));
     setTrip((currentTrip) => {
       if (

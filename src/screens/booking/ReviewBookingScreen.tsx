@@ -71,6 +71,7 @@ export default function ReviewBookingScreen({ navigation, onBack, onConfirm, onC
   const name = vehicleLabelFor(displayedVehicle);
   const vehicle = mockVehicleTypes.find(v => v.name === displayedVehicle || v.category === displayedVehicle || v.id === displayedVehicle);
   const preference = draft.collectionPreference ?? 'CASH';
+  const passenger = draft.serviceType === 'PASSENGER';
   const pickupPay = draft.paymentMethod === 'PAY_AT_PICKUP';
   const destination = draft.drops[draft.drops.length - 1];
   const road = useRoadRoute(draft.pickup, destination, draft.drops.slice(0, -1));
@@ -116,27 +117,27 @@ export default function ReviewBookingScreen({ navigation, onBack, onConfirm, onC
         {(fare.error || !valid) && <View style={styles.notice}><Text style={styles.noticeText}>{fare.loading ? 'Updating fare...' : fare.error || (quote ? 'Fare expired or changed. Refresh before booking.' : 'Getting your fare...')}</Text>{!fare.loading && <Pressable accessibilityRole="button" accessibilityLabel="Refresh fare" onPress={() => void fare.refresh()} style={styles.smallAction}><Text style={styles.link}>Retry</Text></Pressable>}</View>}
         {quote && <View style={styles.breakdown} accessibilityLabel="Fare details">
           <Text style={styles.fareTitle}>Fare details</Text>
-          <View style={styles.spread}><Text style={styles.fareLabel}>Delivery fare</Text><Text style={styles.fareAmount}>{fareMoney(quote.deliveryFarePaise ?? quote.farePaise)}</Text></View>
+          <View style={styles.spread}><Text style={styles.fareLabel}>{passenger ? "Ride fare" : "Delivery fare"}</Text><Text style={styles.fareAmount}>{fareMoney(quote.deliveryFarePaise ?? quote.farePaise)}</Text></View>
           {quote.customerPlatformFeePaise !== undefined && <View style={styles.spread}><Text style={styles.fareLabel}>Platform fee{quote.customerPlatformFeeBps !== undefined ? ` (${quote.customerPlatformFeeBps / 100}%)` : ''}</Text><Text style={styles.fareAmount}>{fareMoney(quote.customerPlatformFeePaise)}</Text></View>}
           {(quote.surgeChargePaise ?? 0) > 0 && <View style={styles.spread}><Text style={styles.fareLabel}>Surge charge</Text><Text style={styles.fareAmount}>{fareMoney(quote.surgeChargePaise!)}</Text></View>}
           {quote.taxPaise > 0 && <View style={styles.spread}><Text style={styles.fareLabel}>Tax</Text><Text style={styles.fareAmount}>{fareMoney(quote.taxPaise)}</Text></View>}
           <View style={styles.fareTotal}><Text style={styles.fareTotalLabel}>Total</Text><Text style={styles.fareTotalLabel}>{fareMoney(quote.payablePaise)}</Text></View>
         </View>}
-        <View style={styles.extras}>
+        {!passenger && <View style={styles.extras}>
           <Pressable style={styles.extra} accessibilityRole="button" accessibilityLabel="Edit declared value" onPress={() => navigation?.navigate('GoodsDetailsScreen', { returnToReview: true, focusField: 'declaredValue' })}><Feather name="shield" size={spacing.xl} color={colors.homeAction} /><View style={styles.flex}><Text style={styles.body}>Declared value</Text><Text style={styles.secondary}>{draft.declaredValue ? `\u20B9${Number(draft.declaredValue.replace(/,/g, '')).toLocaleString('en-IN')}` : 'Not provided'}</Text></View><Feather name="chevron-right" size={spacing.lg} color={colors.homeAction} /></Pressable>
           <View style={styles.verticalLine} />
           <Pressable style={styles.extra} accessibilityRole="button" accessibilityLabel="Insurance information" onPress={() => Alert.alert('Insurance unavailable', 'Insurance is currently unavailable. No coverage or premium is included in this booking.')}><Feather name="umbrella" size={spacing.xl} color={colors.homeAction} /><View style={styles.flex}><Text style={styles.body}>Insurance</Text><Text style={styles.secondary}>Not included</Text></View><Feather name="chevron-right" size={spacing.lg} color={colors.homeAction} /></Pressable>
-        </View>
+        </View>}
         <Text style={styles.itemTitle}>Payment method</Text>
         <View style={styles.options}>{(['CASH', 'UPI'] as const).map(option => <Pressable key={option} style={[styles.option, preference === option && styles.optionSelected]} accessibilityRole="radio" accessibilityLabel={option === 'CASH' ? 'Cash' : 'UPI'} accessibilityState={{ selected: preference === option }} onPress={() => setCollectionPreference(option)}>{option === 'CASH' ? <View style={styles.cashIcon}><Feather name="dollar-sign" size={spacing.md} color={colors.paymentGreen} /></View> : <View style={styles.upiIcon}><View style={[styles.upiTriangle, styles.upiOrange]} /><View style={[styles.upiTriangle, styles.upiGreen]} /></View>}<Text style={styles.optionText}>{option === 'CASH' ? 'Cash' : 'UPI'}</Text>{preference === option ? <View style={styles.selectedCheck}><Feather name="check" size={spacing.md} color={colors.onPrimary} /></View> : <Feather name="circle" size={spacing.lg} color={colors.outlineVariant} />}</Pressable>)}</View>
         <View style={styles.spread}><View style={styles.payLabel}><Feather name="credit-card" size={spacing.xl} color={colors.homeAction} /><Text style={styles.itemTitle}>Pay at</Text></View><View style={styles.segment}>{([{ id: 'PAY_AT_PICKUP', label: 'Pickup' }, { id: 'PAY_AT_DELIVERY', label: 'Drop' }] as const).map(option => <Pressable key={option.id} style={[styles.segmentOption, draft.paymentMethod === option.id && styles.segmentSelected]} accessibilityRole="radio" accessibilityLabel={`Pay at ${option.label.toLowerCase()}`} accessibilityState={{ selected: draft.paymentMethod === option.id }} onPress={() => setPaymentMethod(option.id)}><Text style={[styles.segmentText, draft.paymentMethod === option.id && styles.segmentTextSelected]}>{option.label}</Text></Pressable>)}</View></View>
-        <Text style={styles.helper}>{pickupPay ? 'Sender pays the driver at pickup.' : draft.drops.length > 1 ? 'Each receiver pays at their drop.' : 'Receiver pays the driver at delivery.'}</Text>
+        <Text style={styles.helper}>{pickupPay ? (passenger ? 'Pay the driver before starting the ride.' : 'Sender pays the driver at pickup.') : passenger ? 'Pay the driver at your destination.' : draft.drops.length > 1 ? 'Each receiver pays at their drop.' : 'Receiver pays the driver at delivery.'}</Text>
         </>}
         {finding && !search.noDrivers && <View style={styles.searchMessage}><Text style={styles.searchCaption} accessibilityLiveRegion="polite">{search.failure || 'Looking for a driver for your route'}</Text>{search.failure && <Button label="Retry booking recovery" onPress={search.retry} variant="outline" fullWidth />}</View>}
         {finding && search.noDrivers && <View style={styles.noDriverMessage}>
           <View style={styles.resultIcon}><Feather name="search" size={spacing.xxl} color={colors.homeAction} /></View>
           <Text style={styles.resultTitle}>No driver found yet</Text>
-          <Text style={styles.resultSubtitle}>Try again or choose another vehicle for your delivery.</Text>
+          <Text style={styles.resultSubtitle}>{passenger ? 'Try again or choose another vehicle for your ride.' : 'Try again or choose another vehicle for your delivery.'}</Text>
           {search.actionError && <Text style={styles.resultError} accessibilityLiveRegion="polite">{search.actionError}</Text>}
         </View>}
       </ScrollView>

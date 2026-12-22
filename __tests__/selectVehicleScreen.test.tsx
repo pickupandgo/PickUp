@@ -97,6 +97,10 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
       if (req.vehicleCategory === 'THREE_WHEELER') return makeMockQuote('THREE_WHEELER', 16000);
       if (req.vehicleCategory === 'MINI_TRUCK') return makeMockQuote('MINI_TRUCK', 26000);
       if (req.vehicleCategory === 'PICKUP_TRUCK') return makeMockQuote('PICKUP_TRUCK', 42000);
+      if (req.vehicleCategory === 'LIGHT_THREE_WHEELER') return makeMockQuote('LIGHT_THREE_WHEELER', 7500);
+      if (req.vehicleCategory === 'HEAVY_PICKUP_TRUCK') return makeMockQuote('HEAVY_PICKUP_TRUCK', 55000);
+      if (req.vehicleCategory === 'PASSENGER_BIKE') return { ...makeMockQuote('PASSENGER_BIKE', 2000), weightKg: 0 };
+      if (req.vehicleCategory === 'PASSENGER_AUTO') return { ...makeMockQuote('PASSENGER_AUTO', 5000), weightKg: 0 };
       throw new ApiError('http', 'Category unpriced', 422);
     });
   });
@@ -109,6 +113,8 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
     const draft = {
       pickup: defaultPickup,
       drops: [defaultDrop],
+      serviceType: 'GOODS',
+      vehicleType: 'Mini Truck / Tata Ace',
       senderName: 'Sender',
       senderPhone: undefined,
       ...customDraft,
@@ -148,12 +154,12 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
   };
 
   // ───────────────────────────────────────────────────────────────────────────
-  it('returns a changed vehicle directly to review with its newly priced quote', async () => {
+  it('returns a changed parcel vehicle through receiver details with its newly priced quote', async () => {
     const renderer = await renderWithBooking({ senderName: 'Existing sender', senderPhone: '0000000000' }, {}, { returnToReview: true });
     const proceed = (renderer.root as any).findByProps({ accessibilityLabel: 'Proceed with Mini Truck' });
     await act(async () => { proceed.props.onPress(); });
     expect(mockSetQuote).toHaveBeenCalledWith(expect.objectContaining({ vehicleCategory: 'MINI_TRUCK' }));
-    expect(mockReplace).toHaveBeenCalledWith('ReviewBookingScreen');
+    expect(mockNavigate).toHaveBeenCalledWith('ReceiverDetailsScreen', { bookingFlow: true });
     expect(mockNavigate).not.toHaveBeenCalledWith('GoodsDetailsScreen');
     expect(mockSetSender).not.toHaveBeenCalled();
     act(() => renderer.unmount());
@@ -327,6 +333,31 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
       expect(miniTruckCard.props.price).not.toContain('Est.');
     });
 
+    it('shows both sections and routes a passenger selection directly to review with zero cargo weight', async () => {
+      const renderer = await renderWithBooking({ serviceType: undefined, vehicleType: undefined, weightKg: 0 });
+      const cards = renderer.root.findAllByType(VehicleOptionCard);
+      expect(cards.slice(0, 2).map(card => card.props.name)).toEqual(['Passenger Bike', 'Passenger Auto Rickshaw']);
+      expect(cards.length).toBe(mockVehicleTypes.length);
+      expect(paymentsApi.createFareQuote).toHaveBeenCalledTimes(8);
+      expect(paymentsApi.createFareQuote).toHaveBeenCalledWith(expect.objectContaining({
+        vehicleCategory: 'PASSENGER_AUTO', weightKg: 0,
+      }));
+      expect(paymentsApi.createFareQuote).toHaveBeenCalledWith(expect.objectContaining({ vehicleCategory: 'MINI_TRUCK', weightKg: 10 }));
+      expect((renderer.root as any).findAllByProps({ accessibilityLabel: 'Add stop' })).toHaveLength(0);
+      await act(async () => { (cards[0].props as { onPress: () => void }).onPress(); });
+      expect((renderer.root as any).findAllByProps({ accessibilityLabel: 'Add stop' })).toHaveLength(0);
+      const proceed = (renderer.root as any).findByProps({ accessibilityLabel: 'Proceed with Passenger Bike' });
+      await act(async () => { proceed.props.onPress(); });
+      expect(mockNavigate).toHaveBeenCalledWith('ReviewBookingScreen');
+      expect(mockNavigate).not.toHaveBeenCalledWith('GoodsDetailsScreen');
+      await act(async () => { (cards.find(card => card.props.name === 'Mini Truck / Tata Ace')!.props as { onPress: () => void }).onPress(); });
+      expect((renderer.root as any).findByProps({ accessibilityLabel: 'Add stop' }).props.disabled).toBe(false);
+      const goodsProceed = (renderer.root as any).findByProps({ accessibilityLabel: 'Proceed with Mini Truck' });
+      await act(async () => { goodsProceed.props.onPress(); });
+      expect(mockNavigate).toHaveBeenLastCalledWith('ReceiverDetailsScreen', { bookingFlow: true });
+      act(() => renderer.unmount());
+    });
+
     it('displays loading state while fare quotes are being fetched', async () => {
       let resolveQuotes: any;
       jest.spyOn(paymentsApi, 'createFareQuote').mockImplementation(
@@ -419,18 +450,24 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
         .mockRejectedValueOnce(new ApiError('timeout', 'The server took too long to respond.'))
         .mockRejectedValueOnce(new ApiError('timeout', 'The server took too long to respond.'))
         .mockRejectedValueOnce(new ApiError('timeout', 'The server took too long to respond.'))
+        .mockRejectedValueOnce(new ApiError('timeout', 'The server took too long to respond.'))
+        .mockRejectedValueOnce(new ApiError('timeout', 'The server took too long to respond.'))
         .mockImplementation(async (req) => {
           if (req.vehicleCategory === 'TWO_WHEELER') return makeMockQuote('TWO_WHEELER', 6500);
           if (req.vehicleCategory === 'THREE_WHEELER') return makeMockQuote('THREE_WHEELER', 16000);
           if (req.vehicleCategory === 'MINI_TRUCK') return makeMockQuote('MINI_TRUCK', 26000);
           if (req.vehicleCategory === 'PICKUP_TRUCK') return makeMockQuote('PICKUP_TRUCK', 42000);
+      if (req.vehicleCategory === 'LIGHT_THREE_WHEELER') return makeMockQuote('LIGHT_THREE_WHEELER', 7500);
+      if (req.vehicleCategory === 'HEAVY_PICKUP_TRUCK') return makeMockQuote('HEAVY_PICKUP_TRUCK', 55000);
+      if (req.vehicleCategory === 'PASSENGER_BIKE') return { ...makeMockQuote('PASSENGER_BIKE', 2000), weightKg: 0 };
+      if (req.vehicleCategory === 'PASSENGER_AUTO') return { ...makeMockQuote('PASSENGER_AUTO', 5000), weightKg: 0 };
           throw new ApiError('http', 'Category unpriced', 422);
         });
 
       const renderer = await renderWithBooking();
 
       const initialCallCount = mockQuoteCall.mock.calls.length;
-      expect(initialCallCount).toBe(4);
+      expect(initialCallCount).toBe(8);
 
       // Verify banner exists initially
       expect(() => (renderer.root as any).findByProps({ testID: 'pricing-error-banner' })).not.toThrow();
@@ -520,7 +557,7 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
       expect(mockSetQuote).toHaveBeenCalledWith(
         expect.objectContaining({ vehicleCategory: 'MINI_TRUCK', payablePaise: 26000 })
       );
-      expect(mockNavigate).toHaveBeenCalledWith('GoodsDetailsScreen');
+      expect(mockNavigate).toHaveBeenCalledWith('ReceiverDetailsScreen', { bookingFlow: true });
     });
   });
 
@@ -747,7 +784,7 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
       expect(mockSetVehicleType).toHaveBeenCalledWith('JCB');
       // Must not fabricate a quote
       expect(mockSetQuote).toHaveBeenCalledWith(undefined);
-      expect(mockNavigate).toHaveBeenCalledWith('GoodsDetailsScreen');
+      expect(mockNavigate).toHaveBeenCalledWith('ReceiverDetailsScreen', { bookingFlow: true });
     });
 
     it('allows selecting Crane, deselecting JCB and proceeding with Crane', async () => {
@@ -789,7 +826,7 @@ describe('SelectVehicleScreen — Unit & Integration Tests', () => {
 
       expect(mockSetVehicleType).toHaveBeenCalledWith('Crane');
       expect(mockSetQuote).toHaveBeenCalledWith(undefined);
-      expect(mockNavigate).toHaveBeenCalledWith('GoodsDetailsScreen');
+      expect(mockNavigate).toHaveBeenCalledWith('ReceiverDetailsScreen', { bookingFlow: true });
     });
 
     it('verifies all six vehicle categories can be selected one at a time and updates button label', async () => {

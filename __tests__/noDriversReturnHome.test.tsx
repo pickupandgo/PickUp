@@ -6,14 +6,34 @@ import { leaveFailedSearch } from '../src/services/leaveFailedSearch';
 import { findDriverAndCreateRide, NoDriversAvailableError } from '../src/api/matching';
 import { ApiError } from '../src/api/http';
 const mockClear = jest.fn(), mockSetRide = jest.fn(), mockRecover = jest.fn();
-jest.mock('../src/state/BookingContext', () => ({ useBooking: () => ({ customerId: 'test', draft: { drops: [] }, pendingInput: { quoteId: 'original', paymentMethod: 'PAY_AT_DELIVERY' }, clearActiveRide: mockClear, setRide: mockSetRide, recoverBooking: mockRecover }) }));
+let mockNewBooking: { draft: any; primaryDrop: any } | undefined;
+jest.mock('../src/state/BookingContext', () => ({ useBooking: () => ({ customerId: 'test', draft: mockNewBooking?.draft ?? { drops: [] }, primaryDrop: mockNewBooking?.primaryDrop, pendingInput: mockNewBooking ? undefined : { quoteId: 'original', paymentMethod: 'PAY_AT_DELIVERY' }, clearActiveRide: mockClear, setRide: mockSetRide, recoverBooking: mockRecover }) }));
 jest.mock('../src/services/leaveFailedSearch', () => ({ leaveFailedSearch: jest.fn() }));
 jest.mock('../src/api/matching', () => ({ findDriverAndCreateRide: jest.fn(), NoDriversAvailableError: class NoDriversAvailableError extends Error {} }));
 jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-navigation/native'), useFocusEffect: (effect: any) => require('react').useEffect(effect, [effect]) }));
 let current: ReturnType<typeof useBookingSearch>;
 function Harness({ navigation }: { navigation: any }) { current = useBookingSearch(true, navigation); return null; }
 const leave = leaveFailedSearch as jest.Mock;
-beforeEach(() => { jest.clearAllMocks(); (findDriverAndCreateRide as jest.Mock).mockRejectedValue(new NoDriversAvailableError()); });
+beforeEach(() => { jest.clearAllMocks(); mockNewBooking = undefined; (findDriverAndCreateRide as jest.Mock).mockRejectedValue(new NoDriversAvailableError()); });
+it('never submits retained parcel receiver or goods details when switching to a passenger ride', async () => {
+  const pickup = { latitude: 26, longitude: 73, address: 'Pickup' };
+  const drop = { latitude: 26.1, longitude: 73.1, address: 'Destination', receiverName: 'Old receiver', receiverPhone: '9000000001', instructions: 'Old delivery instructions' };
+  mockNewBooking = { primaryDrop: drop, draft: { pickup, drops: [drop], vehicleType: 'Passenger Auto Rickshaw', serviceType: 'PASSENGER', weightKg: 40,
+    goodsType: 'Old goods', goodsDescription: 'Old cargo description', declaredValue: '1234', receiverName: 'Old receiver', receiverPhone: '9000000001',
+    senderName: 'Old sender', senderPhone: '9000000002', pickupInstructions: 'Old pickup instructions', specialInstructions: 'Old cargo', collectionPreference: 'CASH', paymentMethod: 'PAY_AT_DELIVERY',
+    quote: { quoteId: 'ride-quote', vehicleCategory: 'PASSENGER_AUTO', pickup, weightKg: 0, drops: [{ sequence: 1, latitude: drop.latitude, longitude: drop.longitude }], payablePaise: 5000, redeemed: false, expiresAt: new Date(Date.now() + 60_000).toISOString() } } };
+  let view: any;
+  await act(async () => { view = TestRenderer.create(<Harness navigation={{}} />); });
+  const input = (findDriverAndCreateRide as jest.Mock).mock.calls[0][0];
+  expect(input.quoteId).toBe('ride-quote');
+  expect(input.metadata).not.toHaveProperty('goodsType');
+  expect(input.metadata).not.toHaveProperty('declaredValue');
+  expect(input.metadata).not.toHaveProperty('sender');
+  expect(input.metadata.specialInstructions).not.toContain('Old');
+  expect(input.drops[0].receiver).toBeUndefined();
+  expect(input.drops[0].instructions).toBeUndefined();
+  act(() => view.unmount());
+});
 it('releases the confirmed search and resets Home without leaving an old search in the stack', async () => {
   leave.mockResolvedValue({ kind: 'released' }); const dispatch = jest.fn(); let view: any;
   await act(async () => { view = TestRenderer.create(<Harness navigation={{ getParent: () => ({ dispatch }) }} />); });

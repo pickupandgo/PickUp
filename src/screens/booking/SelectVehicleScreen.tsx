@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react';
-import { View, Text, ScrollView, StyleSheet, Pressable, Modal, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Pressable, Modal, useWindowDimensions, Alert } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAuth, onAuthStateChanged } from '@react-native-firebase/auth';
 import { colors, spacing, borderRadius, typography, shadows } from '../../theme';
+import { isPassengerCategory } from '../../utils/rideCategory';
 import { strings, mockVehicleTypes, type VehicleType } from '../../data/mockData';
 import { useBooking, toGeoPoint } from '../../state/BookingContext';
+import { quoteMatchesDraft } from '../../state/quoteValidation';
 import { getCustomerProfile } from '../../state/session';
 import { createFareQuote, isQuoteBookable } from '../../api/payments';
 import type { FareQuote } from '../../api/types';
@@ -39,6 +41,9 @@ export const matchesVehicleCategory = (
   const vName = vehicle.name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
   if (d === vId || (vCat && d === vCat)) return true;
+  if (isPassengerCategory(vehicle.category) || d.startsWith('passenger') ||
+      ['LIGHT_THREE_WHEELER','HEAVY_PICKUP_TRUCK'].includes(vehicle.category ?? '') ||
+      ['lightthreewheeler','heavypickuptruck'].includes(d)) return false;
   if (vName.includes(d) || d.includes(vName)) return true;
 
   if (vCat === 'twowheeler' && (d === '2wheeler' || d === 'bike' || d === 'twowheeler')) return true;
@@ -86,6 +91,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
     hasData: false,
   });
   const { draft, setVehicleType, setSender, setQuote } = useBooking();
+  const availableVehicles = mockVehicleTypes;
   const [fullRouteOpen, setFullRouteOpen] = useState(false);
   const safeInsets = useSafeAreaInsets();
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -97,9 +103,9 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
     ...draft.drops.map((drop, index) => ({ id: `drop-${index}`, kind: 'drop' as const, coordinate: drop, stopNumber: index + 1, title: `Drop ${index + 1}`, description: drop.address })),
   ], [draft.pickup, draft.drops]);
   useEffect(() => { addressScroll.current?.scrollTo({ y: 0, animated: false }); }, [draft.drops.length]);
-  const [selectedId, setSelectedId] = useState<string>(() => {
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => {
     if (draft.vehicleType) {
-      const match = mockVehicleTypes.find(
+      const match = availableVehicles.find(
         (v) =>
           v.name === draft.vehicleType ||
           v.id === draft.vehicleType ||
@@ -107,8 +113,25 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
       );
       if (match) return match.id;
     }
-    return 'mini-truck';
+    return draft.serviceType === 'PASSENGER' ? 'passenger-bike' : draft.serviceType === 'GOODS' ? 'mini-truck' : undefined;
   });
+  const selectedVehicle = availableVehicles.find(v => v.id === selectedId);
+  const passenger = isPassengerCategory(selectedVehicle?.category);
+  const parcelSelected = Boolean(selectedVehicle && !passenger);
+  const chooseVehicle = (vehicle: VehicleType) => {
+    const apply = (removeExtraDrops = false) => {
+      setVehicleType(vehicle.name, removeExtraDrops);
+      setSelectedId(vehicle.id);
+    };
+    if (isPassengerCategory(vehicle.category) && draft.drops.length > 1) {
+      Alert.alert('One destination for passenger rides', 'Keep the first destination and remove the remaining stops from this booking?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Keep first destination', onPress: () => apply(true) },
+      ]);
+      return;
+    }
+    apply();
+  };
 
   // ─── 1. Authenticated Customer Phone Number ──────────────────────────────────
   const [authPhone, setAuthPhone] = useState<string | null>(() => {
@@ -217,7 +240,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
   const pickupLng = draft.pickup?.longitude;
   const dropsCount = draft.drops.length;
   const dropsKey = draft.drops.map((d) => `${d.latitude},${d.longitude}`).join(';');
-  const weightKg = draft.weightKg ?? 10;
+  const goodsWeight = draft.weightKg && draft.weightKg > 0 ? draft.weightKg : 10;
 
   useEffect(() => {
     let isCancelled = false;
@@ -225,7 +248,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
 
     if (!draft.pickup || draft.drops.length === 0) {
       const unavailable: Record<string, VehicleQuoteState> = {};
-      for (const v of mockVehicleTypes) {
+      for (const v of availableVehicles) {
         unavailable[v.id] = { isLoading: false, error: 'Pickup and drop required' };
       }
       setQuotes(unavailable);
@@ -235,8 +258,10 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
     // Set initial loading state for priced vehicles
     setQuotes((prev) => {
       const next: Record<string, VehicleQuoteState> = { ...prev };
-      for (const v of mockVehicleTypes) {
-        if (v.category) {
+      for (const v of availableVehicles) {
+        if (isPassengerCategory(v.category) && dropsCount !== 1) {
+          next[v.id] = { isLoading: false, error: 'One destination only' };
+        } else if (v.category) {
           next[v.id] = { isLoading: true, quote: undefined, error: undefined };
         } else {
           next[v.id] = { isLoading: false, quote: undefined, error: 'Quote on request' };
@@ -249,9 +274,10 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
     const geoDrops = draft.drops.map(toGeoPoint);
 
     let errorCount = 0;
-    const pricedVehicleCount = mockVehicleTypes.filter((v) => v.category).length;
+    const pricedVehicleCount = availableVehicles.filter(v => v.category && (!isPassengerCategory(v.category) || dropsCount === 1)).length;
 
-    const promises = mockVehicleTypes.map(async (v) => {
+    const promises = availableVehicles.map(async (v) => {
+      if (isPassengerCategory(v.category) && dropsCount !== 1) return;
       if (!v.category) {
         if (!isCancelled) {
           setQuotes((prev) => ({
@@ -267,7 +293,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
           pickup: geoPickup,
           drops: geoDrops,
           vehicleCategory: v.category,
-          weightKg,
+          weightKg: isPassengerCategory(v.category) ? 0 : goodsWeight,
         });
         if (!isCancelled) {
           setQuotes((prev) => ({
@@ -304,26 +330,26 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
     return () => {
       isCancelled = true;
     };
-  }, [pickupLat, pickupLng, dropsCount, dropsKey, weightKg, draft.pickup, draft.drops, retryTrigger]);
+  }, [pickupLat, pickupLng, dropsCount, dropsKey, goodsWeight, retryTrigger]);
 
   const retryQuotes = useCallback(() => {
     setRetryTrigger((prev) => prev + 1);
   }, []);
 
   // ─── 4. Selection & Proceed Validation ──────────────────────────────────────
-  const selectedVehicle = mockVehicleTypes.find((v) => v.id === selectedId);
   const preview = useVehiclePreview(draft.pickup, selectedVehicle?.category);
   const previewMarkers = useMemo<readonly MapMarker[]>(() => preview.vehicles.map(vehicle => ({ id: `preview-${selectedId}-${vehicle.key}`, kind: 'nearby', coordinate: vehicle, vehicleType: vehicle.vehicleCategory, title: selectedVehicle?.name.split(' /')[0], preview: true })), [preview.vehicles, selectedId, selectedVehicle?.name]);
-  const selectedQuoteState = quotes[selectedId];
+  const selectedQuoteState = selectedId ? quotes[selectedId] : undefined;
   const selectedQuote = selectedQuoteState?.quote;
   const isSelectedQuoteValid =
     Boolean(selectedQuote) &&
     isQuoteBookable(selectedQuote!) &&
+    quoteMatchesDraft(selectedQuote!, { ...draft, vehicleType: selectedVehicle?.name, serviceType: passenger ? 'PASSENGER' : 'GOODS', weightKg: passenger ? 0 : goodsWeight }) &&
     !selectedQuoteState?.isLoading;
   const isSelectedQuoteOnRequest = Boolean(selectedVehicle && !selectedVehicle.category);
-  const canProceed = isSelectedQuoteOnRequest
+  const canProceed = Boolean(selectedVehicle) && (isSelectedQuoteOnRequest
     ? !selectedQuoteState?.isLoading
-    : isSelectedQuoteValid;
+    : isSelectedQuoteValid && selectedQuote?.vehicleCategory === selectedVehicle?.category);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -332,7 +358,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
         <VehicleSelectionSkeleton testID="select-vehicle-skeleton-loading" />
       ) : (
         <>
-          <MapCanvas style={{ height: Math.max(spacing.rowHeightStandard * 3, Math.min(300, windowHeight * (windowHeight < 720 ? 0.28 : 0.34))) }} appearance="home"
+          <MapCanvas style={{ height: Math.max(spacing.rowHeightStandard * 2, Math.min(200, windowHeight * 0.25)) }} appearance="home"
             markers={[...routeMarkers, ...previewMarkers]} fitToMarkers={routeMarkers.length > 0} fitRouteOnly
             showsUserLocation
             contentInsets={{ top: spacing.rowHeightStandard + spacing.sm, bottom: spacing.xxl }}
@@ -367,16 +393,16 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
             {draft.drops.map((drop, index) => <View key={`drop-${index}`} style={[styles.routeRow, { minHeight: addressRowHeight }]}>
               <View style={styles.routeTimeline}><View style={styles.dropNumber}><Text style={styles.dropNumberText}>{index + 1}</Text></View>{index < draft.drops.length - 1 && <View style={styles.timelineLine} />}</View>
               <View style={styles.routeItem}>
-                <Text style={styles.routeItemTitle}>DROP {index + 1} OF {draft.drops.length}</Text>
+                <Text style={styles.routeItemTitle}>{passenger ? 'DESTINATION' : `DROP ${index + 1} OF ${draft.drops.length}`}</Text>
                 <Text style={styles.routeItemAddress} numberOfLines={1} ellipsizeMode="tail" accessibilityLabel={drop.address}>{drop.address || 'Drop location'}</Text>
               </View>
             </View>)}
           </ScrollView>
           <View style={styles.routeActions}>
-            <Pressable style={styles.routeActionBtn} accessibilityRole="button" accessibilityLabel="Add stop" disabled={draft.drops.length >= 5} onPress={() => navigation?.navigate('SelectDropLocationScreen', { mode: 'stop' })}>
+            {parcelSelected && <><Pressable style={styles.routeActionBtn} accessibilityRole="button" accessibilityLabel="Add stop" disabled={draft.drops.length >= 5} onPress={() => navigation?.navigate('SelectDropLocationScreen', { mode: 'stop', locationsOnly: true })}>
               <Feather name="plus-circle" size={spacing.lg} color={colors.primary} /><Text style={styles.routeActionText}>Add stop</Text>
             </Pressable>
-            <View style={styles.routeActionDivider} />
+            <View style={styles.routeActionDivider} /></>}
             <Pressable style={styles.routeActionBtn} accessibilityRole="button" accessibilityLabel="Edit route" onPress={() => navigation?.navigate('MultiDropOverviewScreen')}>
               <Feather name="edit-2" size={spacing.lg} color={colors.primary} /><Text style={styles.routeActionText}>Edit route</Text>
             </Pressable>
@@ -384,7 +410,6 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
         </View>
         <View style={styles.subtitleContainer}>
           <Text style={styles.subtitle}>Choose your vehicle</Text>
-          <Text style={styles.typeCount}>{mockVehicleTypes.length} types</Text>
         </View>
         {pricingError && (
           <View style={styles.pricingErrorBanner} testID="pricing-error-banner">
@@ -402,8 +427,9 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
           </View>
         )}
 
-        <View style={styles.vehicleList}>
-          {mockVehicleTypes.map((vehicle) => {
+        {(['PASSENGER', 'GOODS'] as const).map(group => <View key={group} style={styles.vehicleList}>
+          <Text style={styles.groupTitle}>{group === 'PASSENGER' ? 'Passenger ride' : 'Goods & parcel'}</Text>
+          {availableVehicles.filter(vehicle => isPassengerCategory(vehicle.category) === (group === 'PASSENGER')).map((vehicle) => {
             const quoteState = quotes[vehicle.id];
             const isLoading = quoteState?.isLoading ?? false;
             const hasQuote = Boolean(quoteState?.quote && isQuoteBookable(quoteState.quote));
@@ -434,11 +460,11 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
                 eta={eta}
                 image={vehicle.image}
                 selected={selectedId === vehicle.id}
-                onPress={() => setSelectedId(vehicle.id)}
+                onPress={() => chooseVehicle(vehicle)}
               />
             );
           })}
-        </View>
+        </View>)}
       </ScrollView>
       </View>
 
@@ -446,7 +472,8 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
       <View style={styles.footer}>
         <View style={styles.fareSummary}>
           <Text style={styles.selectedName} numberOfLines={1}>{selectedVehicle?.name.split(' /')[0] ?? 'Choose a vehicle'}</Text>
-          <Text style={styles.selectedFare}>{selectedQuoteState?.isLoading ? 'Calculating...' : selectedQuote && isSelectedQuoteValid ? formatFare(selectedQuote.payablePaise) : isSelectedQuoteOnRequest ? 'Quote on request' : 'Fare unavailable'}</Text>
+          {selectedVehicle && <Text style={styles.selectedFare}>{selectedQuoteState?.isLoading ? 'Calculating...' : selectedQuote && isSelectedQuoteValid ? formatFare(selectedQuote.payablePaise) : isSelectedQuoteOnRequest ? 'Quote on request' : 'Fare unavailable'}</Text>}
+          {parcelSelected && !isSelectedQuoteOnRequest && <Text style={styles.fareHint}>Fare updates with stops and goods details</Text>}
         </View>
         <Pressable
           style={[styles.footerContent, !canProceed && styles.footerDisabled]}
@@ -455,14 +482,12 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
           accessibilityState={{ disabled: !canProceed }}
           accessibilityLabel={`Proceed with ${selectedVehicle?.name?.split(' /')[0] ?? 'Vehicle'}`}
           onPress={() => {
-            if (!canProceed) return;
-            setVehicleType(selectedVehicle?.name ?? selectedId);
+            if (!canProceed || !selectedVehicle || !selectedId) return;
+            setVehicleType(selectedVehicle.name);
             setQuote(selectedQuote);
             onContinue?.(selectedId);
-            if (route?.params?.returnToReview) {
-              if (navigation?.replace) navigation.replace('ReviewBookingScreen');
-              else navigation?.navigate('ReviewBookingScreen');
-            } else navigation?.navigate('GoodsDetailsScreen');
+            if (passenger) navigation?.navigate('ReviewBookingScreen');
+            else navigation?.navigate('ReceiverDetailsScreen', { bookingFlow: true });
           }}
         >
           <Text style={styles.ctaLabel}>
@@ -480,7 +505,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
           <View style={[styles.fullRouteSheet, { paddingBottom: Math.max(safeInsets.bottom, spacing.lg) }]} accessibilityViewIsModal>
             <View style={styles.sheetHandle} />
             <View style={styles.fullRouteHeader}>
-              <View><Text style={styles.fullRouteTitle} accessibilityRole="header">Full route</Text><Text style={styles.typeCount}>Pickup to {draft.drops.length} {draft.drops.length === 1 ? 'drop' : 'drops'}</Text></View>
+              <View><Text style={styles.fullRouteTitle} accessibilityRole="header">Full route</Text><Text style={styles.routeCount}>{passenger ? 'Pickup to destination' : `Pickup to ${draft.drops.length} ${draft.drops.length === 1 ? 'drop' : 'drops'}`}</Text></View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close route details" onPress={() => setFullRouteOpen(false)} style={styles.closeRoute}><Feather name="x" size={spacing.xl} color={colors.primary} /></Pressable>
             </View>
             <ScrollView style={styles.fullRouteScroll} contentContainerStyle={styles.fullRouteContent} showsVerticalScrollIndicator>
@@ -490,7 +515,7 @@ const SelectVehicleScreen: React.FC<SelectVehicleScreenProps & { navigation?: an
               </View>
               {draft.drops.map((drop, index) => <View style={styles.fullRouteRow} key={`full-drop-${index}`}>
                 <View style={styles.routeTimeline}><View style={styles.dropNumber}><Text style={styles.dropNumberText}>{index + 1}</Text></View>{index < draft.drops.length - 1 && <View style={styles.timelineLine} />}</View>
-                <View style={styles.fullAddressText}><Text style={styles.routeItemTitle}>DROP {index + 1}</Text><Text style={styles.fullAddress} testID={`full-drop-address-${index}`}>{drop.address}</Text></View>
+                <View style={styles.fullAddressText}><Text style={styles.routeItemTitle}>{passenger ? 'DESTINATION' : `DROP ${index + 1}`}</Text><Text style={styles.fullAddress} testID={`full-drop-address-${index}`}>{drop.address}</Text></View>
               </View>)}
             </ScrollView>
           </View>
@@ -523,10 +548,10 @@ const styles = StyleSheet.create({
   sheetHandle: { width: spacing.xxxl, height: spacing.xs, borderRadius: borderRadius.full, backgroundColor: colors.outlineVariant, alignSelf: 'center', marginTop: spacing.sm },
   dropNumber: { marginTop: spacing.sm, width: spacing.xl, height: spacing.xl, borderRadius: borderRadius.full, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   dropNumberText: { ...typography.labelSm, color: colors.onPrimary },
-  typeCount: { ...typography.labelSm, color: colors.statusGreen, backgroundColor: colors.selectionTint, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: borderRadius.full },
   fareSummary: { flex: 1, minWidth: 0 },
   selectedName: { ...typography.labelSm, color: colors.onSurfaceVariant },
   selectedFare: { ...typography.headlineSm, color: colors.onSuccessContainer },
+  routeCount: { ...typography.labelSm, color: colors.statusGreen, backgroundColor: colors.selectionTint, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: borderRadius.full },
   container: {
     flex: 1,
     backgroundColor: colors.surfaceContainerLow,
@@ -647,6 +672,16 @@ const styles = StyleSheet.create({
   },
   vehicleList: {
     gap: spacing.sm,
+  },
+  groupTitle: {
+    ...typography.bodyMd,
+    fontWeight: '600',
+    color: colors.onSurfaceVariant,
+    marginTop: spacing.sm,
+  },
+  fareHint: {
+    ...typography.labelSm,
+    color: colors.onSurfaceVariant,
   },
   pricingErrorBanner: {
     flexDirection: 'row',

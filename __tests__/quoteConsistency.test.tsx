@@ -105,6 +105,42 @@ it('saves receiver details to the intended drop before continuing', async () => 
   expect(navigate).toHaveBeenCalledTimes(1);
 });
 
+it('collects receiver details for every parcel stop before opening goods details', async () => {
+  let state!: ReturnType<typeof useBooking>;
+  const navigate = jest.fn();
+  function Capture() {
+    state = useBooking();
+    return state.draft.drops.length ? <ReceiverDetailsScreen route={{ params: { bookingFlow: true } }} navigation={{ navigate }} /> : null;
+  }
+  await act(async () => { renderer = TestRenderer.create(<BookingProvider><Capture /></BookingProvider>); });
+  act(() => {
+    state.setPickup({ latitude: 1, longitude: 2, address: 'Pickup' });
+    state.setVehicleType('Mini Truck / Tata Ace');
+    state.addDrop({ latitude: 3, longitude: 4, address: 'First drop' });
+    state.addDrop({ latitude: 5, longitude: 6, address: 'Second drop' });
+  });
+  const field = (label: string): any => renderer.root.findAllByType(TextInput).find(input => input.props.accessibilityLabel === label)!;
+  const button = (): any => renderer.root.findAllByType(Button).find(item => item.props.label === 'Continue')!;
+  act(() => {
+    field('Drop 1 receiver name').props.onChangeText('Test receiver A');
+    field('Drop 1 mobile number').props.onChangeText('9000000001');
+    field('Drop 1 house details').props.onChangeText('Shop 4');
+  });
+  expect(button().props.disabled).toBe(true);
+  act(() => {
+    field('Drop 2 receiver name').props.onChangeText('Test receiver B');
+    field('Drop 2 mobile number').props.onChangeText('9000000002');
+    field('Drop 2 delivery instructions').props.onChangeText('Side gate');
+  });
+  expect(button().props.disabled).toBe(false);
+  await act(async () => { await button().props.onPress(); });
+  expect(state.draft.drops).toEqual([
+    expect.objectContaining({ address: 'Shop 4, First drop', receiverName: 'Test receiver A', receiverPhone: '9000000001' }),
+    expect.objectContaining({ address: 'Second drop', receiverName: 'Test receiver B', receiverPhone: '9000000002', instructions: 'Side gate' }),
+  ]);
+  expect(navigate).toHaveBeenCalledWith('GoodsDetailsScreen');
+});
+
 it('preserves a real declared value without inventing insurance coverage', async () => {
   let state!: ReturnType<typeof useBooking>;
   function Capture() { state = useBooking(); return state.draft.declaredValue ? <GoodsDetailsScreen /> : null; }

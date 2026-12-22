@@ -38,6 +38,8 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
   navigation,
 }) => {
   const { draft, removeDrop } = useBooking();
+  const passenger = draft.serviceType === 'PASSENGER';
+  const canAddStop = Boolean(stopsProp || (draft.vehicleType && !passenger));
   const canConfirm = Boolean(stopsProp || draft.drops.length > 0);
 
   // Build the timeline from the real booking when there is one, so the review
@@ -60,13 +62,13 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
       built.push({
         id: `drop-${index}`,
         type: 'drop',
-        label: `Drop ${index + 1}`,
+        label: passenger ? 'Destination' : `Drop ${index + 1}`,
         title: drop.address,
         receiver: drop.receiverName,
       });
     });
     return built;
-  }, [stopsProp, draft.pickup, draft.drops]);
+  }, [stopsProp, draft.pickup, draft.drops, passenger]);
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Top App Bar */}
@@ -136,7 +138,7 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
                         ? onEditStop(stop.id)
                         : navigation?.navigate(
                             isPickup ? 'SelectLocationScreen' : 'SelectDropLocationScreen',
-                            { mode: 'edit', editTarget: isPickup ? { type: 'pickup' } : { type: 'drop', index: Number(stop.id.replace('drop-', '')) } }
+                            { locationsOnly: true, mode: 'edit', editTarget: isPickup ? { type: 'pickup' } : { type: 'drop', index: Number(stop.id.replace('drop-', '')) } }
                           )
                     }
                     accessibilityRole="button"
@@ -144,7 +146,7 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
                   >
                     <Feather name="edit-2" size={18} color={colors.primary} />
                   </Pressable>
-                  {!isPickup && !stopsProp && <Pressable
+                  {!isPickup && !stopsProp && !passenger && <Pressable
                     style={styles.deleteButton}
                     onPress={() => Alert.alert('Remove drop?', `Remove ${stop.label} from this route?`, [
                       { text: 'Keep drop', style: 'cancel' },
@@ -159,7 +161,7 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
           })}
 
           {/* Add Stop Button (Styled as a route item) */}
-          <View style={styles.stopRow}>
+          {canAddStop && <View style={styles.stopRow}>
             <View style={styles.stopIconContainer}>
               <View style={[styles.stopIconInner, styles.stopIconAdd]}>
                 <Feather name="plus" size={16} color={colors.primary} />
@@ -168,13 +170,13 @@ const MultiDropOverviewScreen: React.FC<MultiDropOverviewScreenProps & { navigat
             <Pressable
               style={styles.addStopButton}
               disabled={!stopsProp && draft.drops.length >= 5}
-              onPress={() => (onAddStop ? onAddStop() : navigation?.navigate('SelectDropLocationScreen', { mode: 'stop' }))}
+              onPress={() => (onAddStop ? onAddStop() : navigation?.navigate('SelectDropLocationScreen', { locationsOnly: true, mode: 'stop' }))}
               accessibilityRole="button"
               accessibilityLabel="Add drop location"
             >
               <Text style={styles.addStopText}>Add Drop Location</Text>
             </Pressable>
-          </View>
+          </View>}
         </View>
       </ScrollView>
 

@@ -96,6 +96,20 @@ it('returns to a draggable map when changing the location after confirmation', (
   act(() => { renderer!.unmount(); });
 });
 
+it('confirms the first booking destination without opening receiver details and proceeds to vehicle selection', () => {
+  const addDrop = jest.fn();
+  const navigate = jest.fn();
+  mockBooking = { draft: { drops: [], pendingDrop: place }, customerId: 'test', addDrop, setPendingDrop: jest.fn() };
+  let renderer: ReactTestRenderer;
+  act(() => { renderer = TestRenderer.create(<Screen route={{ params: { mode: 'drop', locationsOnly: true } }} navigation={{ navigate }} />); });
+  const button = renderer!.root.findAllByType(Button).find((b: any) => b.props.label === 'Confirm drop location')!;
+  act(() => { (button.props as { onPress: () => void }).onPress(); });
+  expect(addDrop).toHaveBeenCalledWith(place);
+  expect(navigate).toHaveBeenCalledWith('SelectVehicleScreen');
+  expect(renderer!.root.findAllByType(TextInput).some(field => field.props.accessibilityLabel === 'Receiver name')).toBe(false);
+  act(() => renderer!.unmount());
+});
+
 it('uses the signed-in phone, includes house details, and waits for optional address save before committing', async () => {
   mockAuthUser = { uid: 'test', phoneNumber: '+919999999999' };
   const addDrop = jest.fn();

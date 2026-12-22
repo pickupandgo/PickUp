@@ -36,6 +36,8 @@ export interface UnifiedLocationScreenProps {
     params?: {
       mode?: LocationSelectionMode;
       editTarget?: { type: 'pickup' | 'drop'; index?: number };
+      locationsOnly?: boolean;
+      returnToReceiverDetails?: boolean;
     };
   };
   readonly navigation?: any;
@@ -188,6 +190,33 @@ const UnifiedLocationScreen: React.FC<UnifiedLocationScreenProps> = ({ route, na
     setIsSearchFocused(false);
     clearPlaceSuggestions();
     setMapCenter(tempPlace);
+    if (route?.params?.locationsOnly || draft.serviceType === 'PASSENGER') {
+      void saveRecentLocation({ name: tempPlace.address.split(',')[0].trim(), address: tempPlace.address,
+        latitude: tempPlace.latitude, longitude: tempPlace.longitude, placeId: tempPlace.placeId }, customerId);
+      if (activeType === 'pickup') {
+        setPickup(tempPlace);
+        if (mode === 'edit') {
+          if (typeof navigation?.popTo === 'function') navigation.popTo('SelectVehicleScreen');
+          else navigation?.navigate('SelectVehicleScreen');
+        } else navigation?.navigate('SelectDropLocationScreen', { locationsOnly: true });
+      } else {
+        const index = editTarget?.index;
+        if (index !== undefined && index < draft.drops.length) {
+          replaceDrop(index, tempPlace);
+        } else if (mode === 'drop' && draft.drops.length) {
+          replaceDrop(0, tempPlace);
+        } else if (draft.serviceType === 'PASSENGER' && draft.drops.length) {
+          return;
+        } else {
+          setEditTarget({ type: 'drop', index: draft.drops.length });
+          addDrop(tempPlace);
+        }
+        setPendingDrop(undefined);
+        if ((mode === 'edit' || mode === 'stop') && typeof navigation?.popTo === 'function') navigation.popTo('SelectVehicleScreen');
+        else navigation?.navigate('SelectVehicleScreen');
+      }
+      return;
+    }
     setDetailsOpen(true);
   };
   const locateSelection = async () => {
@@ -375,7 +404,9 @@ const UnifiedLocationScreen: React.FC<UnifiedLocationScreenProps> = ({ route, na
     }
 
     // Navigation logic after confirm
-    if (mode === 'edit' && editTarget) {
+    if (route?.params?.returnToReceiverDetails) {
+      navigation?.goBack();
+    } else if (mode === 'edit' && editTarget) {
       // Saving an edit completes it; do not show another confirmation timeline.
       if (typeof navigation?.popTo === 'function') navigation.popTo('SelectVehicleScreen');
       else navigation?.navigate('SelectVehicleScreen');
@@ -568,7 +599,7 @@ const UnifiedLocationScreen: React.FC<UnifiedLocationScreenProps> = ({ route, na
               </Pressable>
             </View>
           ))}
-            {draft.drops.length < 5 && (
+            {draft.serviceType !== 'PASSENGER' && draft.drops.length < 5 && (
               <Pressable
                 style={styles.addDropButton}
                 onPress={() => setEditTarget({ type: 'drop', index: draft.drops.length })}

@@ -23,6 +23,8 @@ export const getVehicleImage = (vehicleType?: string): ImageSourcePropType => {
 export const getVehicleDisplayName = (vehicleType?: string): string => {
   if (!vehicleType) return 'Mini Truck / Tata Ace';
   const norm = vehicleType.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (norm === 'passengerbike') return 'Passenger Bike';
+  if (norm === 'passengerauto' || norm === 'passengerautorickshaw') return 'Passenger Auto Rickshaw';
   if (norm.includes('bike') || norm.includes('2wheel')) return '2-Wheeler / Bike';
   if (norm.includes('3wheel') || norm.includes('auto') || norm.includes('loader')) return '3-Wheeler / E-Loader';
   if (norm.includes('jcb')) return 'JCB';

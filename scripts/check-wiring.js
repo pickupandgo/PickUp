@@ -107,7 +107,6 @@ const compatibility = {
   PickupVerifiedSuccessScreen: 'Legacy pickup route alias; verification now updates the unified tracking screen in place.',
   PickupOtpVerificationScreen: 'Legacy OTP route alias; gated OTP now appears on unified tracking.',
   DropCompletedStateScreen: 'Legacy route projects real trip state; live tracking already displays stop outcomes.',
-  ReceiverDetailsScreen: 'Legacy form retained; the current location flow edits receiver fields inline.',
   WrittenReviewScreen: 'M11 compatibility route explicitly says submission unavailable.',
   CancellationChargeConfirmationScreen: 'Legacy cancellation view; the current cancellation flow uses server reconciliation.',
   CancellationConfirmationScreen: 'Legacy cancellation view retained for compatibility.',

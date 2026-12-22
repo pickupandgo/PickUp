@@ -179,10 +179,11 @@ function MainTabNavigator() {
 function BookingStackNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="SelectLocationScreen" component={SelectLocationScreen} />
+      <Stack.Screen name="SelectLocationScreen" component={SelectLocationScreen} initialParams={{ locationsOnly: true }} />
       <Stack.Screen name="AddressSearchScreen" component={AddressSearchScreen} />
-      <Stack.Screen name="SelectDropLocationScreen" component={SelectDropLocationScreen} />
+      <Stack.Screen name="SelectDropLocationScreen" component={SelectDropLocationScreen} initialParams={{ locationsOnly: true }} />
       <Stack.Screen name="SelectVehicleScreen" component={SelectVehicleScreen} />
+      <Stack.Screen name="ReceiverDetailsScreen" component={ReceiverDetailsScreen} initialParams={{ bookingFlow: true }} />
       <Stack.Screen name="ReviewBookingScreen" component={ReviewBookingScreen} />
       <Stack.Screen name="BookingReviewScreen" component={ReviewBookingScreen} />
       <Stack.Screen name="DeclaredValueSelectionScreen" component={GoodsDetailsScreen} initialParams={{ returnToReview: true, focusField: 'declaredValue' }} />

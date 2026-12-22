@@ -1,6 +1,6 @@
 import { request, ApiError } from './http';
 import type { GeoPoint } from './types';
-export const PREVIEW_CATEGORIES = ['TWO_WHEELER', 'THREE_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'] as const;
+export const PREVIEW_CATEGORIES = ['TWO_WHEELER', 'THREE_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK', 'LIGHT_THREE_WHEELER', 'HEAVY_PICKUP_TRUCK', 'PASSENGER_BIKE', 'PASSENGER_AUTO'] as const;
 export interface PreviewVehicle extends GeoPoint { key: string; vehicleCategory: string; capturedAt: number; expiresAt: number; }
 export const getVehiclePreview = async (point: GeoPoint, category: string, signal: AbortSignal): Promise<PreviewVehicle[]> => {
   const started = Date.now();

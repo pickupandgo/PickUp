@@ -3,6 +3,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import HomeScreen from '../src/screens/home/HomeScreen';
 import { getActiveTripForCustomer, getDriver, getRide } from '../src/api/engine';
 import { writePendingBooking } from '../src/state/pendingBooking';
+import Button from '../src/components/atoms/Button';
 const mockSetTrip = jest.fn(), mockSetRide = jest.fn(), mockSetDriver = jest.fn();
 const mockRefresh = jest.fn();
 const mockBooking = { customerId: 'A', draft: { pickup: { latitude: 26, longitude: 73, address: 'Pickup' }, drops: [] }, setTrip: mockSetTrip, setRide: mockSetRide, setAssignedDriver: mockSetDriver, recoverBooking: mockRefresh };
@@ -16,6 +17,8 @@ it('ignores Home active-trip reads that started before failed-search cleanup', a
   (getActiveTripForCustomer as jest.Mock).mockImplementation(() => new Promise(resolve => pending.push(resolve)));
   let view: any;
   await act(async () => { view = TestRenderer.create(<HomeScreen />); });
+  expect(view.root.findAllByType(Button).filter((button: any) => button.props.label === 'Choose drop location')).toHaveLength(1);
+  expect(view.root.findAllByType(Button).filter((button: any) => button.props.label === 'Book a passenger ride')).toHaveLength(0);
   expect(pending.length).toBeGreaterThan(0);
   await writePendingBooking('A', null);
   await act(async () => { pending.forEach(resolve => resolve({ id: 'old-trip', driverId: 'old-driver', rideId: 'old-ride', status: 'DRIVER_ASSIGNED' })); });

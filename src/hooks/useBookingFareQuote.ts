@@ -4,6 +4,7 @@ import { vehicleCategoryFor } from '../data/mockData';
 import { createFareQuote } from '../api/payments';
 import { quoteMatchesDraft } from '../state/quoteValidation';
 import { toApiError } from '../api/http';
+import { isPassengerCategory } from '../utils/rideCategory';
 export function useBookingFareQuote(enabled = true) {
   const { draft, setQuote, customerId } = useBooking();
   const latest = useRef({ draft, customerId }); latest.current = { draft, customerId };
@@ -12,7 +13,8 @@ export function useBookingFareQuote(enabled = true) {
   const [error, setError] = useState<string>();
   const category = vehicleCategoryFor(draft.vehicleType);
   const { pickup, drops } = draft;
-  const weightKg = draft.weightKg ?? 10;
+  const passenger = isPassengerCategory(category);
+  const weightKg = passenger ? 0 : draft.weightKg ?? 10;
   const refresh = useCallback(async () => {
     if (!enabled) return;
     request.current?.abort();
