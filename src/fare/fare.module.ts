@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { RoutingModule } from '../routing/routing.module';
 import { AdminPricingVersionsController } from './admin-pricing-versions.controller';
 import { FareQuoteRedeemer } from './fare-contract';
 import { FarePricer } from './fare-pricer';
@@ -13,6 +14,7 @@ import { PricingVersionsService } from './pricing-versions.service';
  * registration. It never reads payments, collections, earnings or wallets.
  */
 @Module({
+  imports: [RoutingModule],
   controllers: [FareQuotesController, AdminPricingVersionsController, InternalFareQuotesController],
   providers: [FarePricer, FareQuotesService, PricingVersionsService, FareQuoteRedeemer],
   exports: [FareQuoteRedeemer],

@@ -245,7 +245,7 @@ async function createContractEligibleDriver(
     const vehicle = await tx.vehicle.create({
       data: {
         driverId: driver.id,
-        category: 'MINI_TRUCK',
+        category: command.category ?? 'MINI_TRUCK',
         registrationNumber: `CT${command.subject.slice(-16).toUpperCase()}`,
         makeModel: 'Contract Fixture Vehicle',
         status: 'VERIFIED',

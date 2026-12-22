@@ -6,5 +6,6 @@ import { DriverRoutingService } from './driver-routing.service';
 @Module({
   controllers: [RoutingController, DriverRoutingController],
   providers: [RoutingService, DriverRoutingService],
+  exports: [RoutingService],
 })
 export class RoutingModule {}

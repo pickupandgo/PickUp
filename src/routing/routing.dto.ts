@@ -21,4 +21,5 @@ export interface RoadRouteResponse {
   encodedPolyline: string;
   distanceMeters: number;
   durationSeconds: number;
+  legDistancesMeters?: readonly number[];
 }

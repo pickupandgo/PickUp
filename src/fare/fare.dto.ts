@@ -62,7 +62,7 @@ export class CreateFareQuoteRequest {
 
   /** Total goods weight in kg, up to 3 decimals. */
   @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 3 })
-  @Min(0.001)
+  @Min(0)
   @Max(100_000)
   weightKg!: number;
 }

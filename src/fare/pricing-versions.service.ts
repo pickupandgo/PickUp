@@ -97,7 +97,11 @@ export class PricingVersionsService {
   async preview(versionId: string, request: CreateFareQuoteRequest): Promise<PricedQuote> {
     const version = await this.get(versionId);
     return applyCustomerCharges(
-      this.pricer.price(version, parsePricingConfig(version.model, version.config), request),
+      await this.pricer.priceForQuote(
+        version,
+        parsePricingConfig(version.model, version.config),
+        request,
+      ),
       this.config.fare.customerPlatformFeeBps ?? 1000,
     );
   }

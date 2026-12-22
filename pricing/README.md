@@ -50,3 +50,38 @@ total weight. The booking total is the sum of the drops, so per-drop amounts alw
 | `taxes` | Must be empty. A tax needs a CA-approved rule and a model that computes it (D-55, D-57). |
 
 All amounts are integer paise. The calculation uses BigInt only, with one rounding step per leg.
+
+## MultipleRide rate card V2 (progressive route distance)
+
+`multiple-ride-rate-card-v2.json` is the locally prepared version of the supplied Rate Card V2.
+The existing CLI and admin pricing-version API accept model `ROUTE_SLAB_V2`. New quotes use the
+customer's complete ordered pickup/drop road route from the existing server-side Routes service;
+a routing failure rejects the quote. The first included distance is covered by the base price.
+Every later bracket charges its own marginal rate, with the last bracket continuing indefinitely.
+Amounts are rounded half-up in integer paise on the cumulative price, without charging a second
+base for additional stops. GST is zero. The separately configured customer platform fee and
+driver commission are unchanged.
+
+The PDF adds LIGHT_THREE_WHEELER (90 kg), HEAVY_PICKUP_TRUCK (1750 kg), PASSENGER_BIKE and
+PASSENGER_AUTO. The existing goods classes retain their identifiers, with new quoted capacities
+25, 500, 750 and 1250 kg. Existing approved vehicle records are not reclassified automatically.
+Passenger quotes require one destination and zero cargo weight. Passenger completion uses the
+verified destination OTP and existing payment gate; cargo photo rules remain intact.
+
+For cumulative multi-drop routes whose included distance creates a zero/sub-rupee leg, the
+existing per-stop payment contract requires at least INR 1 per stop. Allocate part of the already
+calculated route fare to that stop. The total never increases. If the whole fare cannot cover
+that minimum for every stop, refuse the quote. No synthetic payment is created.
+
+Before rollout, review the category-specific document requirements for all new categories
+(`VEHICLE_REQUIRED_DOCUMENTS_BY_CATEGORY`), verify road routing, confirm the actual approved
+vehicle class for affected drivers, and coordinate the new backend and engine migrations with both
+apps. New category eligibility fails closed without explicit category document requirements.
+Apply the version only in an authorized target environment using the existing audited workflow:
+
+```sh
+node dist/cli/provision.js create-pricing-version --model ROUTE_SLAB_V2 --code MULTIPLERIDE-RATE-CARD-V2 --file ./pricing/multiple-ride-rate-card-v2.json --reason "Approved MultipleRide rate card V2 rollout"
+```
+
+The command closes the preceding pricing version while existing quotes retain their frozen amounts.
+Production activation is separate from local implementation and verification.

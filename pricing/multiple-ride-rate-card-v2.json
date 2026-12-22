@@ -1,0 +1,143 @@
+{
+  "currency": "INR",
+  "distanceModel": "ROAD",
+  "vehicles": {
+    "TWO_WHEELER": {
+      "baseFarePaise": 2000,
+      "includedMeters": 2000,
+      "capacityGrams": 25000,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 850
+        },
+        {
+          "upToMeters": 12000,
+          "perKmPaise": 800
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 780
+        }
+      ]
+    },
+    "LIGHT_THREE_WHEELER": {
+      "baseFarePaise": 5000,
+      "includedMeters": 2000,
+      "capacityGrams": 90000,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 1600
+        },
+        {
+          "upToMeters": 12000,
+          "perKmPaise": 1500
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 1480
+        }
+      ]
+    },
+    "THREE_WHEELER": {
+      "baseFarePaise": 18500,
+      "includedMeters": 2000,
+      "capacityGrams": 500000,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 2800
+        },
+        {
+          "upToMeters": 20000,
+          "perKmPaise": 2500
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 2350
+        }
+      ]
+    },
+    "MINI_TRUCK": {
+      "baseFarePaise": 25000,
+      "includedMeters": 2000,
+      "capacityGrams": 750000,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 3200
+        },
+        {
+          "upToMeters": 15000,
+          "perKmPaise": 3000
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 2900
+        }
+      ]
+    },
+    "PICKUP_TRUCK": {
+      "baseFarePaise": 45000,
+      "includedMeters": 3000,
+      "capacityGrams": 1250000,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 3500
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 3390
+        }
+      ]
+    },
+    "HEAVY_PICKUP_TRUCK": {
+      "baseFarePaise": 55000,
+      "includedMeters": 3500,
+      "capacityGrams": 1750000,
+      "slabs": [
+        {
+          "upToMeters": 6500,
+          "perKmPaise": 4500
+        },
+        {
+          "upToMeters": 15000,
+          "perKmPaise": 4300
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 4100
+        }
+      ]
+    },
+    "PASSENGER_BIKE": {
+      "baseFarePaise": 2000,
+      "includedMeters": 2000,
+      "capacityGrams": null,
+      "slabs": [
+        {
+          "upToMeters": null,
+          "perKmPaise": 780
+        }
+      ]
+    },
+    "PASSENGER_AUTO": {
+      "baseFarePaise": 5000,
+      "includedMeters": 2000,
+      "capacityGrams": null,
+      "slabs": [
+        {
+          "upToMeters": 6000,
+          "perKmPaise": 1450
+        },
+        {
+          "upToMeters": null,
+          "perKmPaise": 1390
+        }
+      ]
+    }
+  },
+  "taxes": []
+}

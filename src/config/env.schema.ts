@@ -134,6 +134,10 @@ export const envSchema = z
                 'FOUR_WHEELER',
                 'MINI_TRUCK',
                 'PICKUP_TRUCK',
+                'LIGHT_THREE_WHEELER',
+                'HEAVY_PICKUP_TRUCK',
+                'PASSENGER_BIKE',
+                'PASSENGER_AUTO',
               ]),
               z
                 .array(z.string().regex(/^[A-Z][A-Z0-9_]{1,39}$/))

@@ -25,9 +25,18 @@ export class DeliveryProofsService {
         },
         booking: { stops: { some: { sequence: input.sequence } } },
       },
-      select: { status: true },
+      select: { status: true, booking: { select: { vehicleCategory: true } } },
     });
     if (!trip) throw forbidden('Delivery evidence is restricted to the assigned driver');
+    if (
+      writing &&
+      ['PASSENGER_BIKE', 'PASSENGER_AUTO'].includes(trip.booking?.vehicleCategory ?? '')
+    )
+      throw new AppError(
+        ErrorCode.VALIDATION_FAILED,
+        409,
+        'Passenger rides do not use cargo delivery photos',
+      );
     if (writing && trip.status !== 'DROP_PROGRESS')
       throw new AppError(
         ErrorCode.VALIDATION_FAILED,

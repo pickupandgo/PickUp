@@ -57,9 +57,15 @@ it('accepts a zero distance omitted by Google while keeping the supplied road ge
   fetchMock.mockResolvedValueOnce({
     ok: true,
     status: 200,
-    json: () => Promise.resolve({ routes: [{ duration: '0s', polyline: { encodedPolyline: 'oashCsvmuMnAf@' } }] }),
+    json: () =>
+      Promise.resolve({
+        routes: [{ duration: '0s', polyline: { encodedPolyline: 'oashCsvmuMnAf@' } }],
+      }),
   });
-  await expect(new RoutingService(cfg).route(input)).resolves.toMatchObject({ distanceMeters: 0, durationSeconds: 0 });
+  await expect(new RoutingService(cfg).route(input)).resolves.toMatchObject({
+    distanceMeters: 0,
+    durationSeconds: 0,
+  });
 });
 it('does not contact Google when the server key is missing', async () => {
   await expect(new RoutingService({} as AppConfig).route(input)).rejects.toMatchObject({
@@ -138,4 +144,35 @@ it('caps concurrent distinct upstream requests', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('returns ordered road leg distances for fare calculation and rejects inconsistent totals', async () => {
+  const service = new RoutingService(cfg);
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: () =>
+      Promise.resolve({
+        routes: [
+          { ...response.routes[0], legs: [{ distanceMeters: 1200 }, { distanceMeters: 3000 }] },
+        ],
+      }),
+  });
+  await expect(service.fareLegDistances(input)).resolves.toEqual([1200, 3000]);
+  expect(fetchMock.mock.calls[0][1].headers['X-Goog-FieldMask']).toContain(
+    'routes.legs.distanceMeters',
+  );
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: () =>
+      Promise.resolve({
+        routes: [
+          { ...response.routes[0], legs: [{ distanceMeters: 1200 }, { distanceMeters: 2000 }] },
+        ],
+      }),
+  });
+  await expect(service.fareLegDistances(input)).rejects.toMatchObject({
+    code: 'ROUTING_UNAVAILABLE',
+  });
 });

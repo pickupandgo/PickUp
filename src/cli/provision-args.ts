@@ -25,6 +25,7 @@ export type ProvisionCommand =
       readonly phone: string;
       readonly subject: string;
       readonly legalName: string;
+      readonly category?: 'MINI_TRUCK' | 'PASSENGER_AUTO';
     }
   | {
       readonly kind: 'create-admin';
@@ -177,12 +178,25 @@ export function parseProvisionArgs(argv: readonly string[]): ProvisionCommand {
         legalName: values.name === undefined ? null : requireLegalName(values.name),
       };
     case 'create-contract-eligible-driver':
-      rejectFlags(values, ['approve', ...FEE_FLAGS, ...PRICING_FLAGS], command);
+      rejectFlags(
+        values,
+        ['approve', 'type', 'value', 'rounding', 'reason', ...PRICING_FLAGS],
+        command,
+      );
       return {
         kind: command,
         phone: requirePhone(values.phone),
         subject: requireSubject(values.subject),
         legalName: requireLegalName(values.name),
+        ...(values.category === undefined
+          ? {}
+          : {
+              category: requireOneOf(
+                values.category,
+                ['MINI_TRUCK', 'PASSENGER_AUTO'] as const,
+                '--category',
+              ),
+            }),
       };
     case 'create-admin':
       rejectFlags(

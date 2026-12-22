@@ -20,6 +20,10 @@ export const VEHICLE_CATEGORIES = [
   'FOUR_WHEELER',
   'MINI_TRUCK',
   'PICKUP_TRUCK',
+  'LIGHT_THREE_WHEELER',
+  'HEAVY_PICKUP_TRUCK',
+  'PASSENGER_BIKE',
+  'PASSENGER_AUTO',
 ] as const;
 export class UpdateDriverProfileRequest {
   @IsString() @Length(2, 120) name!: string;

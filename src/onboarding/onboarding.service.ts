@@ -84,6 +84,13 @@ export class OnboardingService {
   }
   private vehicleRequirements(category: string): readonly string[] {
     const configured = this.config.onboarding.requiredVehicleDocumentsByCategory;
+    // New vehicle classes require explicit category-specific review requirements.
+    if (
+      ['LIGHT_THREE_WHEELER', 'HEAVY_PICKUP_TRUCK', 'PASSENGER_BIKE', 'PASSENGER_AUTO'].includes(
+        category,
+      )
+    )
+      return configured?.[category] ?? [];
     return configured
       ? (configured[category] ?? [])
       : this.config.onboarding.requiredVehicleDocuments;
@@ -656,15 +663,18 @@ export class OnboardingService {
     applicationId: string,
     input: CreateDocumentRequest,
   ) {
-    return this.withOnboardingLock(
-      principal,
-      'KYC',
-      applicationId,
-      async (db) => {
-        const { document, descriptor } = await this.descriptorForKyc(principal, applicationId, input, db);
-        return { document: this.publicDocument(document), upload: await this.storage.uploadUrl(descriptor) };
-      },
-    );
+    return this.withOnboardingLock(principal, 'KYC', applicationId, async (db) => {
+      const { document, descriptor } = await this.descriptorForKyc(
+        principal,
+        applicationId,
+        input,
+        db,
+      );
+      return {
+        document: this.publicDocument(document),
+        upload: await this.storage.uploadUrl(descriptor),
+      };
+    });
   }
   async completeKycDocument(principal: Principal, applicationId: string, documentId: string) {
     const driverId = this.driver(principal);
@@ -1150,7 +1160,12 @@ export class OnboardingService {
         user: { select: { role: true, driver: { select: { id: true, partnerDeletedAt: true } } } },
       },
     });
-    if (!identity || identity.user.role === 'ADMIN' || !identity.user.driver || identity.user.driver.partnerDeletedAt) {
+    if (
+      !identity ||
+      identity.user.role === 'ADMIN' ||
+      !identity.user.driver ||
+      identity.user.driver.partnerDeletedAt
+    ) {
       throw new AppError(ErrorCode.DRIVER_NOT_FOUND, HttpStatus.NOT_FOUND, 'Driver not found');
     }
     return {
@@ -1693,7 +1708,11 @@ export class OnboardingService {
       if (!driver)
         throw new AppError(ErrorCode.DRIVER_NOT_FOUND, HttpStatus.NOT_FOUND, 'Driver not found');
       if (driver.partnerDeletedAt)
-        throw new AppError(ErrorCode.ACCOUNT_DISABLED, HttpStatus.CONFLICT, 'This Partner account was deleted');
+        throw new AppError(
+          ErrorCode.ACCOUNT_DISABLED,
+          HttpStatus.CONFLICT,
+          'This Partner account was deleted',
+        );
       if (decision === 'APPROVE') {
         const kyc = driver.kycApplications[0],
           vehicle = driver.vehicles[0];
@@ -1741,14 +1760,20 @@ export class OnboardingService {
     if (kind === 'KYC') {
       const row = await this.prisma.kycDocument.findUnique({
         where: { id: documentId },
-        include: { application: { select: { driverId: true, driver: { select: { partnerDeletedAt: true } } } } },
+        include: {
+          application: {
+            select: { driverId: true, driver: { select: { partnerDeletedAt: true } } },
+          },
+        },
       });
       document = row?.application.driver.partnerDeletedAt ? null : row;
       driverId = row?.application.driverId ?? null;
     } else {
       const row = await this.prisma.vehicleDocument.findUnique({
         where: { id: documentId },
-        include: { vehicle: { select: { driverId: true, driver: { select: { partnerDeletedAt: true } } } } },
+        include: {
+          vehicle: { select: { driverId: true, driver: { select: { partnerDeletedAt: true } } } },
+        },
       });
       document = row?.vehicle.driver.partnerDeletedAt ? null : row;
       driverId = row?.vehicle.driverId ?? null;
