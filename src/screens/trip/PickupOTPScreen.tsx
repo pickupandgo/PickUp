@@ -12,6 +12,7 @@ import Icon from '../../components/atoms/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, spacing } from '../../theme';
 import { otpVerificationLabels } from '../../data/mockData';
+import { isPassengerCategory } from '../../utils/rideCategory';
 import { AppHeader } from '../../components/molecules/AppHeader';
 import { PaymentGateNotice } from '../../components/molecules/PaymentGateNotice';
 import { OTPInput } from '../../components/atoms/OTPInput';
@@ -166,7 +167,7 @@ export function PickupOTPContent({
       >
         {!allowed && paymentNotice}
         <Text style={styles.subtitle}>
-          {otpVerificationLabels.pickupOtpSubtitle}
+          {isPassengerCategory(trip.vehicleCategory) ? 'Enter the OTP shared by the passenger to confirm pickup.' : otpVerificationLabels.pickupOtpSubtitle}
         </Text>
         {!allowed ? (
           <Text style={styles.lockedText} accessibilityLiveRegion="polite">

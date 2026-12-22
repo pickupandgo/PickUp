@@ -54,7 +54,7 @@ export class HomeDashboardService {
     const validVehicle = (vehicle: OnboardingVehicle) => vehicle &&
       typeof vehicle.id === 'string' && typeof vehicle.makeModel === 'string' &&
       typeof vehicle.registrationNumber === 'string' && typeof vehicle.active === 'boolean' &&
-      ['TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'].includes(vehicle.category) &&
+      ['TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK', 'LIGHT_THREE_WHEELER', 'HEAVY_PICKUP_TRUCK', 'PASSENGER_BIKE', 'PASSENGER_AUTO'].includes(vehicle.category) &&
       ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'VERIFIED', 'REJECTED', 'INACTIVE'].includes(vehicle.status);
     if (!summary || !Array.isArray(summary.vehicles) || !summary.vehicles.every(validVehicle) ||
         (summary.activeVehicle != null && !validVehicle(summary.activeVehicle))) {

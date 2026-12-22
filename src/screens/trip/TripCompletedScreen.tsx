@@ -18,6 +18,7 @@ import { useTripHistory } from '../../hooks/useTripHistory';
 import { TripFinancialDetails } from '../../components/trips/TripFinancialDetails';
 import { DeliveryPhotoGallery } from '../../components/trips/DeliveryPhotoGallery';
 import { historicalVehicle } from '../../services/trip/historicalVehicle';
+import { isPassengerCategory } from '../../utils/rideCategory';
 
 /**
  * TripCompletedScreen
@@ -39,6 +40,7 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
   const history = useTripHistory(tripId);
   const record = history.items.find(item => item.id === tripId);
   const completedTrip = trip?.id === tripId && trip.engineStatus === 'COMPLETED' ? trip : null;
+  const passenger = isPassengerCategory(record?.vehicleCategory ?? completedTrip?.vehicleCategory);
   const collectable = useCollectableTrips();
 
   const handleCollect = useCallback(
@@ -94,11 +96,11 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
         {history.financeError ? <Text style={styles.statValue}>{history.financeError}</Text> : null}
         {/* Only verified measurements from the same historical record. */}
         <View style={styles.statsRow}>
-          <View style={styles.statItem}>
+          {!passenger && <><View style={styles.statItem}>
             <Text style={styles.statValue}>{record?.weightKg == null ? 'Unavailable' : `${record.weightKg} kg`}</Text>
             <Text style={styles.statLabel}>Weight</Text>
           </View>
-          <View style={styles.statDivider} />
+          <View style={styles.statDivider} /></>}
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{record?.distanceKm == null ? 'Unavailable' : `${record.distanceKm} km`}</Text>
             <Text style={styles.statLabel}>{tripCompletedLabels.distanceLabel}</Text>
@@ -117,8 +119,8 @@ export const TripCompletedScreen: React.FC<TripCompletedScreenProps> = ({
           {record ? <>
             <Text style={styles.recapTitle}>{historicalVehicle(record).title}</Text>
             <Text style={styles.statValue}>{historicalVehicle(record).detailsNote}</Text>
-            <Text style={styles.recapTitle}>Delivery evidence</Text>
-            <DeliveryPhotoGallery trip={record} />
+            {!passenger && <><Text style={styles.recapTitle}>Delivery evidence</Text>
+            <DeliveryPhotoGallery trip={record} /></>}
           </> : null}
         </View>
       </ScrollView>

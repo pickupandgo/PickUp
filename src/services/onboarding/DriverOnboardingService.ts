@@ -65,7 +65,11 @@ export type VehicleCategory =
   | 'THREE_WHEELER'
   | 'FOUR_WHEELER'
   | 'MINI_TRUCK'
-  | 'PICKUP_TRUCK';
+  | 'PICKUP_TRUCK'
+  | 'LIGHT_THREE_WHEELER'
+  | 'HEAVY_PICKUP_TRUCK'
+  | 'PASSENGER_BIKE'
+  | 'PASSENGER_AUTO';
 
 export interface DriverOnboardingSummary {
   readonly driverId: string;

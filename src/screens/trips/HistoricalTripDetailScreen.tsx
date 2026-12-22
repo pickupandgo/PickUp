@@ -14,6 +14,7 @@ import { HistoricalVehicleImage } from '../../components/trips/HistoricalVehicle
 import { DeliveryPhotoGallery } from '../../components/trips/DeliveryPhotoGallery';
 import { shortTripLocation } from '../../services/trip/shortTripLocation';
 import type { TripsScreenProps } from '../../types/navigation';
+import { isPassengerCategory } from '../../utils/rideCategory';
 
 function Section({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) {
   return <View style={styles.card}><View style={styles.heading}><Icon name={icon} size={20} color={colors.navigationIcon} /><Text style={styles.title}>{title}</Text></View>{children}</View>;
@@ -30,6 +31,7 @@ function RoutePoint({ title, address, status, at, timeLabel, last = false }: { t
 export function TripDetailsScreen({ navigation, route, testID }: TripsScreenProps<'HistoricalTripDetail'> & { testID?: string }) {
   const state = useTripHistory(route.params.tripId);
   const trip = state.items.find(item => item.id === route.params.tripId);
+  const passenger = isPassengerCategory(trip?.vehicleCategory);
   const vehicle = trip ? historicalVehicle(trip) : null;
   const retry = () => { state.refresh().catch(() => {}); };
   const events = trip ? historyTimeline(trip) : [];
@@ -49,15 +51,15 @@ export function TripDetailsScreen({ navigation, route, testID }: TripsScreenProp
         <Section title="Vehicle" icon={vehicle?.icon ?? 'local_shipping'}>
           <View style={styles.heading}><HistoricalVehicleImage trip={trip} /><View style={styles.flex}><Text style={styles.label}>{vehicle?.title}</Text><Text style={styles.muted}>{vehicle?.detailsNote}</Text></View></View>
         </Section>
-        <Section title="Route and delivery" icon="route">
+        <Section title={passenger ? 'Ride route' : 'Route and delivery'} icon="route">
           <RoutePoint title="Pickup" address={trip.pickupAddress} at={pickupAt} timeLabel={trip.timeline.some(point => point.label === 'Pickup verified') ? 'Pickup verified' : 'Arrived'} last={!trip.stops.length} />
-          {trip.stops.map((stop, index) => <RoutePoint key={stop.id} title={`Drop ${stop.sequence}`} address={stop.address} status={stop.status}
+          {trip.stops.map((stop, index) => <RoutePoint key={stop.id} title={passenger ? 'Destination' : `Drop ${stop.sequence}`} address={stop.address} status={stop.status}
             at={stop.deliveredAt ?? stop.failedAt ?? stop.arrivedAt} timeLabel={stop.deliveredAt ? 'Delivered' : stop.failedAt ? 'Failed' : 'Arrived'} last={index === trip.stops.length - 1} />)}
           <View style={styles.metrics}><Text style={styles.muted}>{trip.stops.length} {trip.stops.length === 1 ? 'drop' : 'drops'}</Text>
             {trip.distanceKm !== null ? <Text style={styles.muted}>{trip.distanceKm} km</Text> : null}
-            {trip.weightKg !== null ? <Text style={styles.muted}>{trip.weightKg} kg</Text> : null}</View>
+            {!passenger && trip.weightKg !== null ? <Text style={styles.muted}>{trip.weightKg} kg</Text> : null}</View>
         </Section>
-        <Section title="Delivery Photos" icon="photo_library"><DeliveryPhotoGallery trip={trip} /></Section>
+        {!passenger && <Section title="Delivery Photos" icon="photo_library"><DeliveryPhotoGallery trip={trip} /></Section>}
         {trip.status === 'CANCELLED' ? <Section title="Cancellation" icon="cancel"><Text style={styles.body}>{trip.cancellationReason ?? 'Cancellation reason unavailable'}</Text><Text style={styles.muted}>Cancellation charges unavailable</Text></Section> : null}
         <Section title="Earnings" icon="payments"><TripFinancialDetails earning={trip.earning} loading={state.financeLoading} />
           {state.financeError ? <><Text style={styles.body} accessibilityRole="alert">{state.financeError}</Text><Pressable accessibilityRole="button" style={styles.action} onPress={retry}><Text style={styles.link}>Retry earnings</Text></Pressable></> : null}

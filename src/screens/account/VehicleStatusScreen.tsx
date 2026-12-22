@@ -26,6 +26,10 @@ const categories: readonly VehicleCategory[] = [
   'FOUR_WHEELER',
   'MINI_TRUCK',
   'PICKUP_TRUCK',
+  'LIGHT_THREE_WHEELER',
+  'HEAVY_PICKUP_TRUCK',
+  'PASSENGER_BIKE',
+  'PASSENGER_AUTO',
 ];
 const display = (value: string) => value.replace(/_/g, ' ');
 const latest = (docs: readonly OnboardingDocument[], type: string) =>

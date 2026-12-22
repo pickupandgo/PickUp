@@ -39,6 +39,14 @@ test('an authenticated history record restores the confirmed summary after the l
   expect(text()).toContain('Backend pickup address'); expect(text()).toContain('Backend second drop');
   expect(text()).toContain('Model and registration were not recorded'); expect(text()).toContain('Earnings unavailable');
 });
+test('confirmed passenger completion has no cargo weight or delivery photo section', async () => {
+  mockRecord = historyTrip({ vehicleType: 'PASSENGER_AUTO', weight: 0, stops: [{ id: uuid(6), sequence: 1, location: { address: 'Destination' }, status: 'DELIVERED' }] });
+  await act(() => { view = Renderer.create(<TripCompletedScreen {...props} />); });
+  expect(text()).toContain('Trip Completed!');
+  expect(text()).toContain('Passenger Auto Rickshaw');
+  expect(text()).not.toContain('Weight');
+  expect(text()).not.toContain('Delivery evidence');
+});
 test('a completed record for a different trip cannot restore the requested summary', async () => {
   mockRecord = historyTrip({ id: uuid(99) });
   await act(() => { view = Renderer.create(<TripCompletedScreen {...props} />); });

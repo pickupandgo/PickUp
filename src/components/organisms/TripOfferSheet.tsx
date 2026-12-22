@@ -12,6 +12,7 @@ import type { TripOffer } from '../../types/trip';
 import type { LocationResult } from '../../location/types';
 import { useOfferRoadRoutes } from '../../hooks/useOfferRoadRoutes';
 import { offerDistances } from '../../services/trip/offerDistances';
+import { isPassengerCategory } from '../../utils/rideCategory';
 
 export interface TripOfferSheetProps {
   readonly offer: TripOffer;
@@ -51,6 +52,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
   const hasCustomerFare = offer.customerFarePaise !== undefined && Number.isSafeInteger(offer.customerFarePaise) && offer.customerFarePaise >= 0;
   const amount = hasCustomerFare ? fareText(offer.customerFarePaise)
     : hasPartnerAmount ? formatRupees(partnerAmount) : 'Not supplied';
+  const passenger = isPassengerCategory(offer.vehicleType);
   const cargo = offer.loadType ? offer.loadType.replace(/_/g, ' ').replace(/^./, text => text.toUpperCase()) : 'Not supplied';
   const drops = details ? offer.dropStops : offer.dropStops.slice(-1);
   const routeData = useMemo<RouteData>(() => ({
@@ -72,7 +74,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
       <View style={{ height: mapHeight, flexShrink: 1 }}>
         <DriverMap currentLocation={freshLocation} heading={freshLocation?.bearing} routeData={routeData}
           cameraScopeKey={deadlineKey} viewportPadding={{ top: 12, bottom: 36, left: 12, right: 12 }} />
-        <View style={styles.mapNote} pointerEvents="none"><Text style={styles.caption}>Pickup & drops · Road preview unavailable</Text></View>
+        <View style={styles.mapNote} pointerEvents="none"><Text style={styles.caption}>{passenger ? 'Pickup & destination' : 'Pickup & drops'} · Road preview unavailable</Text></View>
       </View>
     </>}
     <View style={[styles.sheet, !collapsed && styles.expandedSheet]}>
@@ -98,7 +100,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
           <View style={styles.vehicleRow}>
             <HistoricalVehicleImage trip={{ vehicleCategory: offer.vehicleType ?? null }} />
             <View style={styles.grow}><Text style={styles.vehicleTitle}>{historyVehicle(offer.vehicleType ?? null).label}</Text>
-              <Text style={styles.caption}>{offer.weightKg === undefined ? 'Weight unavailable' : `${offer.weightKg.toLocaleString('en-IN')} kg load`}</Text>
+              <Text style={styles.caption}>{passenger ? 'Passenger ride' : offer.weightKg === undefined ? 'Weight unavailable' : `${offer.weightKg.toLocaleString('en-IN')} kg load`}</Text>
             </View>
             <View style={styles.fare}><Text style={styles.caption}>{hasCustomerFare ? 'Customer fare' : 'Partner offer amount'}</Text><Text style={styles.amount}>{amount}</Text></View>
           </View>
@@ -116,7 +118,7 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
             {drops.map((drop, index) => <View key={drop.id} style={styles.location}>
               <View style={styles.dotColumn}><Icon name="location_on" size={19} color={colors.primary} /></View>
               <View style={styles.grow}>
-                <Text style={styles.eyebrow}>{details ? `DROP ${index + 1} OF ${offer.dropStops.length}` : offer.dropStops.length > 1 ? `FINAL DROP · ${offer.dropStops.length} DROPS` : 'DROP'}</Text>
+                <Text style={styles.eyebrow}>{passenger ? 'DESTINATION' : details ? `DROP ${index + 1} OF ${offer.dropStops.length}` : offer.dropStops.length > 1 ? `FINAL DROP · ${offer.dropStops.length} DROPS` : 'DROP'}</Text>
                 <Text style={styles.address} numberOfLines={details ? undefined : 2}>{drop.address}</Text>
               </View>
             </View>)}
@@ -127,11 +129,11 @@ export const TripOfferSheet: React.FC<TripOfferSheetProps> = ({
           </Pressable>
           <View style={styles.metadata}>
             <View style={styles.metric}><Icon name="route" size={18} color={colors.homeGreen} /><View style={styles.grow}>
-              <Text style={styles.caption}>Delivery road distance</Text><Text style={styles.metricValue}>{deliveryKm === null ? 'Unavailable' : `${deliveryKm.toFixed(1)} km · ${Math.ceil(road!.delivery.durationSeconds / 60)} min`}</Text>
+              <Text style={styles.caption}>{passenger ? 'Ride distance' : 'Delivery road distance'}</Text><Text style={styles.metricValue}>{deliveryKm === null ? 'Unavailable' : `${deliveryKm.toFixed(1)} km · ${Math.ceil(road!.delivery.durationSeconds / 60)} min`}</Text>
             </View></View>
-            <View style={[styles.metric, styles.loadMetric]}><Icon name="inventory_2" size={18} color={colors.homeGreen} /><View style={styles.grow}>
+            {!passenger && <View style={[styles.metric, styles.loadMetric]}><Icon name="inventory_2" size={18} color={colors.homeGreen} /><View style={styles.grow}>
               <Text style={styles.caption}>Load type</Text><Text style={styles.metricValue}>{cargo}</Text>
-            </View></View>
+            </View></View>}
           </View>
           <Text style={styles.caption}>{offer.goodsDescription || 'Goods description not supplied'}</Text>
           {pickupKm === null && <Text style={styles.caption}>Pickup ETA unavailable</Text>}

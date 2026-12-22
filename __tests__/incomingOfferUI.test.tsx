@@ -46,6 +46,14 @@ test('renders two truthful distances, real cargo, expiry and unavailable Partner
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(48);
   }
 }, 15000); // Cold-loading React Native host components on Windows can exceed five seconds.
+test('passenger offers describe a ride and destination without cargo fields', async () => {
+  await act(() => { view = Renderer.create(<TripOfferSheet offer={{ ...offer, vehicleType: 'PASSENGER_AUTO', weightKg: 0 }} now={100000} onAccept={jest.fn()} onDecline={jest.fn()} />); });
+  expect(text()).toContain('Passenger Auto Rickshaw');
+  expect(text()).toContain('Passenger ride');
+  expect(text()).toContain('DESTINATION');
+  expect(text()).not.toContain('0 kg load');
+  expect(text()).not.toContain('Load type');
+});
 test('collapsed request stays accessible and expiry/busy disable both actions', async () => {
   const collapse = jest.fn();
   await act(() => { view = Renderer.create(<TripOfferSheet offer={offer} now={100000} collapsed onCollapse={collapse} onAccept={jest.fn()} onDecline={jest.fn()} />); });

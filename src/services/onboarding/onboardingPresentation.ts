@@ -9,7 +9,11 @@ export const CATEGORY_LABELS: Record<VehicleCategory, string> = {
   THREE_WHEELER: '3-Wheeler / E-Loader',
   FOUR_WHEELER: '4-Wheeler',
   MINI_TRUCK: 'Mini Truck / Tata Ace',
-  PICKUP_TRUCK: 'Pickup / Bolero',
+  PICKUP_TRUCK: 'Pickup / Bolero (1250 kg)',
+  LIGHT_THREE_WHEELER: 'Light Goods Auto (90 kg)',
+  HEAVY_PICKUP_TRUCK: 'Heavy Pickup (1750 kg)',
+  PASSENGER_BIKE: 'Passenger Bike',
+  PASSENGER_AUTO: 'Passenger Auto Rickshaw',
 };
 export const label = (value: string) =>
   value

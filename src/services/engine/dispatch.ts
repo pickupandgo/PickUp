@@ -547,12 +547,12 @@ export const verifyStopOtp = async (
 export const confirmStopDelivery = async (
   tripId: string,
   stopId: string,
-  photoUri: string,
+  photoUri?: string,
 ) => {
-  if (!/^proof:[0-9a-f-]{36}$/i.test(photoUri)) throw new Error('Upload and verify the delivery photo first.');
+  if (photoUri !== undefined && !/^proof:[0-9a-f-]{36}$/i.test(photoUri)) throw new Error('Upload and verify the delivery photo first.');
   return tripAction(tripId, 'stop/confirm-delivery', {
     stopId: uuid(stopId, 'stop id'),
-    photo: { uri: photoUri },
+    ...(photoUri === undefined ? {} : { photo: { uri: photoUri } }),
   });
 };
 

@@ -21,6 +21,7 @@ import { PrimaryButton } from '../../components/atoms/PrimaryButton';
 import { SecondaryButton } from '../../components/atoms/SecondaryButton';
 import { useLiveTrip } from '../../hooks/useActiveTrip';
 import { usePaymentGate } from '../../hooks/usePaymentGate';
+import { isPassengerCategory } from '../../utils/rideCategory';
 import { canTakeDeliveryPhoto } from '../../hooks/useDeliveryPhotoCapture';
 import { useI18n } from '../../i18n';
 import {
@@ -120,6 +121,7 @@ export function DropOTPContent({
 }) {
   const { t } = useI18n();
   const status = trip ? engineStatusOf(trip) : null;
+  const passenger = isPassengerCategory(trip?.vehicleCategory);
   const stop = trip?.stops.find(s => s.id === stopId && s.type !== 'pickup');
   const current = trip ? trip.stops[trip.currentStopIndex] : undefined;
   const isCurrent = !!stop && current?.id === stop.id;
@@ -176,19 +178,21 @@ export function DropOTPContent({
     const ok = await run('otp', async () => {
       const { trip: verifiedTrip } =
         await TripController.getInstance().verifyDropOTP(tripId, stopId, otp);
-      if (!canTakeDeliveryPhoto(verifiedTrip, tripId, stopId)) {
+      if (!passenger && !canTakeDeliveryPhoto(verifiedTrip, tripId, stopId)) {
         throw new Error(t('trip.photoStopUnavailable'));
       }
     });
     if (ok) {
       if (!mounted.current) return;
       setOtp('');
-      onLeave?.();
-      navigation.navigate('DeliveryProofCamera', { tripId, stopId });
+      if (!passenger) {
+        onLeave?.();
+        navigation.navigate('DeliveryProofCamera', { tripId, stopId });
+      }
     } else {
       gate.refresh();
     }
-  }, [run, tripId, stopId, otp, navigation, gate, onLeave, t]);
+  }, [run, tripId, stopId, otp, navigation, gate, onLeave, t, passenger]);
 
   const handleReportFailure = useCallback(async () => {
     const ok = await run('fail', () =>
@@ -281,7 +285,7 @@ export function DropOTPContent({
         onPress={() => setShowFail(true)}
         disabled={busy !== null}
         accessibilityRole="button"
-        accessibilityLabel={t('trip.deliveryFailed')}
+        accessibilityLabel={passenger ? 'Mark ride as failed' : t('trip.deliveryFailed')}
         accessibilityState={{ disabled: busy !== null }}
         style={({ pressed }) => [
           styles.failAction,
@@ -289,7 +293,7 @@ export function DropOTPContent({
         ]}
       >
         <Icon name="outlined_flag" size={17} color={colors.error} />
-        <Text style={styles.failActionLabel}>{t('trip.deliveryFailed')}</Text>
+        <Text style={styles.failActionLabel}>{passenger ? 'Mark ride as failed' : t('trip.deliveryFailed')}</Text>
       </Pressable>
     );
 
@@ -416,15 +420,16 @@ export function DropOTPContent({
         if (stop.otpVerified) {
           return (
             <>
-              <Text style={styles.title}>{t('trip.otpVerified')}</Text>
+              <Text style={styles.title}>{passenger ? 'OTP verified. Confirm the destination.' : t('trip.otpVerified')}</Text>
               <PrimaryButton
-                label={t('trip.takePhoto')}
+                label={passenger ? 'Confirm destination' : t('trip.takePhoto')}
                 onPress={() => {
-                  onLeave?.();
-                  navigation.navigate('DeliveryProofCamera', {
-                    tripId,
-                    stopId,
-                  });
+                  if (passenger) {
+                    void run('otp', () => TripController.getInstance().confirmDropDelivery(tripId, stopId));
+                  } else {
+                    onLeave?.();
+                    navigation.navigate('DeliveryProofCamera', { tripId, stopId });
+                  }
                 }}
                 disabled={busy !== null}
               />
@@ -451,10 +456,10 @@ export function DropOTPContent({
                   size={17}
                   color={colors.onSurfaceVariant}
                 />
-                <Text style={styles.otpHeading}>{t('trip.dropOtpLabel')}</Text>
+                <Text style={styles.otpHeading}>{passenger ? 'Destination OTP' : t('trip.dropOtpLabel')}</Text>
               </View>
               <Text style={styles.otpHint}>
-                {t(otpAllowed ? 'trip.dropOtpHint' : 'trip.dropOtpLocked')}
+                {passenger && otpAllowed ? 'Ask the passenger for their destination OTP.' : t(otpAllowed ? 'trip.dropOtpHint' : 'trip.dropOtpLocked')}
               </Text>
             </View>
             <OTPInput

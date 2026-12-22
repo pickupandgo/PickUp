@@ -26,6 +26,10 @@ const vehicles: Record<string, { title: string; artwork: React.ComponentProps<ty
   MINI_TRUCK: { title: 'Mini Truck', artwork: 'MINI_TRUCK' },
   PICKUP_TRUCK: { title: 'Pickup / Bolero', artwork: 'PICKUP_TRUCK' },
   PICKUP: { title: 'Pickup / Bolero', artwork: 'PICKUP_TRUCK' },
+  LIGHT_THREE_WHEELER: { title: 'Light Goods Auto', artwork: 'LIGHT_THREE_WHEELER' },
+  HEAVY_PICKUP_TRUCK: { title: 'Heavy Pickup', artwork: 'HEAVY_PICKUP_TRUCK' },
+  PASSENGER_BIKE: { title: 'Passenger Bike', artwork: 'PASSENGER_BIKE' },
+  PASSENGER_AUTO: { title: 'Passenger Auto Rickshaw', artwork: 'PASSENGER_AUTO' },
 };
 const vehicleDisplay = (value: string) => vehicles[value.toUpperCase().replace(/[\s-]+/g, '_')];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

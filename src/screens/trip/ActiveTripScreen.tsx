@@ -273,9 +273,11 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
       paymentTripId: trip.paymentTripId ?? undefined,
     });
   const openDrop = () => setPanel({ type: 'drop', stopId: stop?.id });
+  const passenger = trip.vehicleCategory === 'PASSENGER_BIKE' || trip.vehicleCategory === 'PASSENGER_AUTO';
   const takePhoto = () => {
-    if (stop)
-      navigation.navigate('DeliveryProofCamera', { tripId, stopId: stop.id });
+    if (!stop) return;
+    if (passenger) void run(() => controller.confirmDropDelivery(tripId, stop.id));
+    else navigation.navigate('DeliveryProofCamera', { tripId, stopId: stop.id });
   };
   const refresh = () => run(() => controller.refreshTrip(tripId));
 
@@ -341,8 +343,8 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
     };
   } else if (dropArrived) {
     action = stop?.otpVerified
-      ? { label: t('trip.takePhoto'), onPress: takePhoto }
-      : { label: 'Verify delivery', onPress: openDrop };
+      ? { label: passenger ? 'Confirm destination' : t('trip.takePhoto'), onPress: takePhoto }
+      : { label: passenger ? 'Verify destination' : 'Verify delivery', onPress: openDrop };
   }
 
   const retryRoute = async () => {
@@ -368,7 +370,7 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
   const comma = address.indexOf(',');
   const addressTitle = comma < 0 ? address : address.slice(0, comma).trim();
   const addressLine = comma < 0 ? '' : address.slice(comma + 1).trim();
-  const label = stopLabel(stop, index);
+  const label = passenger && stop?.type === 'drop' ? 'Destination' : stopLabel(stop, index);
   const routeStatus = visibleRoute
     ? `${Math.ceil(visibleRoute.totalDurationSeconds / 60)} min · ${(
         visibleRoute.totalDistanceMeters / 1000
@@ -673,10 +675,10 @@ function ActiveTrip({ navigation, route, testID }: ActiveTripScreenProps) {
             />
             <Text style={[styles.caption, styles.fill]}>
               {historyVehicle(trip.vehicleCategory ?? null).label}
-              {trip.weightKg !== undefined ? ` · ${trip.weightKg} kg` : ''}
+              {!passenger && trip.weightKg !== undefined ? ` · ${trip.weightKg} kg` : ''}
             </Text>
           </View>
-          {trip.goodsType &&
+          {!passenger && trip.goodsType &&
           trip.goodsType !== 'Goods description not supplied' ? (
             <Text style={styles.caption}>{trip.goodsType}</Text>
           ) : null}

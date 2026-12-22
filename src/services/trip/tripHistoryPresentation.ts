@@ -29,9 +29,9 @@ export function historyStatus(status: string): { label: string; variant: BadgeVa
 }
 export function historyVehicle(category: string | null) {
   const labels: Record<string, string> = { TWO_WHEELER: 'Bike', THREE_WHEELER: 'Cargo three-wheeler', FOUR_WHEELER: 'Four-wheeler',
-    MINI_TRUCK: 'Mini truck', PICKUP_TRUCK: 'Pickup truck' };
+    MINI_TRUCK: 'Mini truck', PICKUP_TRUCK: 'Pickup truck', LIGHT_THREE_WHEELER: 'Light Goods Auto', HEAVY_PICKUP_TRUCK: 'Heavy Pickup', PASSENGER_BIKE: 'Passenger Bike', PASSENGER_AUTO: 'Passenger Auto Rickshaw' };
   return { label: category ? labels[category] ?? category.replace(/_/g, ' ') : 'Vehicle category unavailable',
-    icon: category === 'TWO_WHEELER' ? 'two_wheeler' : category === 'FOUR_WHEELER' ? 'directions_car' : 'local_shipping' };
+    icon: (category === 'TWO_WHEELER' || category === 'PASSENGER_BIKE') ? 'two_wheeler' : category === 'FOUR_WHEELER' ? 'directions_car' : 'local_shipping' };
 }
 export function historyEarningLabel(earning: EarningDto): string {
   const labels = { AWAITING_SETTLEMENT: 'Awaiting settlement', PAYABLE: 'Payable', ON_HOLD: 'On hold', IN_PAYOUT: 'In payout',

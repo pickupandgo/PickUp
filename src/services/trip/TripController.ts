@@ -280,7 +280,7 @@ export class TripController {
    * Delivery with photo proof. Never completes the trip: when every drop is finished the engine
    * answers DELIVERED and the driver completes the trip with completeTrip.
    */
-  confirmDropDelivery(tripId: string, stopId: string, photoUri: string) {
+  confirmDropDelivery(tripId: string, stopId: string, photoUri?: string) {
     return this.act(`stop-deliver:${stopId}`, tripId, () =>
       TripService.getInstance().confirmDropDelivery(tripId, stopId, photoUri),
     );

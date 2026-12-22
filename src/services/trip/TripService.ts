@@ -41,7 +41,7 @@ export interface ITripService {
   confirmDropDelivery(
     tripId: string,
     stopId: string,
-    photoUri: string,
+    photoUri?: string,
   ): Promise<TripActionResult>;
   /** The receiver could not take the goods: reason required (3-200 characters). */
   failDrop(
@@ -222,7 +222,7 @@ export class MockTripService implements ITripService {
   async confirmDropDelivery(
     _tripId: string,
     stopId: string,
-    photoUri: string,
+    photoUri?: string,
   ): Promise<TripActionResult> {
     await delay(800);
     const delivered = this.trip.stops.find(stop => stop.id === stopId);
@@ -391,7 +391,7 @@ export class ApiTripService implements ITripService {
   async confirmDropDelivery(
     tripId: string,
     stopId: string,
-    photoUri: string,
+    photoUri?: string,
   ): Promise<TripActionResult> {
     return toResult(await engine.confirmStopDelivery(tripId, stopId, photoUri));
   }
