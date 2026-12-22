@@ -231,13 +231,16 @@ export class TripsController {
   async confirmStopDeliveryWithProof(
     @CurrentSubject() subject: string,
     @Param('tripId') tripId: string,
-    @Body('photo') photo: { uri: string },
+    @Body('photo') photo: { uri: string } | undefined,
     @Body('driverId') driverId?: string,
     @Body('stopId') stopId?: string,
   ) {
     assertSameIdentity(subject, driverId, 'driverId');
-    if (!photo || typeof photo.uri !== 'string' || !photo.uri) {
-      throw new BadRequestException('Photo proof is required');
+    if (
+      photo !== undefined &&
+      (!photo || typeof photo.uri !== 'string' || !photo.uri)
+    ) {
+      throw new BadRequestException('Invalid photo proof');
     }
     const result = await this.tripsService.confirmStopDeliveryWithProof(
       tripId,

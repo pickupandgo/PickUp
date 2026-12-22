@@ -3,6 +3,7 @@ import type { EngineOutbox } from '../generated/prisma/client';
 import type { InternalBooking } from '../payment-backend/payment-backend.types';
 import type { Tx } from '../prisma/prisma.service';
 import { nextStopIndex } from '../trips/trip-progress';
+import { isPassengerVehicle } from '../common/vehicle-categories';
 import type { OutboxPayload } from './outbox-payloads';
 
 /** Done after the transaction committed (in-memory driver presence). */
@@ -199,8 +200,14 @@ export class OutboxEffects {
     now: Date,
   ): Promise<void> {
     const trip = await tx.engineTrip.findUnique({ where: { id: tripId } });
-    if (!trip || trip.status !== 'DROP_PROGRESS' || !proofUri) {
-      return;
+    if (!trip || trip.status !== 'DROP_PROGRESS') return;
+    // Existing photo-backed commands remain unchanged. A photo-less command is allowed
+    // exclusively for a persisted passenger booking.
+    if (!proofUri) {
+      const booking = await tx.engineBooking.findUnique({
+        where: { id: trip.bookingId },
+      });
+      if (!booking || !isPassengerVehicle(booking.vehicleCategory)) return;
     }
     const stops = await tx.engineStop.findMany({
       where: { bookingId: trip.bookingId },
@@ -208,7 +215,12 @@ export class OutboxEffects {
     });
     const index = stops.findIndex((stop) => stop.sequence === sequence);
     const stop = stops[index];
-    if (!stop || stop.status !== 'ARRIVED' || index !== trip.currentStopIndex) {
+    if (
+      !stop ||
+      stop.status !== 'ARRIVED' ||
+      index !== trip.currentStopIndex ||
+      (!proofUri && (!stop.otpVerified || stops.length !== 1))
+    ) {
       return;
     }
     await tx.engineStop.update({
@@ -217,7 +229,7 @@ export class OutboxEffects {
         status: 'DELIVERED',
         deliveredAt: now,
         proofUri,
-        proofSubmittedAt: now,
+        proofSubmittedAt: proofUri ? now : null,
       },
     });
     const delivered = stops.map((other) =>

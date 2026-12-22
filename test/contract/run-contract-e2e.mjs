@@ -42,16 +42,17 @@ import pg from 'pg';
 
 const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKEND_ROOT = path.resolve(process.env.RAJ_BACKEND_DIR ?? path.join(ENGINE_ROOT, '..', 'raj_backend'));
-const BACKEND_DATABASE = 'multipleride_contract_e2e';
-const ENGINE_DATABASE = 'multipleride_engine_contract_e2e';
-const BACKEND_PORT = 3110;
-const ENGINE_PORT = 3120;
+const BACKEND_DATABASE = process.argv.includes('--passenger-only') ? 'rate_card_passenger_backend_e2e' : 'multipleride_contract_e2e';
+const ENGINE_DATABASE = process.argv.includes('--passenger-only') ? 'rate_card_passenger_engine_e2e' : 'multipleride_engine_contract_e2e';
+const BACKEND_PORT = process.argv.includes('--passenger-only') ? 35471 : 3110;
+const ENGINE_PORT = process.argv.includes('--passenger-only') ? 35472 : 3120;
 const BACKEND = `http://127.0.0.1:${BACKEND_PORT}`;
 const ENGINE = `http://127.0.0.1:${ENGINE_PORT}`;
 const ISSUER = 'https://securetoken.google.com/multipleride-contract';
 const AUDIENCE = 'multipleride-contract';
 const WALLET_FLOAT_PAISE = 200_000;
 const KEEP = process.argv.includes('--keep');
+const PASSENGER_ONLY = process.argv.includes('--passenger-only');
 // The fixture command below is accepted only by a separate NODE_ENV=test process and only
 // against the disposable *_e2e database recreated by this harness. It never enables a runtime
 // onboarding bypass or object-storage bypass in the backend service.
@@ -76,11 +77,22 @@ let logs;
 
 function loadSetup() {
   const envFile = path.join(BACKEND_ROOT, '.env');
-  if (!existsSync(envFile)) {
+  if (!PASSENGER_ONLY && !existsSync(envFile)) {
     throw new Error(`.env not found in ${BACKEND_ROOT}`);
   }
-  // Parsed, not loaded: the backend's settings go to the backend process only.
-  const backendEnv = parseEnv(readFileSync(envFile, 'utf8'));
+  // Passenger-only verification accepts exclusively the dedicated local test cluster.
+  const backendEnv = PASSENGER_ONLY ? {
+    DATABASE_URL: 'postgresql://rate_card_test@127.0.0.1:55471/rate_card_backend',
+    RAZORPAY_KEY_ID: 'rzp_test_RateCardFixture',
+    RAZORPAY_KEY_SECRET: 'synthetic_rate_card_fixture_secret',
+    WALLET_TOPUP_MAX_PAISE: '500000',
+    ADMIN_ADJUSTMENT_MAX_PAISE: '1000000',
+    FARE_CUSTOMER_PLATFORM_FEE_BPS: '1000',
+    GOOGLE_ROUTES_API_KEY: 'synthetic_routes_fixture',
+    VEHICLE_REQUIRED_DOCUMENTS_BY_CATEGORY: JSON.stringify({ MINI_TRUCK: ['RC','INSURANCE'], PASSENGER_AUTO: ['RC','INSURANCE'] }),
+    NODE_OPTIONS: '--require=' + path.join(ENGINE_ROOT, 'test', 'contract', 'passenger-road-fixture.cjs'),
+    CONTRACT_PASSENGER_ROAD_FIXTURE: 'true',
+  } : parseEnv(readFileSync(envFile, 'utf8'));
   if (!backendEnv.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) {
     throw new Error('Refusing to run: the backend RAZORPAY_KEY_ID must be a Razorpay TEST key (rzp_test_)');
   }
@@ -295,7 +307,7 @@ function provision(setup, args) {
 const phone = () => `+91${randomInt(6_000_000_000, 9_999_999_999)}`;
 
 function startProcess(name, script, env, readyUrl) {
-  const logFile = path.join(tmpdir(), `multipleride-contract-${name}.log`);
+  const logFile = path.join(tmpdir(), `multipleride-contract-${PASSENGER_ONLY ? 'passenger-' : ''}${name}.log`);
   const log = createWriteStream(logFile, { flags: 'a' });
   // The engine loads a .env from its working directory in development: an empty one is used.
   const cwd = name === 'engine' ? mkdtempSync(path.join(tmpdir(), 'mr-contract-engine-')) : BACKEND_ROOT;
@@ -446,7 +458,7 @@ async function main() {
     fakeDriver: `drv_ct_fake_${tag()}`,
   };
   console.log('Provisioning at the backend: admin, two compliance-complete fixture drivers, one unapproved driver, two customers, fee rule, pricing');
-  provision(setup, ['create-admin', '--phone', phone(), '--subject', subjects.admin]);
+  provision(setup, ['create-admin', '--phone', phone(), '--subject', subjects.admin, '--reason', 'Isolated contract integration test']);
   const fixtureDrivers = {};
   for (const [key, subject, name] of [
     ['driverA', subjects.driverA, 'Ramesh Kumar'],
@@ -456,7 +468,8 @@ async function main() {
     ['driverVehicleRevoked', subjects.driverVehicleRevoked, 'Revoked Vehicle Driver'],
     ['driverBackendUnavailable', subjects.driverBackendUnavailable, 'Unavailable Backend Driver'],
   ]) {
-    fixtureDrivers[key] = provision(setup, ['create-contract-eligible-driver', '--phone', phone(), '--subject', subject, '--name', name]);
+    fixtureDrivers[key] = provision(setup, ['create-contract-eligible-driver', '--phone', phone(), '--subject', subject, '--name', name,
+      ...(PASSENGER_ONLY && key === 'driverA' ? ['--category', 'PASSENGER_AUTO'] : [])]);
   }
   provision(setup, ['create-driver', '--phone', phone(), '--subject', subjects.driverPending, '--name', 'Pending Driver']);
   for (const subject of [subjects.customerA, subjects.customerB]) {
@@ -465,7 +478,8 @@ async function main() {
   provision(setup, ['create-fee-rule', '--type', 'PERCENTAGE', '--value', '10', '--reason', 'Contract E2E: approved V1 platform fee, 10%']);
   provision(setup, [
     'create-pricing-version', '--code', `PROTOTYPE-CT-${tag().toUpperCase()}`,
-    '--file', path.join(BACKEND_ROOT, 'pricing', 'prototype-leg-distance-v1.json'),
+    '--file', path.join(BACKEND_ROOT, 'pricing', PASSENGER_ONLY ? 'multiple-ride-rate-card-v2.json' : 'prototype-leg-distance-v1.json'),
+    ...(PASSENGER_ONLY ? ['--model', 'ROUTE_SLAB_V2'] : []),
     '--reason', 'Contract E2E: development prototype rates, not approved for production',
   ]);
 
@@ -630,6 +644,50 @@ async function main() {
   });
 
   // ── Flow A: PAY_AT_PICKUP, cash, 1 drop ───────────────────────────────────────────────────
+  if (PASSENGER_ONLY) {
+    await step('P1', 'Passenger quote, exact vehicle assignment, payment and destination completion', async () => {
+      const auto = (await backend('POST', '/v1/fare/quotes', 'customerA', {
+        pickup: { latitude: 26.2389, longitude: 73.0243 },
+        drops: [{ latitude: 26.2967, longitude: 73.0351 }],
+        vehicleCategory: 'PASSENGER_AUTO', weightKg: 0,
+      }, [201])).body;
+      check(auto.deliveryFarePaise === 13580 && auto.payablePaise === 14938 && auto.taxPaise === 0, 'eight kilometre fare with existing fee');
+      await backend('POST', '/v1/fare/quotes', 'customerA', { pickup: auto.pickup,
+        drops: [auto.drops[0], auto.drops[0]].map(({latitude,longitude})=>({latitude,longitude})),
+        vehicleCategory: 'PASSENGER_AUTO', weightKg: 0 }, [400]);
+      await online('driverA');
+      await engine('PATCH', `/drivers/${subjects.driverA}/location`, 'driverA', {
+        latitude: 26.2389, longitude: 73.0243, capturedAt: Date.now(), accuracy: 5,
+      }, [200]);
+      const ride = (await book('customerA', 'driverA', auto.quoteId, 'PAY_AT_DELIVERY')).body.ride;
+      const accepted = (await engine('POST', `/rides/${ride.id}/accept`, 'driverA', {}, [201])).body;
+      const tripId = accepted.trip.id, paymentTripId = accepted.trip.paymentTripId;
+      check(accepted.trip.vehicleType === 'PASSENGER_AUTO' && accepted.trip.stops.length === 1, 'verified passenger category and single destination');
+      await engine('POST', `/trips/${tripId}/arrive`, 'driverA', {}, [201]);
+      const pickupCodes = await customerOtps('customerA', ride.id);
+      await engine('POST', `/trips/${tripId}/pickup/verify-otp`, 'driverA', { otp: pickupCodes.pickup.otp }, [201]);
+      await engine('POST', `/trips/${tripId}/start`, 'driverA', {}, [201]);
+      const [stop] = (await engine('GET', `/trips/${tripId}`, 'driverA', undefined, [200])).body.trip.stops;
+      await engine('POST', `/trips/${tripId}/stop/arrive`, 'driverA', {stopId: stop.id}, [201]);
+      const unpaid = await customerOtps('customerA', ride.id);
+      check(unpaid.stops[0].withheld === 'PAYMENT_REQUIRED', 'destination OTP withheld until payment');
+      await engine('POST', `/trips/${tripId}/stop/confirm-delivery`, 'driverA', {stopId: stop.id}, [400]);
+      await fundWallet('driverA');
+      const gate = (await remote(ride.paymentBookingId)).paymentGate;
+      await collect('driverA', paymentTripId, { method: 'CASH', amountPaise: gate.amountPaise, stopSequence: 1 });
+      const codes = await customerOtps('customerA', ride.id);
+      await engine('POST', `/trips/${tripId}/stop/verify-otp`, 'driverA', {stopId:stop.id,otp:codes.stops[0].otp}, [201]);
+      const delivered = (await engine('POST', `/trips/${tripId}/stop/confirm-delivery`, 'driverA', {stopId:stop.id}, [201])).body;
+      check(delivered.tripStatus === 'DELIVERED', 'destination confirmed with verified OTP without cargo photo');
+      const completed = (await engine('POST', `/trips/${tripId}/complete`, 'driverA', {}, [201])).body;
+      check(completed.tripStatus === 'COMPLETED' && (await remote(ride.paymentBookingId)).status === 'COMPLETED', 'both services completed the ride');
+      const [row] = await engineRow('SELECT status,proof_uri,otp_verified FROM engine_stops WHERE booking_id=$1',[ride.id]);
+      check(row.status === 'DELIVERED' && row.proof_uri === null && row.otp_verified, 'durable state contains OTP evidence without photo');
+      return { completed: true };
+    });
+    return setup;
+  }
+
   const A = {};
   await step('A1', 'PAY_AT_PICKUP cash: the client cannot send a fare; the quote is registered (no amount sent) and offered', async () => {
     const priced = await quote('customerA', [[26.2967, 73.0351]]);
@@ -1143,7 +1201,7 @@ async function shutdown() {
   }
 }
 
-const reportFile = path.join(tmpdir(), 'multipleride-contract-e2e-report.json');
+const reportFile = path.join(tmpdir(), PASSENGER_ONLY ? 'multipleride-passenger-contract-e2e-report.json' : 'multipleride-contract-e2e-report.json');
 main()
   .then(async (setup) => {
     await shutdown();

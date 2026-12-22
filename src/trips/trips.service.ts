@@ -28,6 +28,7 @@ import {
   tripReached,
 } from './trip-progress';
 import { type TripBundle, type TripView, tripView } from './trip-views';
+import { isPassengerVehicle } from '../common/vehicle-categories';
 import { ENGINE_CONFIG, type EngineConfig } from '../config/engine-config';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -540,6 +541,10 @@ export class TripsService {
   ) {
     const bundle = await this.loadForDriver(tripId, subject);
     const stop = assertDeliverableStop(bundle, stopId);
+    if (isPassengerVehicle(bundle.booking.vehicleCategory))
+      throw new BadRequestException(
+        'Passenger rides do not require cargo photo proof',
+      );
     if (
       !input ||
       !['image/jpeg', 'image/png'].includes(String(input.contentType)) ||
@@ -565,6 +570,10 @@ export class TripsService {
       throw new BadRequestException('A valid proof ID is required');
     const bundle = await this.loadForDriver(tripId, subject);
     const stop = assertDeliverableStop(bundle, stopId);
+    if (isPassengerVehicle(bundle.booking.vehicleCategory))
+      throw new BadRequestException(
+        'Passenger rides do not require cargo photo proof',
+      );
     return this.proofCall(
       `/${proofId}/complete`,
       this.proofBinding(bundle, stop),
@@ -589,7 +598,7 @@ export class TripsService {
     tripId: string,
     subject: string,
     stopId: string | undefined,
-    photo: { uri: string },
+    photo?: { uri: string },
   ): Promise<ActionResult> {
     const { bookingId } = await this.locate(tripId);
     const bundle = await this.loadForDriver(tripId, subject);
@@ -603,19 +612,27 @@ export class TripsService {
       typeof photo?.uri === 'string' && photo.uri.startsWith('proof:')
         ? photo.uri.slice(6)
         : '';
-    if (!UUID.test(proofId))
-      throw new BadRequestException(
-        'Upload and verify the delivery photo before confirming',
-      );
+    const passenger = isPassengerVehicle(bundle.booking.vehicleCategory);
     const proofStop = assertDeliverableStop(bundle, stopId);
-    const verified = await this.proofCall(
-      `/${proofId}/read`,
-      this.proofBinding(bundle, proofStop),
-    );
-    if (verified.ready !== true || verified.proofId !== proofId)
-      throw new BadRequestException(
-        'Delivery photo upload has not been verified',
+    if (passenger) {
+      if (photo || bundle.stops.length !== 1)
+        throw new BadRequestException(
+          'Passenger destination must be confirmed without a cargo photo',
+        );
+    } else {
+      if (!UUID.test(proofId))
+        throw new BadRequestException(
+          'Upload and verify the delivery photo before confirming',
+        );
+      const verified = await this.proofCall(
+        `/${proofId}/read`,
+        this.proofBinding(bundle, proofStop),
       );
+      if (verified.ready !== true || verified.proofId !== proofId)
+        throw new BadRequestException(
+          'Delivery photo upload has not been verified',
+        );
+    }
     const commandId = await this.mutate(
       tripId,
       subject,
@@ -627,9 +644,12 @@ export class TripsService {
           return null; // delivered by a duplicate request meanwhile
         }
         const stop = assertDeliverableStop(current, stopId);
-        if (!photo.uri) {
+        if (
+          isPassengerVehicle(current.booking.vehicleCategory) !== passenger ||
+          (passenger ? current.stops.length !== 1 : !photo?.uri)
+        ) {
           throw new BadRequestException(
-            `A valid delivery photo is required to complete Stop ${stop.sequence}.`,
+            'Delivery evidence does not match this booking',
           );
         }
         const pending = await this.outbox.findPending(
@@ -651,7 +671,7 @@ export class TripsService {
               tripId,
               sequence: stop.sequence,
               status: 'DELIVERED',
-              proofUri: photo.uri,
+              ...(passenger ? {} : { proofUri: photo!.uri }),
             },
           })
         );

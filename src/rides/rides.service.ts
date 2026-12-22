@@ -694,7 +694,7 @@ export class RidesService implements OnApplicationBootstrap, OnModuleDestroy {
             customerSubject: subject,
             paymentMethod: request.paymentMethod,
             vehicleCategory: quote.vehicleCategory,
-            weightGrams: Math.max(1, Math.round(quote.weightKg * 1000)),
+            weightGrams: Math.round(quote.weightKg * 1000),
             pickupLatitude: quote.pickup.latitude,
             pickupLongitude: quote.pickup.longitude,
             pickupAddress: request.pickup?.address ?? null,

@@ -56,9 +56,16 @@ export class DriversController {
     if (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 10)
       throw new BadRequestException('Radius must be between 0 and 10 km');
     if (
-      !['TWO_WHEELER', 'THREE_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'].includes(
-        vehicleCategory,
-      )
+      ![
+        'TWO_WHEELER',
+        'THREE_WHEELER',
+        'MINI_TRUCK',
+        'PICKUP_TRUCK',
+        'LIGHT_THREE_WHEELER',
+        'HEAVY_PICKUP_TRUCK',
+        'PASSENGER_BIKE',
+        'PASSENGER_AUTO',
+      ].includes(vehicleCategory)
     )
       throw new BadRequestException('Supported vehicle category required');
     return {

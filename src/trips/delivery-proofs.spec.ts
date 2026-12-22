@@ -19,16 +19,14 @@ describe('durable proof gate', () => {
       ],
     };
     backend = {
-      call: jest
-        .fn()
-        .mockResolvedValue({
-          kind: 'OK',
-          body: {
-            proofId: PROOF,
-            ready: true,
-            url: 'https://private.example/read',
-          },
-        }),
+      call: jest.fn().mockResolvedValue({
+        kind: 'OK',
+        body: {
+          proofId: PROOF,
+          ready: true,
+          url: 'https://private.example/read',
+        },
+      }),
     };
     outbox = {
       findPending: jest.fn().mockResolvedValue(null),
@@ -42,7 +40,7 @@ describe('durable proof gate', () => {
     jest.spyOn(service as any, 'load').mockResolvedValue(bundle);
     jest
       .spyOn(service as any, 'mutate')
-      .mockImplementation(async (...args: any[]) => args[2]({}, bundle));
+      .mockImplementation((...args: any[]) => args[2]({}, bundle));
     jest
       .spyOn(service as any, 'awaitCommand')
       .mockResolvedValue({ changed: true });
@@ -119,6 +117,36 @@ describe('durable proof gate', () => {
       service.readProof('trip', 'outsider', 'stop'),
     ).rejects.toThrow();
     expect(backend.call).toHaveBeenCalledTimes(1);
+  });
+  it('allows passenger completion only after OTP and without cargo evidence', async () => {
+    bundle.booking.vehicleCategory = 'PASSENGER_AUTO';
+    await service.confirmStopDeliveryWithProof('trip', 'driver', 'stop');
+    expect(backend.call).not.toHaveBeenCalled();
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: 'STOP_STATUS',
+        mode: 'COMMAND',
+        payload: {
+          tripId: 'trip',
+          sequence: 1,
+          status: 'DELIVERED',
+        },
+      }),
+    );
+    outbox.enqueue.mockClear();
+    bundle.stops[0].otpVerified = false;
+    await expect(
+      service.confirmStopDeliveryWithProof('trip', 'driver', 'stop'),
+    ).rejects.toThrow();
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+  it('does not allow cargo completion without an uploaded photo', async () => {
+    bundle.booking.vehicleCategory = 'TWO_WHEELER';
+    await expect(
+      service.confirmStopDeliveryWithProof('trip', 'driver', 'stop'),
+    ).rejects.toThrow('Upload and verify');
+    expect(outbox.enqueue).not.toHaveBeenCalled();
   });
   it('a refused/unavailable storage service cannot enqueue delivery', async () => {
     backend.call.mockResolvedValue({ kind: 'UNAVAILABLE' });

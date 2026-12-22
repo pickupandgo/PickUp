@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  VEHICLE_CATEGORIES,
+  isPassengerVehicle,
+} from '../common/vehicle-categories';
 
 /**
  * The payment backend's internal API responses the engine relies on (raj_backend
@@ -47,30 +51,38 @@ const coordinate = {
   longitude: z.number().min(-180).max(180),
 };
 
-export const internalFareQuoteSchema = z.looseObject({
-  quoteId: z.uuid(),
-  vehicleCategory: z.string().min(1).max(40),
-  weightKg: z.number().positive(),
-  pickup: z.looseObject(coordinate),
-  distanceMeters: z.number().int().min(0),
-  farePaise: z.number().int().min(0),
-  taxPaise: z.number().int().min(0),
-  payablePaise: z.number().int().min(0),
-  currency: z.literal('INR'),
-  drops: z
-    .array(
-      z.looseObject({
-        sequence: z.number().int().min(1),
-        ...coordinate,
-        distanceMeters: z.number().int().min(0),
-        payablePaise: z.number().int().min(0),
-      }),
-    )
-    .min(1)
-    .max(25),
-  expiresAt: z.iso.datetime(),
-  redeemed: z.boolean(),
-});
+export const internalFareQuoteSchema = z
+  .looseObject({
+    quoteId: z.uuid(),
+    vehicleCategory: z.string().min(1).max(40),
+    weightKg: z.number().min(0),
+    pickup: z.looseObject(coordinate),
+    distanceMeters: z.number().int().min(0),
+    farePaise: z.number().int().min(0),
+    taxPaise: z.number().int().min(0),
+    payablePaise: z.number().int().min(0),
+    currency: z.literal('INR'),
+    drops: z
+      .array(
+        z.looseObject({
+          sequence: z.number().int().min(1),
+          ...coordinate,
+          distanceMeters: z.number().int().min(0),
+          payablePaise: z.number().int().min(0),
+        }),
+      )
+      .min(1)
+      .max(25),
+    expiresAt: z.iso.datetime(),
+    redeemed: z.boolean(),
+  })
+  .refine(
+    (quote) =>
+      isPassengerVehicle(quote.vehicleCategory)
+        ? quote.weightKg === 0 && quote.drops.length === 1
+        : quote.weightKg > 0,
+    'Invalid service type, weight or number of destinations',
+  );
 export type InternalFareQuote = z.infer<typeof internalFareQuoteSchema>;
 
 /**
@@ -85,13 +97,7 @@ export const internalDriverEligibilitySchema = z.looseObject({
   vehicleId: z.uuid().nullable(),
   // Missing on older backends: never infer it from the driver's self-reported label.
   vehicleCategory: z
-    .enum([
-      'TWO_WHEELER',
-      'THREE_WHEELER',
-      'FOUR_WHEELER',
-      'MINI_TRUCK',
-      'PICKUP_TRUCK',
-    ])
+    .enum(VEHICLE_CATEGORIES)
     .nullable()
     .optional()
     .default(null),
