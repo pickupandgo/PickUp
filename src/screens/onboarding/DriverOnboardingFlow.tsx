@@ -460,15 +460,16 @@ export const DriverOnboardingScreen: React.FC<Props> = ({
     const toVehicle = route.complete[2] || replacement || route.vehicleFix;
     const protectedVehicle = !!vehicle && !canEditVehicle && !replacement;
     return <SafeAreaView style={[s.safe,{backgroundColor:'white'}]}>
-      <VehicleType initialVariant={variant} summary={summary} busy={!!busy||protectedVehicle} toVehicle={toVehicle}
+      <VehicleType initialCategory={category} initialVariant={variant} summary={summary} busy={!!busy||protectedVehicle} toVehicle={toVehicle}
         error={protectedVehicle?'Vehicle is locked during or after review.':error}
         back={()=>go(backStep)} help={()=>go('HELP')}
         retry={()=>void run('refresh',async()=>{})}
-        save={item=>{
+        save={(chosenCategory,chosenVariant)=>{
           if (protectedVehicle || operation.current) return;
           void run('category',async()=>{
-            if (!vehicle && !replacement && item.id!==savedOption(summary)?.id) await api.saveVehicleCategory(item.category,item.id);
-            setCategory(item.category);setVariant(item.id);
+            const changed = chosenVariant === undefined ? chosenCategory !== summary.selectedVehicleCategory : chosenVariant !== savedOption(summary)?.id;
+            if (!vehicle && !replacement && changed) await api.saveVehicleCategory(chosenCategory,chosenVariant);
+            setCategory(chosenCategory);setVariant(chosenVariant);
           },toVehicle?'VEHICLE':'KYC');
         }} />
       {alerts}

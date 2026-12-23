@@ -152,6 +152,12 @@ describe('Professional onboarding navigation and security states', () => {
     expect(content(rendered)).toContain('1 of 4 steps complete');
     await TestRenderer.act(() => button(rendered,'Continue to step 2').props.onPress());
     expect(content(rendered)).toContain('Vehicle type');
+    const save=jest.spyOn(DriverOnboardingService.getInstance(),'saveVehicleCategory').mockResolvedValue({});
+    await TestRenderer.act(()=>button(rendered,'Mini Truck / Tata Ace').props.onPress());
+    expect(save).not.toHaveBeenCalled();
+    await TestRenderer.act(async()=>button(rendered,'Save and continue').props.onPress());
+    expect(save).toHaveBeenCalledWith('MINI_TRUCK',undefined);
+    expect(content(rendered)).toContain('Identity documents');
   });
   it('shows a correction and opens the correct document group', async () => {
     await render({selectedVehicleCategory:'MINI_TRUCK',kyc:{...base.kyc!,status:'NEEDS_CORRECTION',rejectionReason:'Unreadable licence'}},true);
@@ -264,8 +270,26 @@ describe('Professional onboarding navigation and security states', () => {
     expect(savedOption({...summary,selectedVehicleCategory:item.category,selectedVehicleVariant:item.id})).toEqual(item);
     expect(content(rendered)).toContain('Identity documents');
   });
+  it('shows the ninth JCB card as help without selecting an onboarding vehicle', async () => {
+    await render({
+      availableVehicleVariants: vehicles.map(v => v.id),
+      availableVehicleCategories: vehicles.map(v => v.category),
+      selectedVehicleCategory: null,
+      quoteOnlyVehicleCodes: ['JCB'],
+    }, true);
+    await TestRenderer.act(() => button(rendered, 'Continue KYC').props.onPress());
+    await TestRenderer.act(() => button(rendered, 'Continue to step 2').props.onPress());
+    expect(button(rendered, 'Save and continue').props.disabled).toBe(true);
+    expect(rendered.root.findAllByProps({ accessibilityRole: 'radio' }).filter(
+      node => typeof node.props.onPress === 'function',
+    )).toHaveLength(8);
+    const save = jest.spyOn(DriverOnboardingService.getInstance(), 'saveVehicleCategory').mockResolvedValue({});
+    await TestRenderer.act(() => button(rendered, 'JCB, Get Quote').props.onPress());
+    expect(save).not.toHaveBeenCalled();
+    expect(content(rendered)).toContain('HELP');
+  });
   it('keeps the category incomplete if the catalog is empty',async()=>{
-    await render({availableVehicleCategories:[],availableVehicleVariants:[],selectedVehicleCategory:null},true);
+    await render({availableVehicleCategories:['MINI_TRUCK'],availableVehicleVariants:[],selectedVehicleCategory:null},true);
     await TestRenderer.act(()=>button(rendered,'Continue KYC').props.onPress());
     await TestRenderer.act(()=>button(rendered,'Continue to step 2').props.onPress());
     expect(button(rendered,'Save and continue').props.disabled).toBe(true);

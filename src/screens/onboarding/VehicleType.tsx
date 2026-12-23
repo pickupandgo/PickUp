@@ -8,13 +8,14 @@ import {
   StyleSheet,
 } from 'react-native';
 import Icon from '../../components/atoms/Icon';
+import { VehicleAvatar } from '../../components/atoms/VehicleAvatar';
 import {
   vehicles,
   availableOptions,
   savedOption,
-  type VehicleOption,
 } from '../../services/onboarding/vehicleOptions';
-import type { DriverOnboardingSummary } from '../../services/onboarding/DriverOnboardingService';
+import { CATEGORY_LABELS } from '../../services/onboarding/onboardingPresentation';
+import type { DriverOnboardingSummary, VehicleCategory } from '../../services/onboarding/DriverOnboardingService';
 const ink = '#080F28',
   green = '#00814A',
   muted = '#566279';
@@ -57,7 +58,8 @@ type Props = {
   busy: boolean;
   back: () => void;
   help: () => void;
-  save: (v: VehicleOption) => void;
+  initialCategory?: VehicleCategory | null;
+  save: (category: VehicleCategory, variant?: string) => void;
   retry: () => void;
   initialVariant?: string;
   toVehicle: boolean;
@@ -71,12 +73,20 @@ export function VehicleType({
   save,
   retry,
   initialVariant,
+  initialCategory,
   toVehicle,
 }: Props) {
-  const options = availableOptions(summary);
+  // An older server omits variants. An explicitly empty list must stay empty.
+  const legacy = summary.availableVehicleVariants === undefined;
+  const options = legacy
+    ? [...new Set(summary.availableVehicleCategories ?? [])]
+        .filter(category => Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, category))
+        .map(category => ({id: category, category, title: CATEGORY_LABELS[category], detail: '', index: -1}))
+    : availableOptions(summary).map(v => ({...v, index: vehicles.indexOf(v)}));
+  const initial = legacy ? initialCategory ?? summary.selectedVehicleCategory : initialVariant ?? savedOption(summary)?.id;
   const [choice, setChoice] = useState<string>();
   const selected = options.find(
-    v => v.id === (choice ?? initialVariant ?? savedOption(summary)?.id),
+    v => v.id === (choice ?? initial),
   );
   const [failedAt, setFailedAt] = useState<string>();
   return (
@@ -124,8 +134,8 @@ export function VehicleType({
         </View>
       </View>
       <ScrollView contentContainerStyle={s.body}>
-        {['Passenger rides', 'Goods loading'].map((group, g) => {
-          const list = options.filter(v =>
+        {(legacy ? ['Vehicle category'] : ['Passenger rides', 'Goods loading']).map((group, g) => {
+          const list = legacy ? options : options.filter(v =>
             v.id.startsWith(g ? 'GOODS_' : 'PASSENGER_'),
           );
           if (!list.length) return null;
@@ -137,7 +147,7 @@ export function VehicleType({
                 return (
                   <Pressable
                     accessibilityLabel={
-                      group + ', ' + v.title + ', ' + v.detail
+                      legacy ? v.title : group + ', ' + v.title + ', ' + v.detail
                     }
                     accessibilityRole="radio"
                     accessibilityState={{
@@ -150,10 +160,10 @@ export function VehicleType({
                     style={[s.row, s.card, active && s.selected]}
                     onPress={() => setChoice(v.id)}
                   >
-                    <Thumbnail index={vehicles.indexOf(v)} />
+                    {v.index >= 0 ? <Thumbnail index={v.index} /> : <VehicleAvatar vehicle={v.category} size={53} />}
                     <View style={{ flex: 1, gap: 3 }}>
                       <Text style={s.name}>{v.title}</Text>
-                      <Text style={s.detail}>{v.detail}</Text>
+                      {!!v.detail && <Text style={s.detail}>{v.detail}</Text>}
                     </View>
                     <Icon
                       name={active ? 'check_circle' : 'radio_button_unchecked'}
@@ -166,6 +176,25 @@ export function VehicleType({
             </View>
           );
         })}
+        {summary.quoteOnlyVehicleCodes?.includes('JCB') && (
+          <View style={{ gap: 6 }}>
+            <Text style={s.heading}>Heavy equipment</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="JCB, Get Quote"
+              disabled={busy}
+              onPress={help}
+              style={[s.row, s.card]}
+            >
+              <VehicleAvatar vehicle="jcb" size={53} />
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={s.name}>JCB</Text>
+                <Text style={s.detail}>Contact support for a quote</Text>
+              </View>
+              <Text style={{ color: green, fontWeight: '700' }}>Get Quote</Text>
+            </Pressable>
+          </View>
+        )}
         {!options.length ? (
           <View style={{ gap: 14 }}>
             <Text style={s.detail}>
@@ -203,7 +232,7 @@ export function VehicleType({
         onPress={() => {
           if (selected) {
             setFailedAt(choice);
-            save(selected);
+            save(selected.category, legacy ? undefined : selected.id);
           }
         }}
       >

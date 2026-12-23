@@ -1,5 +1,6 @@
 import type { BadgeVariant } from '../../components/atoms/StatusBadge';
 import type { EarningDto } from '../payments/earningsDto';
+import { vehicles } from '../onboarding/vehicleOptions';
 import type { TripHistoryRecord } from '../../types/tripHistory';
 import { formatRupees, paiseToRupees } from '../payments/money';
 
@@ -30,8 +31,12 @@ export function historyStatus(status: string): { label: string; variant: BadgeVa
 export function historyVehicle(category: string | null) {
   const labels: Record<string, string> = { TWO_WHEELER: 'Bike', THREE_WHEELER: 'Cargo three-wheeler', FOUR_WHEELER: 'Four-wheeler',
     MINI_TRUCK: 'Mini truck', PICKUP_TRUCK: 'Pickup truck' };
-  return { label: category ? labels[category] ?? category.replace(/_/g, ' ') : 'Vehicle category unavailable',
-    icon: category === 'TWO_WHEELER' ? 'two_wheeler' : category === 'FOUR_WHEELER' ? 'directions_car' : 'local_shipping' };
+  const option = vehicles.find(item => item.id === category);
+  const base = option?.category ?? category;
+  return {
+    label: option ? option.title + ' · ' + option.detail : category ? labels[category] ?? category.replace(/_/g, ' ') : 'Vehicle category unavailable',
+    icon: base === 'TWO_WHEELER' ? 'two_wheeler' : base === 'FOUR_WHEELER' ? 'directions_car' : 'local_shipping',
+  };
 }
 export function historyEarningLabel(earning: EarningDto): string {
   const labels = { AWAITING_SETTLEMENT: 'Awaiting settlement', PAYABLE: 'Payable', ON_HOLD: 'On hold', IN_PAYOUT: 'In payout',

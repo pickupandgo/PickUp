@@ -8,6 +8,7 @@ import { colors } from '../../theme';
 import { useEngineTripHistory as useTripHistory } from '../../hooks/useEngineTripHistory';
 import { fareText } from '../../services/payments/money';
 import { label } from '../../services/onboarding/onboardingPresentation';
+import { vehicles as catalogVehicles } from '../../services/onboarding/vehicleOptions';
 import { useI18n } from '../../i18n';
 import type { HistoricalTrip } from '../../types/trip';
 import type { TripsScreenProps } from '../../types/navigation';
@@ -27,7 +28,11 @@ const vehicles: Record<string, { title: string; artwork: React.ComponentProps<ty
   PICKUP_TRUCK: { title: 'Pickup / Bolero', artwork: 'PICKUP_TRUCK' },
   PICKUP: { title: 'Pickup / Bolero', artwork: 'PICKUP_TRUCK' },
 };
-const vehicleDisplay = (value: string) => vehicles[value.toUpperCase().replace(/[\s-]+/g, '_')];
+const vehicleDisplay = (value: string) => {
+  const code = value.toUpperCase().replace(/[\s-]+/g, '_');
+  const option = catalogVehicles.find(item => item.id === code);
+  return option ? { title: option.title + ' · ' + option.detail, artwork: option.category } : vehicles[code];
+};
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function dateLabel(date: string) {
   // History already supplies a device-local en-IN date. Do not reinterpret its timezone.

@@ -80,6 +80,7 @@ export interface DriverOnboardingSummary {
   readonly profileName: string | null;
   readonly profile?: DriverProfile;
   readonly availableVehicleVariants?: readonly string[];
+  readonly quoteOnlyVehicleCodes?: readonly string[];
   readonly selectedVehicleVariant?: string | null;
   readonly availableVehicleCategories?: readonly VehicleCategory[];
   readonly selectedVehicleCategory?: VehicleCategory | null;
@@ -258,7 +259,7 @@ export class DriverOnboardingService {
       typeof input === 'string' ? { name: input } : input,
     );
   }
-  saveVehicleCategory(category: VehicleCategory, variant: string): Promise<unknown> {
+  saveVehicleCategory(category: VehicleCategory, variant?: string): Promise<unknown> {
     return this.request('/v1/drivers/me/onboarding/vehicle-category', 'PATCH', {
       category, variant,
     });
