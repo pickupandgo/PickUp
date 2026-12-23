@@ -1,3 +1,4 @@
+import { OnboardingModule } from '../../src/onboarding/onboarding.module';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { DocumentStorageService } from '../../src/onboarding/document-storage.service';
@@ -41,7 +42,8 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
     driver = await createDriver(fixtures, { approved: false });
     other = await createDriver(fixtures, { approved: false });
     adminToken = (await createAdmin(fixtures)).token;
-    const storage = app.app.get(DocumentStorageService);
+    // DeliveryProofsModule owns a separate provider. Stub the one used by KYC endpoints.
+    const storage = app.app.select(OnboardingModule).get(DocumentStorageService, { strict: true });
     jest.spyOn(storage, 'uploadUrl').mockImplementation(() =>
       Promise.resolve({
         url: 'https://synthetic-storage.example.test/upload',
@@ -262,7 +264,19 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
       .set(asDriver())
       .send()
       .expect(201);
-    const docs = await owner.prisma.vehicleDocument.findMany({ where: { vehicleId } });
+    const rc=await owner.prisma.vehicleDocument.findFirstOrThrow({where:{vehicleId,documentType:'TEST_RC'}});
+    const reviewRc=()=>request(app.server).patch(`/v1/admin/onboarding/documents/VEHICLE/${rc.id}/review`)
+      .set(bearer(adminToken)).send({decision:'REJECTED',reason:'Replace the unreadable certificate'});
+    await reviewRc().expect(200);
+    expect((await request(app.server).get(root).set(asDriver())).body.vehicles[0].status).toBe('REJECTED');
+    await request(app.server).post(`${root}/vehicles/${vehicleId}/submit`).set(asDriver()).send().expect(409);
+    await request(app.server).post(`${root}/vehicles/${vehicleId}/documents`).set(asDriver())
+      .send({documentType:'TEST_PHOTO',contentType:'image/jpeg',sizeBytes:64}).expect(409);
+    const replacement=await upload('VEHICLE',vehicleId,'TEST_RC');
+    await scan('VEHICLE',replacement.docId);
+    await request(app.server).post(`${root}/vehicles/${vehicleId}/submit`).set(asDriver()).send().expect(201);
+    await reviewRc().expect(409);
+    const docs = await owner.prisma.vehicleDocument.findMany({ where: { vehicleId,status:'QUARANTINED' } });
     for (const doc of docs)
       await request(app.server)
         .patch(`/v1/admin/onboarding/documents/VEHICLE/${doc.id}/review`)
@@ -308,6 +322,7 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
       .set(bearer(adminToken))
       .send({ decision: 'CORRECTION', reason: 'Synthetic authorized correction resumption' })
       .expect(200);
+    await request(app.server).post(`${root}/kyc/${kycId}/submit`).set(asDriver()).send().expect(409);
     await request(app.server)
       .patch(`${root}/profile`)
       .set(asDriver())
@@ -379,6 +394,48 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
     await update().send({...input,registrationNumber:'RJ19AB4322'}).expect(200);
     expect(await owner.prisma.vehicleDocument.count({where:{vehicleId:id,status:'REJECTED',version:2}})).toBe(2);
     await request(app.server).post(url+'/'+id+'/submit').set(bearer(other.token)).send().expect(409);
+  });
+  it('refuses to verify a superseded KYC application', async () => {
+    const subject = await createDriver({ prisma: owner.prisma, tokens: app.tokens }, {
+      approved: false,
+      legalName: 'Current Synthetic Name',
+    });
+    const common = {
+      driverId: subject.driverId,
+      provider: 'MANUAL_ADMIN_VERIFICATION',
+      policyVersion: 'SYNTHETIC_QA_ONLY',
+    } as const;
+    const previous = await owner.prisma.kycApplication.create({
+      data: { ...common, status: 'IN_REVIEW', createdAt: new Date('2025-01-01T00:00:00Z') },
+    });
+    const current = await owner.prisma.kycApplication.create({
+      data: { ...common, status: 'VERIFIED', createdAt: new Date('2025-01-02T00:00:00Z') },
+    });
+    await owner.prisma.kycDocument.createMany({
+      data: ['TEST_ID', 'TEST_PORTRAIT'].map(documentType => ({
+        applicationId: previous.id,
+        documentType,
+        storageKey: ['synthetic', previous.id, documentType].join('/'),
+        contentType: 'image/jpeg',
+        sizeBytes: 64,
+        status: 'VERIFIED',
+        scannedAt: new Date(),
+      })),
+    });
+
+    await request(app.server)
+      .patch('/v1/admin/onboarding/kyc/' + previous.id + '/verify')
+      .set(bearer(adminToken))
+      .send({
+        reason: 'Synthetic stale review',
+        checklist: { TEST_NAME: true, TEST_PHOTO: true },
+        legalName: 'Superseded Synthetic Name',
+      })
+      .expect(409);
+    await expect(owner.prisma.driver.findUniqueOrThrow({ where: { id: subject.driverId } }))
+      .resolves.toMatchObject({ legalName: 'Current Synthetic Name' });
+    await expect(owner.prisma.kycApplication.findUniqueOrThrow({ where: { id: current.id } }))
+      .resolves.toMatchObject({ status: 'VERIFIED' });
   });
   it('permits PATCH preflight from the approved admin origin', async () => {
     const response = await request(app.server)

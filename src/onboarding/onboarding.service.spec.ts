@@ -345,6 +345,7 @@ describe('OnboardingService', () => {
   });
 
   it('serializes final KYC verification and records the administrator decision', async () => {
+    prisma.kycApplication.findFirst.mockResolvedValue({ id: 'kyc-1' });
     prisma.kycApplication.findUnique.mockResolvedValue({
       id: 'kyc-1',
       driverId: 'driver-1',
@@ -369,6 +370,11 @@ describe('OnboardingService', () => {
       ),
     ).resolves.toMatchObject({ status: 'VERIFIED' });
     expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(prisma.kycApplication.findFirst).toHaveBeenCalledWith({
+      where: { driverId: 'driver-1' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
     expect(prisma.adminAction.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ actorUserId: 'admin-1', action: 'KYC_VERIFIED' }),

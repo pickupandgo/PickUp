@@ -29,7 +29,7 @@ import {
   validBirthDate,
 } from './profile-policy';
 
-const OPEN_KYC = ['PENDING', 'IN_REVIEW', 'PROVIDER_UNAVAILABLE'] as const;
+const OPEN_KYC = ['PENDING', 'IN_REVIEW', 'NEEDS_CORRECTION', 'PROVIDER_UNAVAILABLE'] as const;
 const EDITABLE_VEHICLE = ['DRAFT', 'REJECTED'] as const;
 
 @Injectable()
@@ -239,6 +239,7 @@ export class OnboardingService {
             status: true,
             rejectionReason: true,
             expiresAt: true,
+            reviewedAt: true,
             verifiedAt: true,
             policyVersion: true,
             createdAt: true,
@@ -268,6 +269,7 @@ export class OnboardingService {
             makeModel: true,
             status: true,
             active: true,
+            reviewedAt: true,
             verifiedAt: true,
             rejectionReason: true,
             createdAt: true,
@@ -291,12 +293,13 @@ export class OnboardingService {
     });
     const kyc = driver.kycApplications[0] ?? null;
     const latestDecision = await this.prisma.adminAction.findFirst({
-      where: { targetType: 'DRIVER', targetId: driverId },
+      where: { targetType: 'DRIVER', targetId: driverId, action:{in:['DRIVER_REJECTED','DRIVER_SUSPENDED','DRIVER_CORRECTION','DRIVER_APPROVED']} },
       orderBy: { createdAt: 'desc' },
       select: { action: true, reason: true, createdAt: true },
     });
     const activeVehicle = driver.vehicles.find((vehicle) => vehicle.active) ?? null;
     const eligibility = await this.eligibility(driverId);
+    const pendingVehicle=driver.vehicles.find(v=>!v.active&&v.status!=='INACTIVE')??activeVehicle;
     const next = eligibility.eligible
       ? 'APPROVED'
       : !(driver.profileVersion === 2
@@ -308,11 +311,12 @@ export class OnboardingService {
               kyc.status,
             )
           ? 'KYC'
+          : pendingVehicle?.status==='REJECTED' ? 'VEHICLE'
           : kyc.status !== 'VERIFIED'
             ? 'KYC_REVIEW'
-            : !activeVehicle
+            : !pendingVehicle||pendingVehicle.status==='DRAFT'
               ? 'VEHICLE'
-              : activeVehicle.status !== 'VERIFIED'
+              : pendingVehicle.status !== 'VERIFIED'
                 ? 'VEHICLE_REVIEW'
                 : 'FINAL_REVIEW';
     return {
@@ -341,7 +345,7 @@ export class OnboardingService {
       activeVehicle,
       eligible: eligibility.eligible,
       eligibilityReasons: eligibility.reasons,
-      latestDecision,
+      latestDecision:latestDecision && ['REJECTED','SUSPENDED'].includes(driver.approvalStatus) && latestDecision.action==='DRIVER_'+driver.approvalStatus ? latestDecision:null,
       requiredDocuments: {
         kyc: this.config.manualKyc.requiredDocuments,
         vehicle: this.config.onboarding.requiredVehicleDocuments,
@@ -440,6 +444,14 @@ export class OnboardingService {
         },
         select: { id: true, profileName: true, updatedAt: true },
       });
+      if(kyc?.status==='NEEDS_CORRECTION'&&kyc.reviewedAt){
+        const before=this.profileDetails(current);
+        const after=this.profileDetails(await tx.driver.findUniqueOrThrow({where:{id:driverId}}));
+        if(current.profileName!==saved.profileName||JSON.stringify(before)!==JSON.stringify(after)){
+          const targeted=await tx.kycDocument.count({where:{applicationId:kyc.id,status:'REJECTED',reviewedAt:kyc.reviewedAt}});
+          if(!targeted)await tx.kycApplication.update({where:{id:kyc.id},data:{status:'PENDING',rejectionReason:null}});
+        }
+      }
       return { ...saved, saved: true };
     });
   }
@@ -559,6 +571,8 @@ export class OnboardingService {
       );
     if (!['PENDING', 'NEEDS_CORRECTION'].includes(application.status))
       return this.conflict(ErrorCode.KYC_INVALID_STATE, 'KYC application cannot be submitted now');
+    if(application.status==='NEEDS_CORRECTION'&&application.reviewedAt&&!application.documents.some(d=>d.createdAt>application.reviewedAt!))
+      return this.conflict(ErrorCode.KYC_INVALID_STATE,'Make the requested correction before submitting');
     if (!this.requiredUploaded(application.documents, this.config.manualKyc.requiredDocuments))
       return this.conflict(
         ErrorCode.KYC_INVALID_STATE,
@@ -598,6 +612,11 @@ export class OnboardingService {
         HttpStatus.NOT_FOUND,
         'Editable KYC application not found',
       );
+    if(application.status==='NEEDS_CORRECTION'&&application.reviewedAt){
+      const requested=await db.kycDocument.findMany({where:{applicationId,status:'REJECTED',reviewedAt:application.reviewedAt},select:{documentType:true}});
+      if(requested.length&&!requested.some(d=>d.documentType===input.documentType))
+        return this.conflict(ErrorCode.KYC_INVALID_STATE,'Only the requested document can be replaced');
+    }
     const latest = await db.kycDocument.findFirst({
       where: { applicationId, documentType: input.documentType },
       orderBy: { version: 'desc' },
@@ -823,6 +842,9 @@ export class OnboardingService {
     if(fields.category!==vehicle.category || fields.variant!==vehicle.variant ||
        fields.registrationNumber!==canonicalPlate(vehicle.registrationNumber) ||
        fields.makeModel.toUpperCase()!==vehicle.makeModel.trim().toUpperCase()){
+      if(vehicle.status==='REJECTED'&&vehicle.reviewedAt&&await db.vehicleDocument.count({
+        where:{vehicleId,status:'REJECTED',reviewedAt:vehicle.reviewedAt}
+      }))return this.conflict(ErrorCode.VEHICLE_INVALID_STATE,'Only replace the requested document');
       // Preserve historical evidence. A new version prevents a late scan of the old object from restoring eligibility.
       const latest=await db.vehicleDocument.groupBy({by:['documentType'],where:{vehicleId},_max:{version:true}});
       for(const doc of latest){
@@ -848,6 +870,8 @@ export class OnboardingService {
       throw new AppError(ErrorCode.VEHICLE_NOT_FOUND, HttpStatus.NOT_FOUND, 'Vehicle not found');
     if (!(EDITABLE_VEHICLE as readonly string[]).includes(vehicle.status))
       return this.conflict(ErrorCode.VEHICLE_INVALID_STATE, 'Vehicle cannot be submitted now');
+    if(vehicle.status==='REJECTED'&&vehicle.reviewedAt&&!vehicle.documents.some(d=>d.createdAt>vehicle.reviewedAt!))
+      return this.conflict(ErrorCode.VEHICLE_INVALID_STATE,'Make the requested correction before submitting');
     const latest = new Map<string, { status: string; scannedAt: Date | null }>();
     for (const document of vehicle.documents.sort((a, b) => b.version - a.version))
       if (!latest.has(document.documentType))
@@ -902,6 +926,11 @@ export class OnboardingService {
         'Editable vehicle not found',
       );
     this.assertAllowedDocumentType(input.documentType, this.vehicleRequirements(vehicle.category));
+    if(vehicle.status==='REJECTED'&&vehicle.reviewedAt){
+      const requested=await db.vehicleDocument.findMany({where:{vehicleId,status:'REJECTED',reviewedAt:vehicle.reviewedAt},select:{documentType:true}});
+      if(requested.length&&!requested.some(d=>d.documentType===input.documentType))
+        return this.conflict(ErrorCode.VEHICLE_INVALID_STATE,'Only the requested document can be replaced');
+    }
     const latest = await db.vehicleDocument.findFirst({
       where: { vehicleId, documentType: input.documentType },
       orderBy: { version: 'desc' },
@@ -1380,6 +1409,15 @@ export class OnboardingService {
     };
   }
 
+  private async currentKycApplicationId(tx: Tx, driverId: string) {
+    const current = await tx.kycApplication.findFirst({
+      where: { driverId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+    return current?.id;
+  }
+
   async reviewKyc(
     admin: Principal,
     applicationId: string,
@@ -1393,6 +1431,8 @@ export class OnboardingService {
       await tx.$queryRaw`SELECT id FROM drivers WHERE id=${application.driverId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM kyc_applications WHERE id=${applicationId}::uuid FOR UPDATE`;
       application = await tx.kycApplication.findUniqueOrThrow({ where: { id: applicationId } });
+      if (await this.currentKycApplicationId(tx, application.driverId) !== applicationId)
+        return this.conflict(ErrorCode.KYC_INVALID_STATE, 'Review only the current application');
       const updated = await tx.kycApplication.updateMany({
         where: { id: applicationId, status: { in: ['PENDING', 'IN_REVIEW', 'VERIFIED'] } },
         data: {
@@ -1436,6 +1476,10 @@ export class OnboardingService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
+      const owner=kind==='KYC'
+        ? (await tx.kycDocument.findUnique({where:{id:documentId},select:{application:{select:{driverId:true}}}}))?.application
+        : (await tx.vehicleDocument.findUnique({where:{id:documentId},select:{vehicle:{select:{driverId:true}}}}))?.vehicle;
+      if(owner)await tx.$queryRaw`SELECT id FROM drivers WHERE id=${owner.driverId}::uuid FOR UPDATE`;
       let targetDriverId: string;
       let result: unknown;
       if (kind === 'KYC') {
@@ -1465,6 +1509,12 @@ export class OnboardingService {
         });
         if (updated.count !== 1)
           return this.conflict(ErrorCode.KYC_INVALID_STATE, 'Document was already reviewed');
+        if(await tx.kycDocument.count({where:{applicationId:doc.applicationId,documentType:doc.documentType,version:{gt:doc.version}}}))
+          return this.conflict(ErrorCode.KYC_INVALID_STATE,'Refresh to review the latest version');
+        if(decision==='REJECTED'){
+          const parent=await tx.kycApplication.updateMany({where:{id:doc.applicationId,status:{in:['IN_REVIEW']}},data:{status:'NEEDS_CORRECTION',reviewedAt:now,reviewedByUserId:admin.userId,rejectionReason:reason}});
+          if(parent.count!==1)return this.conflict(ErrorCode.KYC_INVALID_STATE,'Review status changed');
+        }
         result = await tx.kycDocument.findUniqueOrThrow({ where: { id: documentId } });
       } else {
         const doc = await tx.vehicleDocument.findUnique({
@@ -1493,6 +1543,12 @@ export class OnboardingService {
         });
         if (updated.count !== 1)
           return this.conflict(ErrorCode.VEHICLE_INVALID_STATE, 'Document was already reviewed');
+        if(await tx.vehicleDocument.count({where:{vehicleId:doc.vehicleId,documentType:doc.documentType,version:{gt:doc.version}}}))
+          return this.conflict(ErrorCode.VEHICLE_INVALID_STATE,'Refresh to review the latest version');
+        if(decision==='REJECTED'){
+          const parent=await tx.vehicle.updateMany({where:{id:doc.vehicleId,status:{in:['SUBMITTED','IN_REVIEW']}},data:{status:'REJECTED',reviewedAt:now,reviewedByUserId:admin.userId,rejectionReason:reason}});
+          if(parent.count!==1)return this.conflict(ErrorCode.VEHICLE_INVALID_STATE,'Review status changed');
+        }
         result = await tx.vehicleDocument.findUniqueOrThrow({ where: { id: documentId } });
       }
       await tx.adminAction.create({
@@ -1536,6 +1592,9 @@ export class OnboardingService {
         return this.conflict(ErrorCode.KYC_INVALID_STATE, 'KYC application cannot be verified');
       await tx.$queryRaw`SELECT id FROM drivers WHERE id=${owner.driverId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM kyc_applications WHERE id=${applicationId}::uuid FOR UPDATE`;
+      if (await this.currentKycApplicationId(tx, owner.driverId) !== applicationId)
+        return this.conflict(ErrorCode.KYC_INVALID_STATE, 'Verify only the current application');
+
       const app = await tx.kycApplication.findUnique({
         where: { id: applicationId },
         include: { documents: true },
@@ -1750,6 +1809,8 @@ export class OnboardingService {
             'Driver approval prerequisites are incomplete',
           );
       }
+      if(decision==='CORRECTION'&&!['SUSPENDED','REJECTED'].includes(driver.approvalStatus))
+        return this.conflict(ErrorCode.KYC_INVALID_STATE,'Request a correction from the identity or vehicle review instead');
       const status =
         decision === 'APPROVE'
           ? 'APPROVED'
