@@ -168,7 +168,7 @@ GRANT UPDATE (status, provider_refund_id, provider_status, provider_reference, f
 GRANT SELECT, INSERT ON kyc_applications, kyc_events, kyc_documents, vehicles, vehicle_documents, vehicle_change_requests, document_scan_events TO mr_app;
 GRANT UPDATE (status, rejection_reason, expires_at, verified_at, reviewed_at, reviewed_by_user_id, policy_version, verification_checklist, last_provider_payload, updated_at) ON kyc_applications TO mr_app;
 GRANT UPDATE (status, rejection_reason, checksum_sha256, storage_version_id, storage_etag, guardduty_scan_event_id, uploaded_at, scanned_at, reviewed_at, reviewed_by_user_id) ON kyc_documents TO mr_app;
-GRANT UPDATE (category, registration_number, make_model, status, active, verified_at, reviewed_at, reviewed_by_user_id, rejection_reason, updated_at) ON vehicles TO mr_app;
+GRANT UPDATE (category, variant, registration_number, make_model, status, active, verified_at, reviewed_at, reviewed_by_user_id, rejection_reason, updated_at) ON vehicles TO mr_app;
 GRANT UPDATE (status, rejection_reason, checksum_sha256, storage_version_id, storage_etag, guardduty_scan_event_id, uploaded_at, scanned_at, reviewed_at, reviewed_by_user_id) ON vehicle_documents TO mr_app;
 GRANT UPDATE (document_kind, document_id, outcome, processed_at) ON document_scan_events TO mr_app;
 GRANT UPDATE (status, resolved_at) ON vehicle_change_requests TO mr_app;

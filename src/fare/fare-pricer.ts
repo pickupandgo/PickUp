@@ -3,6 +3,7 @@ import { AppError } from '../common/errors/app-error';
 import { ErrorCode } from '../common/errors/error-codes';
 import type { PricingVersion } from '../generated/prisma/client';
 import type { CreateFareQuoteRequest } from './fare.dto';
+import { withinCargoCapacity } from '../onboarding/vehicle-catalog';
 import { type Coordinates, haversineMeters, normalizeCoordinates } from './pricing/geo';
 import { UnpricedCategoryError } from './pricing/leg-distance-v1';
 import { priceRoute } from './pricing/price-route';
@@ -49,6 +50,14 @@ export class FarePricer {
     request: CreateFareQuoteRequest,
   ): PricedQuote {
     const vehicleCategory = request.vehicleCategory;
+    if (vehicleCategory === 'JCB') {
+      throw new AppError(
+        ErrorCode.VEHICLE_CATEGORY_NOT_PRICED,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'JCB is quote only. Contact support for a quote.',
+        { vehicleCategory, pricedCategories: pricedCategories(pricing).filter(code => code !== 'JCB') },
+      );
+    }
     if (!pricing.config.vehicles[vehicleCategory]) {
       throw unpriced(vehicleCategory, pricing);
     }
@@ -58,6 +67,15 @@ export class FarePricer {
         ErrorCode.VALIDATION_FAILED,
         HttpStatus.BAD_REQUEST,
         'weightKg is invalid',
+      );
+    }
+
+    if (!withinCargoCapacity(vehicleCategory, weightGrams)) {
+      throw new AppError(
+        ErrorCode.VALIDATION_FAILED,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'Cargo weight is outside the selected vehicle capacity',
+        { vehicleCategory },
       );
     }
 

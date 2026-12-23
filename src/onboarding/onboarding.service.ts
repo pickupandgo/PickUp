@@ -1,3 +1,4 @@
+import {canonicalPlate,validPlate} from './plate';
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { GuardDutyScanService } from './guardduty-scan.service';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ import type {
   ReplacementVehicleRequest,
   UpdateDriverProfileRequest,
 } from './onboarding.dto';
-import { VEHICLE_CATEGORIES } from './onboarding.dto';
+import { QUOTE_ONLY_VEHICLES, VEHICLE_CATEGORIES, VEHICLE_VARIANTS } from './vehicle-catalog';
 import {
   ageOn,
   calendarDate,
@@ -263,6 +264,7 @@ export class OnboardingService {
             id: true,
             category: true,
             registrationNumber: true,
+            variant: true,
             makeModel: true,
             status: true,
             active: true,
@@ -323,7 +325,10 @@ export class OnboardingService {
       profileName: driver.profileName,
       profile: { ...this.profileDetails(driver), phone: driver.user.phone },
       availableVehicleCategories: VEHICLE_CATEGORIES,
-      selectedVehicleCategory: driver.selectedVehicleCategory,
+      availableVehicleVariants: Object.keys(VEHICLE_VARIANTS),
+      quoteOnlyVehicleCodes: [...QUOTE_ONLY_VEHICLES],
+      selectedVehicleVariant: VEHICLE_VARIANTS[driver.selectedVehicleCategory ?? ''] ? driver.selectedVehicleCategory : null,
+      selectedVehicleCategory: VEHICLE_VARIANTS[driver.selectedVehicleCategory ?? ''] ?? driver.selectedVehicleCategory,
       capabilities: {
         manualKycEnabled: this.config.manualKyc.enabled,
         documentUploadsEnabled: !!this.config.documents.storage && !!this.config.documents.scanner,
@@ -439,7 +444,9 @@ export class OnboardingService {
     });
   }
 
-  async saveVehicleCategory(principal: Principal, category: string) {
+  async saveVehicleCategory(principal: Principal, category: string, variant?: string) {
+    if (variant != null && VEHICLE_VARIANTS[variant] !== category)
+      throw new AppError(ErrorCode.VALIDATION_FAILED, 400, 'Vehicle type does not match category');
     const driverId = this.driver(principal);
     if (!(VEHICLE_CATEGORIES as readonly string[]).includes(category))
       throw new AppError(ErrorCode.VALIDATION_FAILED, 400, 'Invalid vehicle category');
@@ -447,9 +454,9 @@ export class OnboardingService {
     // A preference only: never mutates an existing/approved vehicle or eligibility.
     await this.prisma.driver.update({
       where: { id: driverId },
-      data: { selectedVehicleCategory: category },
+      data: { selectedVehicleCategory: variant ?? category },
     });
-    return { selectedVehicleCategory: category };
+    return { selectedVehicleCategory: category, selectedVehicleVariant: variant ?? null };
   }
 
   async startKyc(principal: Principal) {
@@ -742,6 +749,23 @@ export class OnboardingService {
     }
   }
 
+  private async checkPlate(tx: Tx, driverId: string, raw: string, exclude?: string) {
+    const plate = canonicalPlate(raw);
+    if (!validPlate(raw)) throw new AppError(ErrorCode.VALIDATION_FAILED,400,'Check the registration number on your RC.');
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${plate},0))`;
+    const conflicts = await tx.$queryRaw<{id:string}[]>`
+      SELECT id FROM vehicles WHERE upper(replace(replace(registration_number,' ',''),'-',''))=${plate}
+      AND id IS DISTINCT FROM ${exclude ?? null}::uuid
+      AND (driver_id=${driverId}::uuid OR active OR status IN ('SUBMITTED','IN_REVIEW','VERIFIED')) LIMIT 1`;
+    if(conflicts.length) throw new AppError(ErrorCode.VEHICLE_INVALID_STATE,409,'Registration number already in use. Check your RC or contact support.');
+    return plate;
+  }
+  private async vehicleFields(tx: Tx, driverId: string, input:CreateVehicleRequest, exclude?:string) {
+    if(input.makeModel.trim().length<2 || (input.variant!=null && VEHICLE_VARIANTS[input.variant]!==input.category))
+      throw new AppError(ErrorCode.VALIDATION_FAILED,400,'Check your vehicle type and model.');
+    return {category:input.category,variant:input.variant??null,makeModel:input.makeModel.trim(),
+      registrationNumber:await this.checkPlate(tx,driverId,input.registrationNumber,exclude)};
+  }
   async createVehicle(principal: Principal, input: CreateVehicleRequest) {
     const driverId = this.driver(principal);
     await this.assertSubmissionAllowed(driverId);
@@ -765,9 +789,7 @@ export class OnboardingService {
       return tx.vehicle.create({
         data: {
           driverId,
-          category: input.category,
-          registrationNumber: input.registrationNumber.trim().toUpperCase().replace(/\s+/g, ''),
-          makeModel: input.makeModel.trim(),
+          ...await this.vehicleFields(tx,driverId,input),
         },
       });
     });
@@ -795,14 +817,20 @@ export class OnboardingService {
       );
     if (!(EDITABLE_VEHICLE as readonly string[]).includes(vehicle.status))
       return this.conflict(ErrorCode.VEHICLE_INVALID_STATE, 'Vehicle cannot be edited now');
-    return db.vehicle.update({
-      where: { id: vehicleId },
-      data: {
-        category: input.category,
-        registrationNumber: input.registrationNumber.trim().toUpperCase().replace(/\s+/g, ''),
-        makeModel: input.makeModel.trim(),
-      },
-    });
+    await this.assertSubmissionAllowed(driverId, db);
+    const fields=await this.vehicleFields(db,driverId,input,vehicleId);
+    if(input.variant===undefined && vehicle.category===input.category) fields.variant=vehicle.variant;
+    if(fields.category!==vehicle.category || fields.variant!==vehicle.variant ||
+       fields.registrationNumber!==canonicalPlate(vehicle.registrationNumber) ||
+       fields.makeModel.toUpperCase()!==vehicle.makeModel.trim().toUpperCase()){
+      // Preserve historical evidence. A new version prevents a late scan of the old object from restoring eligibility.
+      const latest=await db.vehicleDocument.groupBy({by:['documentType'],where:{vehicleId},_max:{version:true}});
+      for(const doc of latest){
+        await db.vehicleDocument.create({data:{vehicleId,documentType:doc.documentType,version:(doc._max.version??0)+1,
+          status:'REJECTED',rejectionReason:'Vehicle details changed. Upload a new photo.'}});
+      }
+    }
+    return db.vehicle.update({where:{id:vehicleId},data:fields});
   }
   async submitVehicle(principal: Principal, vehicleId: string) {
     return this.withOnboardingLock(principal, 'VEHICLE', vehicleId, (db) =>
@@ -839,6 +867,7 @@ export class OnboardingService {
         ErrorCode.VEHICLE_INVALID_STATE,
         'All required vehicle documents must be uploaded and scanned',
       );
+    await this.checkPlate(db,driverId,vehicle.registrationNumber,vehicleId);
     return db.vehicle.update({
       where: { id: vehicleId },
       data: { status: 'SUBMITTED', rejectionReason: null },
@@ -1055,9 +1084,7 @@ export class OnboardingService {
       const replacement = await tx.vehicle.create({
         data: {
           driverId,
-          category: input.category,
-          registrationNumber: input.registrationNumber.trim().toUpperCase().replace(/\s+/g, ''),
-          makeModel: input.makeModel.trim(),
+          ...await this.vehicleFields(tx,driverId,input),
         },
       });
       const request = await tx.vehicleChangeRequest.create({
@@ -1127,6 +1154,7 @@ export class OnboardingService {
       reasons,
       vehicleId: vehicle?.id ?? null,
       vehicleCategory: vehicle?.status === 'VERIFIED' ? vehicle.category : null,
+      vehicleVariant: vehicle?.status === 'VERIFIED' ? vehicle.variant ?? null : null,
       checkedAt: now.toISOString(),
     };
   }
@@ -1200,6 +1228,7 @@ export class OnboardingService {
             id: true,
             category: true,
             registrationNumber: true,
+            variant: true,
             makeModel: true,
             status: true,
             active: true,
@@ -1272,6 +1301,7 @@ export class OnboardingService {
             id: true,
             category: true,
             registrationNumber: true,
+            variant: true,
             makeModel: true,
             status: true,
             active: true,

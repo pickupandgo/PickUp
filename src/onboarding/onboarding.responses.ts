@@ -38,6 +38,9 @@ export class DriverOnboardingResponse {
   @ApiProperty() eligible!: boolean;
   @ApiProperty({ type: [String] }) eligibilityReasons!: string[];
   @ApiProperty({ type: [String] }) availableVehicleCategories!: string[];
+  @ApiProperty({ type: [String] }) availableVehicleVariants!: string[];
+  @ApiProperty({ type: [String] }) quoteOnlyVehicleCodes!: string[];
+  @ApiProperty({ type: String, nullable: true }) selectedVehicleVariant!: string | null;
   @ApiProperty({ type: String, nullable: true }) selectedVehicleCategory!: string | null;
   @ApiProperty() next!: string;
   @ApiProperty({

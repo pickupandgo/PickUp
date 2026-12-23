@@ -475,6 +475,7 @@ model Vehicle {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   driverId String @map("driver_id") @db.Uuid
   category String @db.VarChar(30)
+  variant String? @db.VarChar(40)
   registrationNumber String @map("registration_number") @db.VarChar(30)
   makeModel String @map("make_model") @db.VarChar(100)
   status VehicleVerificationStatus @default(DRAFT)

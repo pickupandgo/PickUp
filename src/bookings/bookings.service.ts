@@ -10,6 +10,7 @@ import { EarningsService } from '../earnings/earnings.service';
 import { type FrozenFare, FareQuoteRedeemer } from '../fare/fare-contract';
 import { FeeRulesService } from '../fees/fee-rules.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
+import { baseVehicleCategory, matchesVehicle } from '../onboarding/vehicle-catalog';
 import type { Booking, BookingStop, DriverEarning, Trip } from '../generated/prisma/client';
 import type { BookingPaymentMethod, TripStatus } from '../generated/prisma/enums';
 import { isUniqueViolation } from '../prisma/prisma-errors';
@@ -264,7 +265,7 @@ export class BookingsService {
           { reasons: eligibility.reasons },
         );
       }
-      if (!booking.vehicleCategory || eligibility.vehicleCategory !== booking.vehicleCategory) {
+      if (!booking.vehicleCategory || !matchesVehicle(booking.vehicleCategory, eligibility.vehicleCategory, eligibility.vehicleVariant)) {
         throw new AppError(
           ErrorCode.DRIVER_NOT_ELIGIBLE,
           HttpStatus.UNPROCESSABLE_ENTITY,
@@ -590,7 +591,7 @@ export class BookingsService {
       );
     }
 
-    const rule = await this.feeRules.resolve(tx, frozen.vehicleCategory, confirmedAt);
+    const rule = await this.feeRules.resolve(tx, baseVehicleCategory(frozen.vehicleCategory), confirmedAt);
     const feePaise = this.feeRules.feeFor(rule, frozen.farePaise);
     const shares = allocatePlatformFee(
       feePaise,

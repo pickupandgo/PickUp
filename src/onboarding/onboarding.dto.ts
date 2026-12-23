@@ -14,13 +14,8 @@ import {
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-export const VEHICLE_CATEGORIES = [
-  'TWO_WHEELER',
-  'THREE_WHEELER',
-  'FOUR_WHEELER',
-  'MINI_TRUCK',
-  'PICKUP_TRUCK',
-] as const;
+import { VEHICLE_CATEGORIES, VEHICLE_VARIANTS } from './vehicle-catalog';
+export { VEHICLE_CATEGORIES, VEHICLE_VARIANTS } from './vehicle-catalog';
 export class UpdateDriverProfileRequest {
   @IsString() @Length(2, 120) name!: string;
   @IsOptional() @IsIn([2]) profileVersion?: 2;
@@ -63,12 +58,14 @@ export class UpdateDriverProfileRequest {
   licenceVehicleClasses?: string[];
 }
 export class SaveVehicleCategoryRequest {
+  @IsOptional() @IsIn(Object.keys(VEHICLE_VARIANTS)) variant?: string;
   @IsIn(VEHICLE_CATEGORIES) category!: (typeof VEHICLE_CATEGORIES)[number];
 }
 export class SensitiveAccessRequest {
   @IsString() @Length(3, 1000) reason!: string;
 }
 export class CreateVehicleRequest {
+  @IsOptional() @IsIn(Object.keys(VEHICLE_VARIANTS)) variant?: string;
   @IsIn(VEHICLE_CATEGORIES) category!: (typeof VEHICLE_CATEGORIES)[number];
   @IsString() @Matches(/^[A-Z0-9][A-Z0-9 -]{3,29}$/i) registrationNumber!: string;
   @IsString() @Length(2, 100) makeModel!: string;

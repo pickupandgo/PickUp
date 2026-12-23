@@ -88,6 +88,25 @@ describe('FarePricer', () => {
     }
   });
 
+  it('keeps JCB quote-only even when a pricing version contains a JCB rate', () => {
+    const rate = pricing().config.vehicles.MINI_TRUCK!;
+    expect(() => pricer.price(VERSION, pricing({ vehicles: { JCB: rate } }), {
+      ...REQUEST, vehicleCategory: 'JCB',
+    })).toThrow('JCB is quote only');
+  });
+
+  it('stores the exact quote code and enforces the 90 kg and 500 kg split', () => {
+    const rate = pricing().config.vehicles.MINI_TRUCK!;
+    const config = pricing({ vehicles: { GOODS_3W_LIGHT: rate, GOODS_3W_STANDARD: rate } });
+    const light = { ...REQUEST, vehicleCategory: 'GOODS_3W_LIGHT', weightKg: 90 };
+    const standard = { ...REQUEST, vehicleCategory: 'GOODS_3W_STANDARD', weightKg: 500 };
+    expect(pricer.price(VERSION, config, light).vehicleCategory).toBe('GOODS_3W_LIGHT');
+    expect(pricer.price(VERSION, config, standard).vehicleCategory).toBe('GOODS_3W_STANDARD');
+    expect(() => pricer.price(VERSION, config, { ...light, weightKg: 90.001 })).toThrow('vehicle capacity');
+    expect(() => pricer.price(VERSION, config, { ...standard, weightKg: 90 })).toThrow('vehicle capacity');
+    expect(() => pricer.price(VERSION, config, { ...standard, weightKg: 500.001 })).toThrow('vehicle capacity');
+  });
+
   it('refuses a route whose fare is below Razorpay\u2019s minimum of Rs 1', () => {
     const free = pricing({
       vehicles: {

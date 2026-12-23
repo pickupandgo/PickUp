@@ -49,7 +49,7 @@ export class OnboardingController {
     @CurrentPrincipal() principal: Principal,
     @Body() body: SaveVehicleCategoryRequest,
   ) {
-    return this.onboarding.saveVehicleCategory(principal, body.category);
+    return this.onboarding.saveVehicleCategory(principal, body.category, body.variant);
   }
   @Get('documents/:kind/:documentId/preview')
   @DriverOnly()

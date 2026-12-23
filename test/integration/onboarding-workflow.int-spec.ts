@@ -341,6 +341,45 @@ describe('Onboarding evidence -> GuardDuty -> admin -> eligibility (isolated)', 
       .expect(200);
     expect((await request(app.server).get(root).set(asDriver())).body.eligible).toBe(true);
   });
+  it('normalizes RC, persists exact variant and invalidates older clean proofs after editing', async () => {
+    const url=root+'/vehicles';
+    const input={category:'MINI_TRUCK',variant:'GOODS_TATA_ACE',makeModel:'Tata Ace',registrationNumber:'RJ19 AB-4321'};
+    const create=()=>request(app.server).post(url).set(bearer(other.token));
+    await create().send({...input,registrationNumber:'ABCD'}).expect(400);
+    await create().send({...input,variant:'GOODS_3W_LIGHT'}).expect(400);
+    await owner.prisma.vehicle.create({
+      data: {
+        driverId: driver.driverId,
+        category: 'MINI_TRUCK',
+        status: 'SUBMITTED',
+        registrationNumber: 'RJ19QZ9876',
+        makeModel: 'Synthetic conflict fixture',
+      },
+    });
+    await create().send({...input,registrationNumber:'RJ19 QZ-9876'}).expect(409);
+    const created=await create().send(input).expect(201);
+    expect(created.body).toMatchObject({variant:input.variant,registrationNumber:'RJ19AB4321'});
+    const catalog = await request(app.server).get(root).set(bearer(other.token)).expect(200);
+    expect(catalog.body.availableVehicleVariants).toHaveLength(8);
+    expect(catalog.body.availableVehicleVariants).toContain('PASSENGER_AUTO');
+    expect(catalog.body.availableVehicleVariants).not.toContain('JCB');
+    expect(catalog.body.quoteOnlyVehicleCodes).toEqual(['JCB']);
+    await create().send({...input,category:'JCB'}).expect(400);
+    await expect(owner.prisma.vehicle.update({
+      where: {id: created.body.id},
+      data: {variant: 'GOODS_3W_LIGHT'},
+    })).rejects.toThrow('ck_vehicle_catalog_pair');
+    const id=created.body.id;
+    for(const documentType of ['TEST_RC','TEST_PHOTO']){
+      await owner.prisma.vehicleDocument.create({data:{vehicleId:id,documentType,status:'QUARANTINED',scannedAt:new Date()}});
+    }
+    const update=()=>request(app.server).patch(url+'/'+id).set(bearer(other.token));
+    await update().send({...input,registrationNumber:'RJ19AB4321'}).expect(200);
+    expect(await owner.prisma.vehicleDocument.count({where:{vehicleId:id}})).toBe(2);
+    await update().send({...input,registrationNumber:'RJ19AB4322'}).expect(200);
+    expect(await owner.prisma.vehicleDocument.count({where:{vehicleId:id,status:'REJECTED',version:2}})).toBe(2);
+    await request(app.server).post(url+'/'+id+'/submit').set(bearer(other.token)).send().expect(409);
+  });
   it('permits PATCH preflight from the approved admin origin', async () => {
     const response = await request(app.server)
       .options(`/v1/admin/onboarding/drivers/${driver.driverId}/decision`)
