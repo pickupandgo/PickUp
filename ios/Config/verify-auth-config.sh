@@ -14,6 +14,17 @@ bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$firebase_plist" 2>/
 [ "$bundle_id" = "$PRODUCT_BUNDLE_IDENTIFIER" ] ||
   fail "The Firebase configuration and Xcode bundle ID must match."
 
+firebase_app_id="$(/usr/libexec/PlistBuddy -c 'Print :GOOGLE_APP_ID' "$firebase_plist" 2>/dev/null)" ||
+  fail "The Firebase iOS configuration is missing GOOGLE_APP_ID."
+printf '%s' "$firebase_app_id" | LC_ALL=C grep -Eq '^1:[0-9]+:ios:[A-Fa-f0-9]+$' ||
+  fail "GOOGLE_APP_ID must be from the Firebase iOS app configuration."
+
+firebase_api_key="$(/usr/libexec/PlistBuddy -c 'Print :API_KEY' "$firebase_plist" 2>/dev/null)" ||
+  fail "The Firebase iOS configuration is missing API_KEY."
+case "$firebase_api_key" in
+  ''|*[!A-Za-z0-9_-]*) fail "API_KEY in the Firebase iOS configuration is invalid." ;;
+esac
+
 client_id="$(/usr/libexec/PlistBuddy -c 'Print :CLIENT_ID' "$firebase_plist" 2>/dev/null)" ||
   fail "Enable Google sign-in and download the updated Firebase iOS configuration."
 [ -n "$client_id" ] || fail "The Firebase iOS configuration is missing the Google client ID."
@@ -28,5 +39,6 @@ esac
 [ "$CUSTOMER_FIREBASE_CALLBACK_SCHEME" != "$reversed_client_id" ] ||
   fail "The Firebase phone and Google callbacks must have separate URL schemes."
 
-[ -n "${CUSTOMER_IOS_MAPS_SDK_KEY:-}" ] ||
-  fail "Set CUSTOMER_IOS_MAPS_SDK_KEY to the restricted Maps SDK for iOS key in Auth.local.xcconfig."
+case "${CUSTOMER_IOS_MAPS_SDK_KEY:-}" in
+  ''|*[!A-Za-z0-9_-]*) fail "Set CUSTOMER_IOS_MAPS_SDK_KEY to the restricted Maps SDK for iOS key in Auth.local.xcconfig." ;;
+esac

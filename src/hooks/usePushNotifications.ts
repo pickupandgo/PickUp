@@ -7,6 +7,7 @@ import {
   onMessage,
   onNotificationOpenedApp,
   onTokenRefresh,
+  type RemoteMessage,
 } from "@react-native-firebase/messaging";
 import {
   startPushSession,
@@ -19,24 +20,39 @@ import {
   flushPendingPush,
   clearPendingPush,
 } from "../services/pushNavigation";
-export const usePushNotifications = (uid: string | null, enabled: boolean) => {
+function getAvailableMessaging() {
+  try {
+    return getMessaging();
+  } catch {
+    return null;
+  }
+}
+
+export const usePushNotifications = (
+  uid: string | null,
+  enabled: boolean,
+  sceneNotification?: RemoteMessage,
+) => {
   useEffect(() => {
     if (Platform.OS !== "android" && Platform.OS !== "ios") return;
+    const messaging = getAvailableMessaging();
+    if (!messaging) return;
     let disposed = false;
     let receivedTap = false;
     const unsubscribeOpen = onNotificationOpenedApp(
-      getMessaging(),
+      messaging,
       message => {
         receivedTap = true;
         queuePushOpen(message);
       },
     );
-    void getInitialNotification(getMessaging())
+    if (!receivedTap && sceneNotification) queuePushOpen(sceneNotification);
+    void getInitialNotification(messaging)
       .then((message) => {
-        if (!disposed && !receivedTap && message) queuePushOpen(message);
+        if (!disposed && !receivedTap && !sceneNotification && message) queuePushOpen(message);
       })
       .catch(() => {});
-    const unsubscribeMessage = onMessage(getMessaging(), async (message) => {
+    const unsubscribeMessage = onMessage(messaging, async (message) => {
       // Foreground chat already shows its own unread indicator and banner.
       if (message.data?.notificationType === "NEW_CHAT_MESSAGE") return;
       if (
@@ -62,9 +78,11 @@ export const usePushNotifications = (uid: string | null, enabled: boolean) => {
       unsubscribeMessage();
       clearPendingPush();
     };
-  }, []);
+  }, [sceneNotification]);
   useEffect(() => {
     if (!uid || !enabled || (Platform.OS !== "android" && Platform.OS !== "ios")) return;
+    const messaging = getAvailableMessaging();
+    if (!messaging) return;
     const epoch = startPushSession(uid);
     let disposed = false;
     let running = false;
@@ -100,7 +118,7 @@ export const usePushNotifications = (uid: string | null, enabled: boolean) => {
       }
     };
     void sync(true);
-    const refresh = onTokenRefresh(getMessaging(), () => {
+    const refresh = onTokenRefresh(messaging, () => {
       void sync();
     });
     const foreground = AppState.addEventListener("change", (state) => {

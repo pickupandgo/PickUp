@@ -1,6 +1,7 @@
 import { ChatNotifications } from './src/state/ChatNotifications';
 import TripRouteDetailsScreen from './src/screens/logistics/TripRouteDetailsScreen';
 import { usePushNotifications } from './src/hooks/usePushNotifications';
+import type { RemoteMessage } from '@react-native-firebase/messaging';
 import { useChatPrivacy, useChatTripPrivacy } from './src/hooks/useChatPrivacy';
 import { pushNavigationRef, flushPendingPush } from './src/services/pushNavigation';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -311,7 +312,9 @@ function RootNavigator({ splashComplete, onSplashComplete }: { splashComplete: b
   );
 }
 
-export default function App() {
+type AppProps = { sceneNotification?: RemoteMessage };
+
+export default function App({ sceneNotification }: AppProps) {
   // iOS can start JS in the background to deliver a silent notification.
   const [opened, setOpened] = useState(
     () => Platform.OS !== 'ios' || AppState.currentState === 'active',
@@ -331,7 +334,7 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent={true} />
       <ErrorBoundary>
           <SessionProvider>
-            <SessionContent />
+            <SessionContent sceneNotification={sceneNotification} />
           </SessionProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
@@ -339,11 +342,11 @@ export default function App() {
 }
 
 // Booking data must not survive a Firebase identity change.
-function SessionContent() {
+function SessionContent({ sceneNotification }: AppProps) {
   const { authUid, isLoggedIn, hasProfile } = useSession();
   const [splashComplete, setSplashComplete] = useState(false);
   const finishSplash = useCallback(() => setSplashComplete(true), []);
-  usePushNotifications(authUid, isLoggedIn === true && hasProfile === true);
+  usePushNotifications(authUid, isLoggedIn === true && hasProfile === true, sceneNotification);
   useChatPrivacy(authUid);
   return <BookingProvider key={authUid ?? 'signed-out'}><ChatNotifications onOpen={id => { if (pushNavigationRef.isReady()) pushNavigationRef.navigate("ActiveTripStack", { screen: "ActiveTripChatScreen", params: { bookingId: id } }); }}><RootNavigator splashComplete={splashComplete} onSplashComplete={finishSplash} /></ChatNotifications></BookingProvider>;
 }

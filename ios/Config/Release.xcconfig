@@ -1,2 +1,3 @@
 #include? "../Pods/Target Support Files/Pods-MultipleRideCustomer/Pods-MultipleRideCustomer.release.xcconfig"
+CODE_SIGN_STYLE = Automatic
 #include? "Auth.local.xcconfig"

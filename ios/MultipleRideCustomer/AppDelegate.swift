@@ -9,48 +9,94 @@ import ReactAppDependencyProvider
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-  var window: UIWindow?
-
-  var reactNativeDelegate: ReactNativeDelegate?
-  var reactNativeFactory: RCTReactNativeFactory?
+  private var reactNativeDelegate: ReactNativeDelegate?
+  private var reactNativeFactory: RCTReactNativeFactory?
+  private var reactNativeLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  private(set) var startupError: String?
 
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    FirebaseApp.configure()
-    guard let mapsKey = Bundle.main.object(forInfoDictionaryKey: "CustomerGoogleMapsSDKKey") as? String,
-          !mapsKey.isEmpty else {
-      preconditionFailure("The iOS Google Maps SDK key must be set at build time.")
+    guard let firebaseURL = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist"),
+          let firebaseData = try? Data(contentsOf: firebaseURL),
+          let firebaseConfig = (try? PropertyListSerialization.propertyList(
+            from: firebaseData, options: [], format: nil
+          )) as? [String: Any] else {
+      return recordStartupError("Missing or unreadable GoogleService-Info.plist.")
     }
-    GMSServices.provideAPIKey(mapsKey)
+
+    guard let firebaseBundleID = firebaseConfig["BUNDLE_ID"] as? String,
+          firebaseBundleID == Bundle.main.bundleIdentifier else {
+      return recordStartupError("Firebase configuration does not match this app bundle.")
+    }
+
+    guard let firebaseAppID = firebaseConfig["GOOGLE_APP_ID"] as? String,
+          firebaseAppID.range(of: #"\A1:[0-9]+:ios:[A-Fa-f0-9]+\z"#, options: .regularExpression) != nil else {
+      return recordStartupError("Firebase configuration is missing a valid iOS GOOGLE_APP_ID.")
+    }
+
+    guard let firebaseAPIKey = firebaseConfig["API_KEY"] as? String,
+          firebaseAPIKey.range(of: #"\A[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil else {
+      return recordStartupError("Firebase configuration is missing a valid API_KEY.")
+    }
+
+    guard let mapsKey = Bundle.main.object(forInfoDictionaryKey: "CustomerGoogleMapsSDKKey") as? String,
+          !mapsKey.isEmpty,
+          mapsKey.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          !mapsKey.hasPrefix("$("), !mapsKey.hasPrefix("${") else {
+      return recordStartupError("CustomerGoogleMapsSDKKey is missing or unresolved.")
+    }
 
     let delegate = ReactNativeDelegate()
+#if !DEBUG
+    guard delegate.bundleURL() != nil else {
+      return recordStartupError("Missing packaged React Native main.jsbundle.")
+    }
+#endif
+
+    FirebaseApp.configure()
+    GMSServices.provideAPIKey(mapsKey)
+
     let factory = RCTReactNativeFactory(delegate: delegate)
     delegate.dependencyProvider = RCTAppDependencyProvider()
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
 
-    window = UIWindow(frame: UIScreen.main.bounds)
+    reactNativeLaunchOptions = launchOptions
 
-    factory.startReactNative(
-      withModuleName: "main",
-      in: window,
-      launchOptions: launchOptions
-    )
-    window?.rootViewController?.view.backgroundColor = UIColor(named: "LaunchBackground")
+    // iOS can deliver a silent notification before creating a window scene.
+    if application.applicationState == .background || launchOptions?[.remoteNotification] != nil {
+      factory.rootViewFactory.initializeReactHost(withLaunchOptions: launchOptions)
+    }
 
     return true
   }
 
-  func application(
-    _ app: UIApplication,
-    open url: URL,
-    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
-  ) -> Bool {
+  func startReactNative(in window: UIWindow, initialProperties: [String: Any]?) -> Bool {
+    guard let reactNativeFactory else { return false }
+    reactNativeFactory.startReactNative(
+      withModuleName: "main",
+      in: window,
+      initialProperties: initialProperties,
+      launchOptions: reactNativeLaunchOptions
+    )
+    window.rootViewController?.view.backgroundColor = UIColor(named: "LaunchBackground")
+    return true
+  }
+
+  @discardableResult
+  func handleOpenURL(_ url: URL) -> Bool {
+    guard FirebaseApp.app() != nil else { return false }
     if Auth.auth().canHandle(url) { return true }
     return GIDSignIn.sharedInstance.handle(url)
+  }
+
+  private func recordStartupError(_ reason: String) -> Bool {
+    startupError = reason
+    NSLog("MultipleRide startup configuration error: %@", reason)
+    return true
   }
 }
 
