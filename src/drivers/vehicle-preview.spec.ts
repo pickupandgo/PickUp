@@ -1,4 +1,4 @@
-import { DriversService } from './drivers.service';
+import { DriversService, matchesRequestedVehicle } from './drivers.service';
 import { DriversController } from './drivers.controller';
 function setup() {
   const categories: Record<string, string | null> = {
@@ -189,4 +189,18 @@ it('requires valid coordinates, canonical category and radius at most 10 km', as
     radiusKm: 5,
     vehicleCategory: 'MINI_TRUCK',
   });
+});
+
+it('matches passenger and goods variants separately and preserves legacy goods matches', () => {
+  const driver = (vehicleVariant?: string) => ({
+    kind: 'ELIGIBLE' as const, vehicleCategory: 'THREE_WHEELER', vehicleVariant,
+  });
+  expect(matchesRequestedVehicle(driver('PASSENGER_AUTO'), 'PASSENGER_AUTO')).toBe(true);
+  expect(matchesRequestedVehicle(driver('PASSENGER_AUTO'), 'THREE_WHEELER')).toBe(false);
+  expect(matchesRequestedVehicle(driver('PASSENGER_AUTO'), 'GOODS_3W_LIGHT')).toBe(false);
+  expect(matchesRequestedVehicle(driver('GOODS_3W_LIGHT'), 'GOODS_3W_STANDARD')).toBe(false);
+  expect(matchesRequestedVehicle(driver('GOODS_3W_STANDARD'), 'GOODS_3W_STANDARD')).toBe(true);
+  expect(matchesRequestedVehicle(driver(), 'THREE_WHEELER')).toBe(true);
+  expect(matchesRequestedVehicle(driver(), 'GOODS_3W_LIGHT')).toBe(false);
+  expect(matchesRequestedVehicle(driver(), 'JCB')).toBe(false);
 });

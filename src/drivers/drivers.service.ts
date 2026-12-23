@@ -15,13 +15,25 @@ import { haversineDistance } from '../utils/distance';
 import { PrismaService } from '../prisma/prisma.service';
 import { engineError } from '../common/errors';
 import { PaymentBackendClient } from '../payment-backend/payment-backend.client';
+import { dispatchVariantCategory } from '../payment-backend/payment-backend.types';
 import { DriverLocationStore } from './driver-location.store';
 import { DriverFix, validateFix } from './location-policy';
 
 export type DriverEligibilityResult =
-  | { readonly kind: 'ELIGIBLE'; readonly vehicleCategory: string | null }
+  | { readonly kind: 'ELIGIBLE'; readonly vehicleCategory: string | null; readonly vehicleVariant?: string | null }
   | { readonly kind: 'INELIGIBLE' }
   | { readonly kind: 'UNAVAILABLE' };
+
+/** Explicit variants match the verified active vehicle. Old goods requests still carry a broad code. */
+export function matchesRequestedVehicle(
+  eligibility: Extract<DriverEligibilityResult, { kind: 'ELIGIBLE' }>,
+  code: string,
+): boolean {
+  if (code === 'JCB') return false;
+  const base = dispatchVariantCategory(code);
+  if (base) return eligibility.vehicleCategory === base && eligibility.vehicleVariant === code;
+  return eligibility.vehicleCategory === code && !eligibility.vehicleVariant?.startsWith('PASSENGER_');
+}
 
 /**
  * Dispatch presence/vehicle metadata remain local. Latest GPS is shared in PostgreSQL and
@@ -127,6 +139,7 @@ export class DriversService {
         return {
           kind: 'ELIGIBLE',
           vehicleCategory: outcome.value.vehicleCategory,
+          ...(outcome.value.vehicleVariant == null ? {} : { vehicleVariant: outcome.value.vehicleVariant }),
         };
       }
       this.markUnavailable(id);
@@ -155,7 +168,7 @@ export class DriversService {
     const eligibility = await this.checkEligibility(id);
     if (
       eligibility.kind === 'ELIGIBLE' &&
-      (!vehicleCategory || eligibility.vehicleCategory === vehicleCategory)
+      (!vehicleCategory || matchesRequestedVehicle(eligibility, vehicleCategory))
     ) {
       return;
     }
@@ -456,7 +469,7 @@ export class DriversService {
             if (outcome.kind === 'UNAVAILABLE') unavailable = true;
             if (
               outcome.kind === 'ELIGIBLE' &&
-              outcome.vehicleCategory === params.vehicleCategory
+              matchesRequestedVehicle(outcome, params.vehicleCategory!)
             )
               eligible.push(batch[offset]);
           });
@@ -482,7 +495,7 @@ export class DriversService {
       if (eligibility.kind === 'UNAVAILABLE') unavailable = true;
       if (
         eligibility.kind === 'ELIGIBLE' &&
-        eligibility.vehicleCategory === params.vehicleCategory
+        matchesRequestedVehicle(eligibility, params.vehicleCategory)
       ) {
         verified.push(candidate);
       }

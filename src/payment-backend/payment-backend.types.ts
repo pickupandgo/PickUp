@@ -1,5 +1,22 @@
 import { z } from 'zod';
 
+export const dispatchVariants = {
+  PASSENGER_BIKE: 'TWO_WHEELER',
+  PASSENGER_AUTO: 'THREE_WHEELER',
+  GOODS_BIKE: 'TWO_WHEELER',
+  GOODS_3W_LIGHT: 'THREE_WHEELER',
+  GOODS_3W_STANDARD: 'THREE_WHEELER',
+  GOODS_TATA_ACE: 'MINI_TRUCK',
+  GOODS_PICKUP_1250: 'PICKUP_TRUCK',
+  GOODS_PICKUP_1750: 'PICKUP_TRUCK',
+} as const;
+
+export function dispatchVariantCategory(code: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(dispatchVariants, code)
+    ? dispatchVariants[code as keyof typeof dispatchVariants]
+    : undefined;
+}
+
 /**
  * The payment backend's internal API responses the engine relies on (raj_backend
  * InternalBookingResponse / InternalFareQuoteResponse). Loose objects: extra fields are ignored,
@@ -95,6 +112,7 @@ export const internalDriverEligibilitySchema = z.looseObject({
     .nullable()
     .optional()
     .default(null),
+  vehicleVariant: z.string().refine(code => dispatchVariantCategory(code) !== undefined).nullish(),
   checkedAt: z.iso.datetime(),
 });
 export type InternalDriverEligibility = z.infer<

@@ -10,6 +10,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { DriversService } from './drivers.service';
+import { dispatchVariantCategory } from '../payment-backend/payment-backend.types';
 import { CurrentSubject } from '../auth/decorators';
 import { assertSameIdentity } from '../auth/identity';
 import type { DriverFix } from './location-policy';
@@ -56,9 +57,8 @@ export class DriversController {
     if (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 10)
       throw new BadRequestException('Radius must be between 0 and 10 km');
     if (
-      !['TWO_WHEELER', 'THREE_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'].includes(
-        vehicleCategory,
-      )
+      !['TWO_WHEELER', 'THREE_WHEELER', 'MINI_TRUCK', 'PICKUP_TRUCK'].includes(vehicleCategory) &&
+      !dispatchVariantCategory(vehicleCategory)
     )
       throw new BadRequestException('Supported vehicle category required');
     return {
